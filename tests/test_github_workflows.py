@@ -1,0 +1,99 @@
+# Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+"""Guard the GitHub workflows that the branch rules and the AI review depend on."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+# Check names the main branch ruleset requires. The DCO app reports "DCO" itself.
+REQUIRED_CHECKS = {"Lint check", "Secrets detector", "Test"}
+
+
+def _workflows() -> dict[str, dict[str, Any]]:
+    return {
+        path.name: yaml.safe_load(path.read_text(encoding="utf-8"))
+        for path in sorted(WORKFLOWS.glob("*.yml"))
+    }
+
+
+def test_required_check_names_exist_as_jobs() -> None:
+    names = {
+        job.get("name") for workflow in _workflows().values() for job in workflow["jobs"].values()
+    }
+    assert REQUIRED_CHECKS <= names
+
+
+def test_required_test_check_fails_unless_both_lanes_pass() -> None:
+    jobs = _workflows()["unit-tests.yml"]["jobs"]
+    [result] = [job for job in jobs.values() if job.get("name") == "Test"]
+    assert set(result["needs"]) == {"test", "test-full-deps"}
+    # A skipped required check counts as passing, so the job runs even after a cancel.
+    assert result["if"] == "always()"
+    script = "\n".join(step["run"] for step in result["steps"])
+    assert 'test "$MINIMAL_LANE" = success && test "$FULL_DEPS_LANE" = success' in script
+
+
+def test_workflows_declare_permissions_and_pin_actions_by_sha() -> None:
+    for name, workflow in _workflows().items():
+        jobs = workflow["jobs"].values()
+        assert "permissions" in workflow or all("permissions" in job for job in jobs), name
+        for job in jobs:
+            for step in job.get("steps", []):
+                uses = step.get("uses", "")
+                if uses and not uses.startswith("./"):
+                    assert re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", uses), f"{name}: {uses}"
+
+
+def test_ai_review_model_only_reads_and_a_separate_job_posts() -> None:
+    jobs = _workflows()["ai-review.yml"]["jobs"]
+    authorize, review, post = jobs["authorize"], jobs["review"], jobs["post"]
+    for job in (authorize, review):
+        assert job["permissions"] == {"contents": "read", "pull-requests": "read"}
+    assert post["permissions"] == {"pull-requests": "write"}
+
+    # Authorization runs outside the review's cancel-in-progress group.
+    assert "concurrency" not in authorize
+    assert review["needs"] == "authorize"
+    assert review["if"] == "needs.authorize.outputs.run == 'true'"
+    check = "\n".join(step["run"] for step in authorize["steps"])
+    assert "isCrossRepository" in check
+    # Follow-ups find the last reviewed commit from the marker the post records.
+    assert '"/review full"' in check
+    assert 'select(.user.login == "github-actions[bot]")' in check
+    result = "\n".join(step["run"] for step in review["steps"] if step.get("id") == "result")
+    assert 'echo "<!-- nvflow-ai-review sha=$HEAD_SHA -->"' in result
+
+    [checkout] = [step for step in review["steps"] if "actions/checkout@" in step.get("uses", "")]
+    assert checkout["with"]["ref"] == "${{ github.event.repository.default_branch }}"
+
+    [claude] = [step for step in review["steps"] if "claude-code-action@" in step.get("uses", "")]
+    allowed, disallowed = claude["with"]["claude_args"].split("--disallowedTools", 1)
+    assert '--allowedTools "Read,Glob,Grep"' in allowed
+    for rule in (
+        "Bash",
+        "Edit",
+        "Write",
+        "WebFetch",
+        "WebSearch",
+        "Read(//proc/**)",
+        "Read(./.git/**)",
+    ):
+        assert rule in disallowed

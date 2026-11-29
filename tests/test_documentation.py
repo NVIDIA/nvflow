@@ -123,8 +123,10 @@ def _markdown_files() -> list[Path]:
         PROJECT_ROOT / "INSTALL.md",
         PROJECT_ROOT / "CONTRIBUTING.md",
         PROJECT_ROOT / "SECURITY.md",
+        PROJECT_ROOT / "AGENTS.md",
     }
     for root in (
+        PROJECT_ROOT / ".agents",
         PROJECT_ROOT / "docs",
         PROJECT_ROOT / "projects",
         PROJECT_ROOT / "dockerfiles",

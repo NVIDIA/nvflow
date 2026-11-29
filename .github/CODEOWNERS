@@ -1,3 +1,6 @@
+# Every PR requests a review from nvflow-dev.
+* @NVIDIA/nvflow-dev
+
 .github/ @NVIDIA/nvflow-dev
 docs/rfcs/ @NVIDIA/nvflow-dev
 pyproject.toml @NVIDIA/nvflow-dev
