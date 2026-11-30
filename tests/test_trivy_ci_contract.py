@@ -53,8 +53,9 @@ def test_merge_requests_use_delta_policy_before_generic_override() -> None:
     assert "--skip-db-update" in "\n".join(job["script"])
 
 
-def test_dev_pushes_do_not_run_repository_scan() -> None:
-    rules = CI["trivy-repository-scan"]["rules"]
+def test_only_protected_main_schedules_run_the_report_scan() -> None:
+    job = CI["trivy-repository-scan"]
+    rules = job["rules"]
     assert not any(rule.get("if") == '$CI_COMMIT_BRANCH == "dev"' for rule in rules)
 
     scheduled = [
@@ -63,8 +64,13 @@ def test_dev_pushes_do_not_run_repository_scan() -> None:
         if 'CI_PIPELINE_SOURCE == "schedule"' in rule.get("if", "") and rule.get("when") != "never"
     ]
     assert len(scheduled) == 2
-    assert all('$CI_COMMIT_BRANCH == "dev"' in rule["if"] for rule in scheduled)
+    assert all('$CI_COMMIT_BRANCH == "main"' in rule["if"] for rule in scheduled)
     assert all('$CI_COMMIT_REF_PROTECTED == "true"' in rule["if"] for rule in scheduled)
+    assert '[ "$CI_COMMIT_BRANCH" = "main" ]' in "\n".join(job["script"])
+
+    # Rules match first-to-last: the two report schedules match before the catch-all "never".
+    never_index = rules.index({"if": '$CI_PIPELINE_SOURCE == "schedule"', "when": "never"})
+    assert all(rules.index(rule) < never_index for rule in scheduled)
 
     on_demand = [rule["if"] for rule in rules if 'TRIVY_REPOSITORY_SCAN == "true"' in rule["if"]]
     assert not any(expression == '$TRIVY_REPOSITORY_SCAN == "true"' for expression in on_demand)
@@ -82,10 +88,16 @@ def test_scan_policy_cannot_be_downgraded_by_a_custom_variable() -> None:
     assert 'case "$SCAN_POLICY"' in script
 
 
-def test_main_and_release_tags_retain_strict_default() -> None:
-    job = CI["trivy-repository-scan"]
-    assert _rule(job, '$CI_COMMIT_BRANCH == "main"') == {"if": '$CI_COMMIT_BRANCH == "main"'}
-    assert "CI_COMMIT_TAG" in _rule(job, "CI_COMMIT_TAG")["if"]
+def test_release_tags_keep_the_strict_gate_and_merges_to_main_run_nothing() -> None:
+    assert "CI_COMMIT_TAG" in _rule(CI["trivy-repository-scan"], "CI_COMMIT_TAG")["if"]
+    assert any("CI_COMMIT_TAG" in rule.get("if", "") for rule in CI["publish"]["rules"])
+    # GitLab mirrors GitHub main, so any job rule that matches a main push would run after
+    # every merged PR. Only scheduled pipelines may target main.
+    for name, job in CI.items():
+        for rule in job.get("rules", []) if isinstance(job, dict) else []:
+            expression = rule.get("if", "")
+            if '$CI_COMMIT_BRANCH == "main"' in expression:
+                assert 'CI_PIPELINE_SOURCE == "schedule"' in expression, name
 
 
 def test_candidate_cannot_supply_trivy_ignore_policy() -> None:
@@ -105,6 +117,7 @@ def test_scheduled_issue_job_is_protected_and_consumes_scan_artifacts() -> None:
     assert "update_trivy_issue.py" in "\n".join(job["script"])
     assert len(job["rules"]) == 2
     assert all('$CI_COMMIT_REF_PROTECTED == "true"' in rule["if"] for rule in job["rules"])
+    assert all('$CI_COMMIT_BRANCH == "main"' in rule["if"] for rule in job["rules"])
     assert "TRIVY_ISSUE_TOKEN" not in "\n".join(CI["trivy-repository-scan"]["script"])
 
 

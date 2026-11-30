@@ -28,6 +28,8 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
+# The open issue is found by this exact title and the markers below. Changing
+# them orphans that issue and restarts its SLA, so the scheduled main scan keeps them.
 ISSUE_TITLE = "[Security] Fixable HIGH/CRITICAL findings on dev"
 ISSUE_LABELS = "security,dependencies,automated-trivy"
 MANAGED_START = "<!-- nvflow-trivy-dev-baseline:managed:start -->"

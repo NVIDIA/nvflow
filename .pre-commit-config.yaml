@@ -1,3 +1,6 @@
+# `pre-commit install` also installs the commit-msg hook that checks DCO sign-off.
+default_install_hook_types: [pre-commit, commit-msg]
+
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v4.5.0
@@ -19,6 +22,19 @@ repos:
         language: system
         types: [python]
         pass_filenames: true
+
+  # This repository is public. Block every nvidia.com host except the public ones
+  # listed here, NVIDIA's Slack, Atlassian, and SharePoint tenants, and private NGC
+  # registry paths, so the hook names no internal host. Reviewers catch the rest.
+  - repo: local
+    hooks:
+      - id: check-internal-references
+        name: check-internal-references
+        language: pygrep
+        entry: '(?<![a-z0-9.-])(?!(?:docs|developer|build|integrate\.api|inference-api|www|catalog\.ngc|ngc|forums\.developer)\.nvidia\.com(?![a-z0-9.-]))[a-z0-9-]+(?:\.[a-z0-9-]+)*\.nvidia\.com(?![a-z0-9-])|\bnvidia[a-z0-9.-]*\.(?:slack\.com|atlassian\.net|sharepoint\.com)|nvcr\.io/[0-9]{6,}'
+        args: [--ignore-case]
+        types: [text]
+        exclude: '^\.pre-commit-config\.yaml$'
 
   # Project environments must render the same uv policy as pyproject.toml
   - repo: local

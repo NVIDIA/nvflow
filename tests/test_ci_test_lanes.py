@@ -20,6 +20,8 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+import yaml
+
 PROJECT_ROOT = Path(__file__).parents[1]
 GITLAB_CI = PROJECT_ROOT / ".gitlab-ci.yml"
 GITHUB_CI = PROJECT_ROOT / ".github" / "workflows" / "unit-tests.yml"
@@ -47,7 +49,12 @@ def test_test_lanes_clone_the_history_that_versions_nvflow() -> None:
         body = gitlab.split(f"\n{job}:\n", 1)[1].split("\n\n", 1)[0]
         assert "GIT_DEPTH: 0" in body, job
         assert "git fetch --tags --force" in body, job
-    assert GITHUB_CI.read_text(encoding="utf-8").count("fetch-depth: 0") == 2
+    github_jobs = yaml.safe_load(GITHUB_CI.read_text(encoding="utf-8"))["jobs"]
+    # The wheel build versions NVFlow from the same tags as the two lanes.
+    for job in ("test", "test-full-deps", "build-wheel"):
+        steps = github_jobs[job]["steps"]
+        [checkout] = [step for step in steps if "actions/checkout@" in step.get("uses", "")]
+        assert checkout["with"]["fetch-depth"] == 0, job
 
 
 def test_gitlab_full_dependency_lane_can_compile_editdistance() -> None:

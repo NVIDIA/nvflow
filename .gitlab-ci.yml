@@ -72,7 +72,6 @@ lint:
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: never
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == "main"
     - if: $CI_COMMIT_BRANCH == "dev"
     - if: $CI_COMMIT_BRANCH =~ /^feature\//
 
@@ -106,9 +105,6 @@ renovate-config-check:
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: never
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      changes:
-        - renovate.json
-    - if: $CI_COMMIT_BRANCH == "main"
       changes:
         - renovate.json
 
@@ -167,9 +163,10 @@ secrets-audit-all-refs:
 # Scan the lockfile with a fresh per-job database. Merge requests compare their
 # merged result with the exact target-branch tree scanned by the same job and
 # fail only for fixable HIGH/CRITICAL findings introduced by the candidate.
-# Protected branches and release tags use the full gate. Scheduled dev scans
-# report the full baseline to the remediation job below instead of making an
-# unrelated feature MR own an advisory published after its branch was created.
+# Release tags use the full gate. Merges to main, mirrored from GitHub, run no
+# scan here; the weekly scheduled scan covers main instead. It reports the full
+# baseline to the remediation job below instead of making an unrelated change
+# own an advisory published after its branch was created.
 trivy-repository-scan:
   stage: lint
   image:
@@ -199,7 +196,7 @@ trivy-repository-scan:
       if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ]; then
         SCAN_POLICY="delta"
       elif [ "$CI_PIPELINE_SOURCE" = "schedule" ] && \
-           [ "$CI_COMMIT_BRANCH" = "dev" ] && \
+           [ "$CI_COMMIT_BRANCH" = "main" ] && \
            [ "$CI_COMMIT_REF_PROTECTED" = "true" ]; then
         SCAN_POLICY="report"
       fi
@@ -255,27 +252,28 @@ trivy-repository-scan:
       dotenv: trivy-scan.env
     expire_in: 30 days
   rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH == "dev" && $CI_COMMIT_REF_PROTECTED == "true" && $TRIVY_WEEKLY_SCAN == "true"
-    - if: $CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH == "dev" && $CI_COMMIT_REF_PROTECTED == "true" && $TRIVY_REPOSITORY_SCAN == "true"
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == "main"
-    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH == "main" && $CI_COMMIT_REF_PROTECTED == "true" && $TRIVY_WEEKLY_SCAN == "true"
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH == "main" && $CI_COMMIT_REF_PROTECTED == "true" && $TRIVY_REPOSITORY_SCAN == "true"
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: never
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
     - if: $CI_PIPELINE_SOURCE == "web" && $TRIVY_WEEKLY_SCAN == "true"
     - if: $CI_PIPELINE_SOURCE == "web" && $TRIVY_REPOSITORY_SCAN == "true"
     - if: $CI_PIPELINE_SOURCE == "api" && $TRIVY_REPOSITORY_SCAN == "true"
     - if: $CI_PIPELINE_SOURCE == "trigger" && $TRIVY_REPOSITORY_SCAN == "true"
     - if: $CI_PIPELINE_SOURCE == "pipeline" && $TRIVY_REPOSITORY_SCAN == "true"
 
-# A scheduled dev finding is owned here rather than copied into every feature
-# MR. The helper updates one confidential issue while findings persist, closes
-# it when clean, and returns 1 after a successful update while findings remain
+# A scheduled main finding is owned here rather than copied into every change.
+# The helper updates one confidential issue while findings persist, closes it
+# when clean, and returns 1 after a successful update while findings remain
 # so the scheduled pipeline stays visibly red. CI_JOB_TOKEN cannot write the
 # Issues API; configure TRIVY_ISSUE_TOKEN as a masked, protected project token.
 trivy-repository-remediation:
   stage: lint
   image: python:3.13.14-slim
+  # Shared with any dev schedule left over from before the mirror, so the two
+  # cannot update the confidential issue at once. Delete the dev schedules at cutover.
   resource_group: trivy-dev-repository-remediation
   needs:
     - job: trivy-repository-scan
@@ -284,8 +282,8 @@ trivy-repository-remediation:
   script:
     - python3 scripts/update_trivy_issue.py trivy-repository-gate.json
   rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH == "dev" && $CI_COMMIT_REF_PROTECTED == "true" && $TRIVY_WEEKLY_SCAN == "true"
-    - if: $CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH == "dev" && $CI_COMMIT_REF_PROTECTED == "true" && $TRIVY_REPOSITORY_SCAN == "true"
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH == "main" && $CI_COMMIT_REF_PROTECTED == "true" && $TRIVY_WEEKLY_SCAN == "true"
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH == "main" && $CI_COMMIT_REF_PROTECTED == "true" && $TRIVY_REPOSITORY_SCAN == "true"
 
 # Shared Trivy runtime and authenticated-registry login for on-demand and weekly
 # container scans. Each job gets its own cache, avoiding Trivy's exclusive
@@ -488,7 +486,6 @@ test:
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: never
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == "main"
     - if: $CI_COMMIT_BRANCH == "dev"
     - if: $CI_COMMIT_BRANCH =~ /^feature\//
 
@@ -513,7 +510,6 @@ test-full-deps:
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: never
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == "main"
     - if: $CI_COMMIT_BRANCH == "dev"
     - if: $CI_COMMIT_BRANCH =~ /^feature\//
 
@@ -542,7 +538,6 @@ build:
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: never
-    - if: $CI_COMMIT_BRANCH == "main"
     - if: $CI_COMMIT_BRANCH == "dev"
     - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
 
@@ -574,5 +569,4 @@ publish:
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: never
-    - if: $CI_COMMIT_BRANCH == "main"
     - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
