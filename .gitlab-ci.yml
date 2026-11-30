@@ -107,9 +107,6 @@ renovate-config-check:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
         - renovate.json
-    - if: $CI_COMMIT_BRANCH == "main"
-      changes:
-        - renovate.json
 
 # Mirrors .github/workflows/secrets-detector.yml.  The GitHub copy only runs on
 # pull requests, and this repo opens one per release, so without this job a
@@ -275,7 +272,9 @@ trivy-repository-scan:
 trivy-repository-remediation:
   stage: lint
   image: python:3.13.14-slim
-  resource_group: trivy-main-repository-remediation
+  # Shared with any dev schedule left over from before the mirror, so the two
+  # cannot update the confidential issue at once. Delete the dev schedules at cutover.
+  resource_group: trivy-dev-repository-remediation
   needs:
     - job: trivy-repository-scan
       artifacts: true

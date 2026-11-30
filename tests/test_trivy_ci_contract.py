@@ -90,10 +90,14 @@ def test_scan_policy_cannot_be_downgraded_by_a_custom_variable() -> None:
 
 def test_release_tags_keep_the_strict_gate_and_merges_to_main_run_nothing() -> None:
     assert "CI_COMMIT_TAG" in _rule(CI["trivy-repository-scan"], "CI_COMMIT_TAG")["if"]
-    # GitLab mirrors GitHub main, so a rule for main pushes would run after every merged PR.
-    for name in ("lint", "test", "test-full-deps", "trivy-repository-scan", "build", "publish"):
-        assert {"if": '$CI_COMMIT_BRANCH == "main"'} not in CI[name]["rules"], name
     assert any("CI_COMMIT_TAG" in rule.get("if", "") for rule in CI["publish"]["rules"])
+    # GitLab mirrors GitHub main, so any job rule that matches a main push would run after
+    # every merged PR. Only scheduled pipelines may target main.
+    for name, job in CI.items():
+        for rule in job.get("rules", []) if isinstance(job, dict) else []:
+            expression = rule.get("if", "")
+            if '$CI_COMMIT_BRANCH == "main"' in expression:
+                assert 'CI_PIPELINE_SOURCE == "schedule"' in expression, name
 
 
 def test_candidate_cannot_supply_trivy_ignore_policy() -> None:
@@ -109,7 +113,7 @@ def test_scheduled_issue_job_is_protected_and_consumes_scan_artifacts() -> None:
     job = CI["trivy-repository-remediation"]
     assert job["needs"] == [{"job": "trivy-repository-scan", "artifacts": True}]
     assert job["before_script"] == []
-    assert job["resource_group"] == "trivy-main-repository-remediation"
+    assert job["resource_group"] == "trivy-dev-repository-remediation"
     assert "update_trivy_issue.py" in "\n".join(job["script"])
     assert len(job["rules"]) == 2
     assert all('$CI_COMMIT_REF_PROTECTED == "true"' in rule["if"] for rule in job["rules"])

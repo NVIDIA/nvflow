@@ -67,8 +67,8 @@ One concept gets one name everywhere: identifiers, config keys, CLI flags, docs,
 - The AI review workflow (`.github/workflows/ai-review.yml`) reviews a PR from a branch of this repository when it
   is opened or marked ready for review, using the [`pr-review`](.agents/skills/pr-review/SKILL.md) rubric. Anyone with
   write access can comment `/review` to have the new commits reviewed against the earlier findings, or `/review full`
-  to start over. PRs from forks are not reviewed. The review only comments; address each finding, or reply with why it
-  does not apply. Run the same rubric locally before marking a PR ready.
+  to start over. Drafts and PRs from forks are not reviewed. The review only comments; address each finding, or reply
+  with why it does not apply. Run the same rubric locally before marking a PR ready.
 
 ## What NVFlow is
 
@@ -176,7 +176,8 @@ uv run nvflow plan --workflow starter:generate --cluster <cluster-config>
 
 ## Pre-commit hooks
 
-Notable hooks are `check-license-headers`, `check-internal-references` (no links to NVIDIA-internal services),
+Notable hooks are `check-license-headers`, `check-internal-references` (only public `nvidia.com` hosts; extend its
+allowlist when you add a link to another public one),
 `check-project-environment-policy` (the bundled project-environment policy must match the root uv policy), `ruff`,
 `ruff-format`, and `mypy`. `check-dco` runs on each commit message. Hooks that modify files make the first run fail;
 stage the changes and run again.
@@ -185,7 +186,8 @@ stage the changes and run again.
 
 - Runtime and CI tooling dependencies share one `uv.lock`. Prefer a narrow update with
   `uv lock --upgrade-package <package>`, then `uv lock --check`, and commit `pyproject.toml` and `uv.lock` together.
-- An update must add no fixable HIGH or CRITICAL vulnerabilities:
+- An update must add no fixable HIGH or CRITICAL vulnerabilities. CI does not scan PRs, only `main` weekly and each
+  release, so run the scan yourself:
   `trivy fs --scanners vuln --include-dev-deps --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 .`
 
 ## Skills

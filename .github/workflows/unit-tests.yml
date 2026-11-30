@@ -81,20 +81,41 @@ jobs:
       - name: Test
         run: scripts/run_ci_test_lane.sh nemo
 
+  # The release pipeline builds the same wheel, so a packaging break would
+  # otherwise surface only at the next release tag.
+  build-wheel:
+    name: Build wheel
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          # NVFlow's version comes from the nearest vX.Y.Z tag.
+          fetch-depth: 0
+
+      - name: Build the sdist and wheel
+        run: |
+          python -m pip install --disable-pip-version-check --upgrade uv
+          uv build
+          ls -l dist/
+
   # The branch rules require this job's name, "Test", so one required check
-  # covers both lanes. It must run even when the run is cancelled: a skipped
-  # job counts as passing for a required check.
+  # covers both lanes and the build. It must run even when the run is
+  # cancelled: a skipped job counts as passing for a required check.
   test-result:
     name: Test
-    needs: [test, test-full-deps]
+    needs: [test, test-full-deps, build-wheel]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require both test lanes
+      - name: Require both test lanes and the build
         env:
           MINIMAL_LANE: ${{ needs.test.result }}
           FULL_DEPS_LANE: ${{ needs.test-full-deps.result }}
+          BUILD: ${{ needs.build-wheel.result }}
         run: |
-          echo "minimal: $MINIMAL_LANE, full deps: $FULL_DEPS_LANE"
-          test "$MINIMAL_LANE" = success && test "$FULL_DEPS_LANE" = success
+          echo "minimal: $MINIMAL_LANE, full deps: $FULL_DEPS_LANE, build: $BUILD"
+          test "$MINIMAL_LANE" = success && test "$FULL_DEPS_LANE" = success && test "$BUILD" = success

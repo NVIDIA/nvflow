@@ -206,7 +206,9 @@ Grade every finding:
 
 Write the review in Markdown. Open with the verdict line, then list the
 findings under BLOCKER, RISK, and NOTE headings, omitting empty ones. Start
-each finding with its location as `path:line`, then state WHAT BREAKS, the
+each finding with its location as `path:line`, where the line is the line
+number in the PR's version of the file (from the diff's hunk headers, not a
+position in the diff), then state WHAT BREAKS, the
 BLAST RADIUS, and the FIX, concretely, with a short code block when the fix is
 small and certain. Put systemic concerns that have no single line last. Be
 terse and technical; your reader is an ML infrastructure engineer.

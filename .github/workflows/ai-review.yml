@@ -27,10 +27,15 @@ name: AI review
 on:
   pull_request:
     types: [opened, reopened, ready_for_review]
+    branches: [main]
   issue_comment:
     types: [created]
 
 permissions: {}
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
   # Runs outside the review's concurrency group, so a comment from someone
@@ -65,25 +70,41 @@ jobs:
           REQUESTER: ${{ github.event.comment.user.login || github.event.pull_request.user.login }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
           COMMENT_BODY: ${{ github.event.comment.body }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           echo "pr_number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
+          # The job's startsWith() also lets "/reviewer..." through; require the exact command.
+          if [ "$EVENT_NAME" = issue_comment ] && ! [[ "$COMMENT_BODY" =~ ^/review([[:space:]]|$) ]]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           permission=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$REQUESTER/permission" --jq .permission)
           if [ "$permission" != admin ] && [ "$permission" != write ]; then
             echo "::notice::The AI review needs a requester with write access; $REQUESTER has $permission access."
             echo "run=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          pr=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json isCrossRepository,headRefOid)
+          pr=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json isCrossRepository,isDraft,baseRefName,headRefOid)
+          skip=""
           if [ "$(jq -r .isCrossRepository <<< "$pr")" != false ]; then
-            echo "::notice::The AI review does not run on PRs from forks."
+            skip="The AI review does not run on PRs from forks."
+          elif [ "$(jq -r .isDraft <<< "$pr")" != false ]; then
+            skip="The AI review does not run on drafts. Mark the PR ready for review first."
+          elif [ "$(jq -r .baseRefName <<< "$pr")" != "$DEFAULT_BRANCH" ]; then
+            skip="The AI review runs only on PRs into $DEFAULT_BRANCH."
+          fi
+          if [ -n "$skip" ]; then
+            echo "::notice::$skip"
             echo "run=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # Each AI review comment starts with a marker naming the commit it reviewed.
           reviewed_sha=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
             --jq '.[] | select(.user.login == "github-actions[bot]") | .body | capture("^<!-- nvflow-ai-review sha=(?<sha>[0-9a-f]{40}) -->").sha' \
-            | tail -n 1)
-          if [ -z "$reviewed_sha" ] || [[ "$COMMENT_BODY" == "/review full"* ]]; then
+            | tail -n 1) || reviewed_sha=""
+          [[ "$reviewed_sha" =~ ^[0-9a-f]{40}$ ]] || reviewed_sha=""
+          if [ -z "$reviewed_sha" ] || [[ "$COMMENT_BODY" =~ ^/review[[:space:]]+full([[:space:]]|$) ]]; then
             mode=full
           elif [ "$reviewed_sha" = "$(jq -r .headRefOid <<< "$pr")" ]; then
             echo "::notice::The last AI review already covers this commit. Comment /review full for a fresh review."
@@ -134,16 +155,24 @@ jobs:
             > .ai-review/pr.json
           head_sha=$(jq -r .headRefOid .ai-review/pr.json)
           echo "head_sha=$head_sha" >> "$GITHUB_OUTPUT"
-          # GitHub refuses diffs of very large PRs; treat that as too large too.
-          if gh pr diff "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" > .ai-review/pr.diff \
-            && [ "$(wc -c < .ai-review/pr.diff)" -le "$MAX_DIFF_BYTES" ]; then
-            echo "too_large=false" >> "$GITHUB_OUTPUT"
-          else
+          # GitHub answers HTTP 406 for diffs of very large PRs; any other failure is an error.
+          diff_error="$RUNNER_TEMP/diff-error.txt"
+          if gh pr diff "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" > .ai-review/pr.diff 2> "$diff_error"; then
+            if [ "$(wc -c < .ai-review/pr.diff)" -le "$MAX_DIFF_BYTES" ]; then
+              echo "too_large=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "too_large=true" >> "$GITHUB_OUTPUT"
+            fi
+          elif grep -q "HTTP 406" "$diff_error"; then
             echo "too_large=true" >> "$GITHUB_OUTPUT"
+          else
+            cat "$diff_error" >&2
+            exit 1
           fi
 
           # A follow-up needs the earlier review and the changes since its commit. If either
-          # is missing, for example after a force push, fall back to a full review.
+          # is missing, for example after a force push, fall back to a full review. So does a
+          # change set larger than the PR itself: main merged into the branch dominates it.
           marker="<!-- nvflow-ai-review sha=$REVIEWED_SHA -->"
           if [ "$MODE" = followup ] \
             && comment_id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
@@ -152,13 +181,15 @@ jobs:
             && [ -n "$comment_id" ] \
             && gh api "repos/$GITHUB_REPOSITORY/issues/comments/$comment_id" --jq .body > .ai-review/previous-review.md \
             && gh api "repos/$GITHUB_REPOSITORY/compare/$REVIEWED_SHA...$head_sha" \
-                 -H "Accept: application/vnd.github.diff" > .ai-review/changes.diff; then
+                 -H "Accept: application/vnd.github.diff" > .ai-review/changes.diff \
+            && [ "$(wc -c < .ai-review/changes.diff)" -le "$(wc -c < .ai-review/pr.diff)" ]; then
             echo "mode=followup" >> "$GITHUB_OUTPUT"
             cat > .ai-review/instructions.md <<EOF
           This is a follow-up review. \`.ai-review/previous-review.md\` is the earlier AI review,
           of commit $REVIEWED_SHA, and \`.ai-review/changes.diff\` holds the changes since that
-          commit. After a rebase it can include commits from main; only changes that also
-          appear in \`.ai-review/pr.diff\` belong to this pull request.
+          commit. It can include changes from main, after a rebase or after main was merged
+          into the branch; only changes that also appear in \`.ai-review/pr.diff\` belong to
+          this pull request.
 
           Start with the status of each earlier finding: fixed, or still open and why. Then
           review the changes since the earlier review for new problems. Do not repeat
@@ -183,11 +214,11 @@ jobs:
         with:
           anthropic_api_key: ${{ secrets.NVIDIA_INFERENCE_KEY }}
           github_token: ${{ github.token }}
-          # The process environment, the runner's temp files, and .git hold credentials.
+          # No allow list: reads outside the checkout then need approval, which a headless
+          # run can't give. The process environment, runner temp files, and .git hold credentials.
           claude_args: |
             --model "${{ vars.CLAUDE_MODEL }}"
             --max-turns 60
-            --allowedTools "Read,Glob,Grep"
             --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task,Read(//proc/**),Read(//sys/**),Read(//home/runner/work/_temp/**),Read(./.git/**)"
           prompt: |
             Review pull request #${{ needs.authorize.outputs.pr_number }} in ${{ github.repository }}.
@@ -204,6 +235,8 @@ jobs:
             3. Check the code on `main` that the diff touches: its callers, consumers, and tests.
             4. Your final message is posted verbatim as one comment on the pull request.
                Make it only the review, in the format the rubric gives.
+            5. Cite lines by their number in the PR's version of the file, which the diff's
+               hunk headers (`@@ -a,b +c,d @@`) give; never by position in `.ai-review/pr.diff`.
 
       - name: Prepare the comment
         id: result
@@ -226,8 +259,13 @@ jobs:
           fi
           if [ "$MODE" = followup ]; then kind="Follow-up AI review"; else kind="AI review"; fi
           {
-            # The authorize job finds the last reviewed commit from this first line.
-            echo "<!-- nvflow-ai-review sha=$HEAD_SHA -->"
+            # The authorize job finds the last reviewed commit from this first line, so a
+            # notice that no review happened must not carry the commit.
+            if [ "$TOO_LARGE" = true ]; then
+              echo "<!-- nvflow-ai-review-notice -->"
+            else
+              echo "<!-- nvflow-ai-review sha=$HEAD_SHA -->"
+            fi
             echo "**$kind** of ${HEAD_SHA:0:9} (model \`$MODEL\`). Advisory only: a maintainer's approval is still required."
             echo
             # GitHub comments hold at most 65,536 characters; cut long reviews at a line boundary.
@@ -267,3 +305,24 @@ jobs:
         run: |
           base64 -d <<< "$REVIEW" > review.md
           gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file review.md
+
+  # A "/review" run belongs to main, not to the PR, so its failure would be invisible there.
+  report-failure:
+    name: Report failed AI review
+    needs: [authorize, review]
+    if: >-
+      always() && github.event_name == 'issue_comment' &&
+      needs.authorize.outputs.run == 'true' && needs.review.result == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Comment on the PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ needs.authorize.outputs.pr_number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" \
+            --body "The AI review failed; see the [workflow run]($RUN_URL). Comment \`/review\` to try again."

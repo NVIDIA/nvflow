@@ -41,14 +41,18 @@ def test_required_check_names_exist_as_jobs() -> None:
     assert REQUIRED_CHECKS <= names
 
 
-def test_required_test_check_fails_unless_both_lanes_pass() -> None:
+def test_required_test_check_fails_unless_both_lanes_and_the_build_pass() -> None:
     jobs = _workflows()["unit-tests.yml"]["jobs"]
     [result] = [job for job in jobs.values() if job.get("name") == "Test"]
-    assert set(result["needs"]) == {"test", "test-full-deps"}
+    assert set(result["needs"]) == {"test", "test-full-deps", "build-wheel"}
     # A skipped required check counts as passing, so the job runs even after a cancel.
     assert result["if"] == "always()"
     script = "\n".join(step["run"] for step in result["steps"])
-    assert 'test "$MINIMAL_LANE" = success && test "$FULL_DEPS_LANE" = success' in script
+    assert (
+        'test "$MINIMAL_LANE" = success && test "$FULL_DEPS_LANE" = success'
+        ' && test "$BUILD" = success'
+    ) in script
+    assert "uv build" in "\n".join(step.get("run", "") for step in jobs["build-wheel"]["steps"])
 
 
 def test_workflows_declare_permissions_and_pin_actions_by_sha() -> None:
@@ -73,20 +77,16 @@ def test_ai_review_model_only_reads_and_a_separate_job_posts() -> None:
     assert "concurrency" not in authorize
     assert review["needs"] == "authorize"
     assert review["if"] == "needs.authorize.outputs.run == 'true'"
-    check = "\n".join(step["run"] for step in authorize["steps"])
-    assert "isCrossRepository" in check
-    # Follow-ups find the last reviewed commit from the marker the post records.
-    assert '"/review full"' in check
-    assert 'select(.user.login == "github-actions[bot]")' in check
-    result = "\n".join(step["run"] for step in review["steps"] if step.get("id") == "result")
-    assert 'echo "<!-- nvflow-ai-review sha=$HEAD_SHA -->"' in result
+    # tests/test_ai_review_workflow.py runs the authorize and review scripts themselves.
 
     [checkout] = [step for step in review["steps"] if "actions/checkout@" in step.get("uses", "")]
     assert checkout["with"]["ref"] == "${{ github.event.repository.default_branch }}"
 
+    # With no allow list, reads outside the checkout need an approval a headless run can't give.
     [claude] = [step for step in review["steps"] if "claude-code-action@" in step.get("uses", "")]
-    allowed, disallowed = claude["with"]["claude_args"].split("--disallowedTools", 1)
-    assert '--allowedTools "Read,Glob,Grep"' in allowed
+    args = claude["with"]["claude_args"]
+    assert "--allowedTools" not in args
+    disallowed = args.split("--disallowedTools", 1)[1]
     for rule in (
         "Bash",
         "Edit",

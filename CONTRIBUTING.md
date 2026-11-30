@@ -117,7 +117,8 @@ uv lock --check
 ```
 
 Commit `pyproject.toml` and `uv.lock` together, and check that the update adds
-no fixable HIGH or CRITICAL vulnerabilities:
+no fixable HIGH or CRITICAL vulnerabilities. CI does not run this scan on PRs;
+it scans `main` weekly and blocks a release with such findings. Run it yourself:
 
 ```bash
 trivy fs --scanners vuln --include-dev-deps --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 .
