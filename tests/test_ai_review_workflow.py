@@ -41,7 +41,7 @@ FAKE_GH = r"""#!/usr/bin/env bash
 args="$*"; jqf=""
 while [ $# -gt 0 ]; do [ "$1" = "--jq" ] && { jqf="$2"; shift; }; shift; done
 case "$args" in
-  *reactions*|*"pr comment"*) echo "$args" >> "${FAKE_CALLS:-/dev/null}" ;;
+  *"-X POST"*) echo "$args" >> "${FAKE_CALLS:-/dev/null}" ;;
   *collaborators*permission*) echo "${FAKE_PERMISSION:-write}" ;;
   *"pr view"*isCrossRepository*)
     echo "{\"isCrossRepository\":${FAKE_FORK:-false},\"isDraft\":${FAKE_DRAFT:-false},\"baseRefName\":\"${FAKE_BASE:-main}\",\"headRefOid\":\"$FAKE_HEAD\"}" ;;
@@ -178,12 +178,16 @@ def test_acknowledges_an_accepted_command_and_explains_a_skip(harness) -> None:
     acknowledge = {"COMMENT_ID": "123", "FAKE_CALLS": str(calls)}
 
     assert run("acknowledge", RUN="true", SKIP_REASON="", **acknowledge)[0] == 0
-    assert "issues/comments/123/reactions -f content=eyes" in calls.read_text()
+    assert calls.read_text().strip() == (
+        "api -X POST repos/NVIDIA/nvflow/issues/comments/123/reactions -f content=eyes --silent"
+    )
 
     calls.write_text("")
-    reason = "The AI review does not run on drafts. Mark the PR ready for review first."
+    reason = "The AI review does not run on drafts. Marking the PR ready for review starts it."
     assert run("acknowledge", RUN="false", SKIP_REASON=reason, **acknowledge)[0] == 0
-    assert calls.read_text().strip() == f"pr comment 7 --repo NVIDIA/nvflow --body {reason}"
+    assert calls.read_text().strip() == (
+        f"api -X POST repos/NVIDIA/nvflow/issues/7/comments -f body={reason} --silent"
+    )
 
 
 def test_follow_up_context_and_its_fallbacks(harness) -> None:

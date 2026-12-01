@@ -93,7 +93,7 @@ jobs:
           if [ "$(jq -r .isCrossRepository <<< "$pr")" != false ]; then
             skip="The AI review does not run on PRs from forks."
           elif [ "$(jq -r .isDraft <<< "$pr")" != false ]; then
-            skip="The AI review does not run on drafts. Mark the PR ready for review first."
+            skip="The AI review does not run on drafts. Marking the PR ready for review starts it."
           elif [ "$(jq -r .baseRefName <<< "$pr")" != "$DEFAULT_BRANCH" ]; then
             skip="The AI review runs only on PRs into $DEFAULT_BRANCH."
           fi
@@ -320,8 +320,9 @@ jobs:
       (needs.authorize.outputs.run == 'true' || needs.authorize.outputs.skip_reason != '')
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # Reacting to a comment needs issues: write; pull-requests: write does not cover it.
     permissions:
-      pull-requests: write
+      issues: write
     steps:
       - name: React to the command, or reply with why it can't run
         env:
@@ -334,7 +335,7 @@ jobs:
           if [ "$RUN" = true ]; then
             gh api -X POST "repos/$GITHUB_REPOSITORY/issues/comments/$COMMENT_ID/reactions" -f content=eyes --silent
           else
-            gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "$SKIP_REASON"
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -f body="$SKIP_REASON" --silent
           fi
 
   # Likewise, a failed "/review" run would be invisible on the PR.

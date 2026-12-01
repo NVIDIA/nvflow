@@ -79,11 +79,15 @@ def test_ai_review_model_only_reads_and_a_separate_job_posts() -> None:
     assert review["if"] == "needs.authorize.outputs.run == 'true'"
     # tests/test_ai_review_workflow.py runs the authorize and review scripts themselves.
 
-    # The job that reacts to "/review" can write to PRs, so it runs no code from the repository.
+    # The job that reacts to "/review" can write comments, so it runs no code from the
+    # repository, and it answers only accepted commands and requesters told why they can't run.
     acknowledge = jobs["acknowledge"]
     assert acknowledge["needs"] == "authorize"
-    assert acknowledge["if"].startswith("github.event_name == 'issue_comment' &&")
-    assert acknowledge["permissions"] == {"pull-requests": "write"}
+    assert " ".join(acknowledge["if"].split()) == (
+        "github.event_name == 'issue_comment' && (needs.authorize.outputs.run == 'true' || "
+        "needs.authorize.outputs.skip_reason != '')"
+    )
+    assert acknowledge["permissions"] == {"issues": "write"}
     assert all("uses" not in step for step in acknowledge["steps"])
 
     [checkout] = [step for step in review["steps"] if "actions/checkout@" in step.get("uses", "")]
