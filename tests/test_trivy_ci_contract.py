@@ -100,6 +100,14 @@ def test_release_tags_keep_the_strict_gate_and_merges_to_main_run_nothing() -> N
                 assert 'CI_PIPELINE_SOURCE == "schedule"' in expression, name
 
 
+def test_each_schedule_runs_only_the_jobs_its_variables_select() -> None:
+    # A job matching every schedule would run on each one, whatever that schedule is for.
+    for name, job in CI.items():
+        for rule in job.get("rules", []) if isinstance(job, dict) else []:
+            if rule.get("if", "").strip() == '$CI_PIPELINE_SOURCE == "schedule"':
+                assert rule.get("when") == "never", name
+
+
 def test_candidate_cannot_supply_trivy_ignore_policy() -> None:
     script = "\n".join(CI["trivy-repository-scan"]["script"])
     assert script.count("--ignorefile /dev/null") == 2
@@ -113,7 +121,7 @@ def test_scheduled_issue_job_is_protected_and_consumes_scan_artifacts() -> None:
     job = CI["trivy-repository-remediation"]
     assert job["needs"] == [{"job": "trivy-repository-scan", "artifacts": True}]
     assert job["before_script"] == []
-    assert job["resource_group"] == "trivy-dev-repository-remediation"
+    assert job["resource_group"] == "trivy-repository-remediation"
     assert "update_trivy_issue.py" in "\n".join(job["script"])
     assert len(job["rules"]) == 2
     assert all('$CI_COMMIT_REF_PROTECTED == "true"' in rule["if"] for rule in job["rules"])

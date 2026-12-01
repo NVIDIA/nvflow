@@ -29,11 +29,11 @@ from pathlib import Path
 from typing import Any, Protocol
 
 # The open issue is found by this exact title and the markers below. Changing
-# them orphans that issue and restarts its SLA, so the scheduled main scan keeps them.
-ISSUE_TITLE = "[Security] Fixable HIGH/CRITICAL findings on dev"
+# them while an issue is open orphans that issue and restarts its SLA.
+ISSUE_TITLE = "[Security] Fixable HIGH/CRITICAL findings on main"
 ISSUE_LABELS = "security,dependencies,automated-trivy"
-MANAGED_START = "<!-- nvflow-trivy-dev-baseline:managed:start -->"
-MANAGED_END = "<!-- nvflow-trivy-dev-baseline:managed:end -->"
+MANAGED_START = "<!-- nvflow-trivy-main-baseline:managed:start -->"
+MANAGED_END = "<!-- nvflow-trivy-main-baseline:managed:end -->"
 
 
 class IssueUpdateError(RuntimeError):
@@ -190,7 +190,7 @@ def _managed_block(
             "Maintainer notes below the marker are preserved.",
             "",
             f"- **Scanned:** {now.astimezone(UTC).isoformat()}",
-            f"- **Ref:** `{environment.get('CI_COMMIT_REF_NAME', 'dev')}`",
+            f"- **Ref:** `{environment.get('CI_COMMIT_REF_NAME', 'main')}`",
             f"- **Commit:** `{environment.get('CI_COMMIT_SHA', 'unknown')}`",
             f"- **Fixable findings:** {critical} Critical, {high} High",
             f"- **SLA due:** {sla_text}",
