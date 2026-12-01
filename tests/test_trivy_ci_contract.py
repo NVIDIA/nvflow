@@ -104,21 +104,26 @@ def test_release_tags_keep_the_strict_gate_and_merges_to_main_run_nothing() -> N
 def test_a_schedule_without_variables_runs_no_job() -> None:
     # A schedule selects its jobs with its own variables. The first rule a schedule could
     # match without them must be "never": otherwise, as with a rule gated only by GitLab's
-    # predefined variables, a rule without `if`, or a job without rules, the job runs on
-    # every schedule. A job without rules also runs on every mirrored merge.
+    # predefined variables or by a negated check such as `!= "true"`, a rule without `if`,
+    # or a job without rules, the job runs on every schedule. A job without rules also
+    # runs on every mirrored merge.
     keywords = {"default", "include", "stages", "variables", "workflow"}
     jobs = {
         name: job
         for name, job in CI.items()
         if isinstance(job, dict) and not name.startswith(".") and name not in keywords
     }
+    selector = re.compile(
+        r"\$(?!CI_|GITLAB_)[A-Z][A-Z0-9_]*\b"
+        r"(?!\s*(?:!=|!~|==\s*(?:null\b|\"\"|'')))"
+    )
     assert jobs
     for name, job in jobs.items():
         assert job.get("rules"), name
         for rule in job["rules"]:
             expression = rule.get("if", "")
             if "||" not in expression:
-                if re.search(r"\$(?!CI_|GITLAB_)[A-Z][A-Z0-9_]*", expression):
+                if selector.search(expression):
                     continue
                 source = re.search(r'CI_PIPELINE_SOURCE == "(\w+)"', expression)
                 if source and source.group(1) != "schedule":
