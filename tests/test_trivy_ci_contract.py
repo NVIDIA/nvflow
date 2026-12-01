@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -100,6 +101,37 @@ def test_release_tags_keep_the_strict_gate_and_merges_to_main_run_nothing() -> N
                 assert 'CI_PIPELINE_SOURCE == "schedule"' in expression, name
 
 
+def test_a_schedule_without_variables_runs_no_job() -> None:
+    # A schedule selects its jobs with its own variables. The first rule a schedule could
+    # match without them must be "never": otherwise, as with a rule gated only by GitLab's
+    # predefined variables or by a negated check such as `!= "true"`, a rule without `if`,
+    # or a job without rules, the job runs on every schedule. A job without rules also
+    # runs on every mirrored merge. Rules using `||` or `!` are held to "never" outright.
+    keywords = {"default", "include", "stages", "variables", "workflow"}
+    jobs = {
+        name: job
+        for name, job in CI.items()
+        if isinstance(job, dict) and not name.startswith(".") and name not in keywords
+    }
+    selector = re.compile(
+        r"\$(?!CI_|GITLAB_)[A-Z][A-Z0-9_]*\b"
+        r"(?!\s*(?:!=|!~|==\s*(?:null\b|\"\"|'')))"
+    )
+    assert jobs
+    for name, job in jobs.items():
+        assert job.get("rules"), name
+        for rule in job["rules"]:
+            expression = rule.get("if", "")
+            if "||" not in expression and not re.search(r"!(?![=~])", expression):
+                if selector.search(expression):
+                    continue
+                source = re.search(r'CI_PIPELINE_SOURCE == "(\w+)"', expression)
+                if source and source.group(1) != "schedule":
+                    continue
+            assert rule.get("when") == "never", name
+            break
+
+
 def test_candidate_cannot_supply_trivy_ignore_policy() -> None:
     script = "\n".join(CI["trivy-repository-scan"]["script"])
     assert script.count("--ignorefile /dev/null") == 2
@@ -113,7 +145,7 @@ def test_scheduled_issue_job_is_protected_and_consumes_scan_artifacts() -> None:
     job = CI["trivy-repository-remediation"]
     assert job["needs"] == [{"job": "trivy-repository-scan", "artifacts": True}]
     assert job["before_script"] == []
-    assert job["resource_group"] == "trivy-dev-repository-remediation"
+    assert job["resource_group"] == "trivy-repository-remediation"
     assert "update_trivy_issue.py" in "\n".join(job["script"])
     assert len(job["rules"]) == 2
     assert all('$CI_COMMIT_REF_PROTECTED == "true"' in rule["if"] for rule in job["rules"])

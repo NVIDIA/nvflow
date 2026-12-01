@@ -32,7 +32,7 @@ from scripts.update_trivy_issue import (
 
 NOW = datetime(2026, 8, 25, 12, 0, tzinfo=UTC)
 ENVIRONMENT = {
-    "CI_COMMIT_REF_NAME": "dev",
+    "CI_COMMIT_REF_NAME": "main",
     "CI_COMMIT_SHA": "abc123",
     "CI_PIPELINE_URL": "https://gitlab.example/pipelines/1",
     "TRIVY_SCAN_JOB_URL": "https://gitlab.example/jobs/2",
