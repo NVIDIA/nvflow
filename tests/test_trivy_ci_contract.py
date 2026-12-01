@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -100,9 +101,11 @@ def test_release_tags_keep_the_strict_gate_and_merges_to_main_run_nothing() -> N
                 assert 'CI_PIPELINE_SOURCE == "schedule"' in expression, name
 
 
-def test_each_schedule_runs_only_the_jobs_its_variables_select() -> None:
-    # A job without rules, or with a rule matching every schedule, runs on each schedule
-    # whatever that schedule is for; one without rules also runs on every mirrored merge.
+def test_a_schedule_without_variables_runs_no_job() -> None:
+    # A schedule selects its jobs with its own variables. The first rule a schedule could
+    # match without them must be "never": otherwise, as with a rule gated only by GitLab's
+    # predefined variables, a rule without `if`, or a job without rules, the job runs on
+    # every schedule. A job without rules also runs on every mirrored merge.
     keywords = {"default", "include", "stages", "variables", "workflow"}
     jobs = {
         name: job
@@ -113,8 +116,15 @@ def test_each_schedule_runs_only_the_jobs_its_variables_select() -> None:
     for name, job in jobs.items():
         assert job.get("rules"), name
         for rule in job["rules"]:
-            if rule.get("if", "").strip() == '$CI_PIPELINE_SOURCE == "schedule"':
-                assert rule.get("when") == "never", name
+            expression = rule.get("if", "")
+            if "||" not in expression:
+                if re.search(r"\$(?!CI_|GITLAB_)[A-Z][A-Z0-9_]*", expression):
+                    continue
+                source = re.search(r'CI_PIPELINE_SOURCE == "(\w+)"', expression)
+                if source and source.group(1) != "schedule":
+                    continue
+            assert rule.get("when") == "never", name
+            break
 
 
 def test_candidate_cannot_supply_trivy_ignore_policy() -> None:
