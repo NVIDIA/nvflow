@@ -101,9 +101,18 @@ def test_release_tags_keep_the_strict_gate_and_merges_to_main_run_nothing() -> N
 
 
 def test_each_schedule_runs_only_the_jobs_its_variables_select() -> None:
-    # A job matching every schedule would run on each one, whatever that schedule is for.
-    for name, job in CI.items():
-        for rule in job.get("rules", []) if isinstance(job, dict) else []:
+    # A job without rules, or with a rule matching every schedule, runs on each schedule
+    # whatever that schedule is for; one without rules also runs on every mirrored merge.
+    keywords = {"default", "include", "stages", "variables", "workflow"}
+    jobs = {
+        name: job
+        for name, job in CI.items()
+        if isinstance(job, dict) and not name.startswith(".") and name not in keywords
+    }
+    assert jobs
+    for name, job in jobs.items():
+        assert job.get("rules"), name
+        for rule in job["rules"]:
             if rule.get("if", "").strip() == '$CI_PIPELINE_SOURCE == "schedule"':
                 assert rule.get("when") == "never", name
 

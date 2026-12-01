@@ -143,6 +143,6 @@ def test_trufflehog_image_is_visible_to_gitlab_ci_manager() -> None:
         r"    name: trufflesecurity/trufflehog:[^\s]+@sha256:[0-9a-f]{64}$",
         ci_text,
     )
-    assert ci_text.count("extends: .trufflehog-image") == 2
+    assert ci_text.count("extends: .trufflehog-image") == 1
     assert "&trufflehog-image" not in ci_text
     assert "*trufflehog-image" not in ci_text
