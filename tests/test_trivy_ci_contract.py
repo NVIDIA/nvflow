@@ -106,7 +106,7 @@ def test_a_schedule_without_variables_runs_no_job() -> None:
     # match without them must be "never": otherwise, as with a rule gated only by GitLab's
     # predefined variables or by a negated check such as `!= "true"`, a rule without `if`,
     # or a job without rules, the job runs on every schedule. A job without rules also
-    # runs on every mirrored merge.
+    # runs on every mirrored merge. Rules using `||` or `!` are held to "never" outright.
     keywords = {"default", "include", "stages", "variables", "workflow"}
     jobs = {
         name: job
@@ -122,7 +122,7 @@ def test_a_schedule_without_variables_runs_no_job() -> None:
         assert job.get("rules"), name
         for rule in job["rules"]:
             expression = rule.get("if", "")
-            if "||" not in expression:
+            if "||" not in expression and not re.search(r"!(?![=~])", expression):
                 if selector.search(expression):
                     continue
                 source = re.search(r'CI_PIPELINE_SOURCE == "(\w+)"', expression)
