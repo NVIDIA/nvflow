@@ -41,6 +41,7 @@ FAKE_GH = r"""#!/usr/bin/env bash
 args="$*"; jqf=""
 while [ $# -gt 0 ]; do [ "$1" = "--jq" ] && { jqf="$2"; shift; }; shift; done
 case "$args" in
+  *reactions*|*"pr comment"*) echo "$args" >> "${FAKE_CALLS:-/dev/null}" ;;
   *collaborators*permission*) echo "${FAKE_PERMISSION:-write}" ;;
   *"pr view"*isCrossRepository*)
     echo "{\"isCrossRepository\":${FAKE_FORK:-false},\"isDraft\":${FAKE_DRAFT:-false},\"baseRefName\":\"${FAKE_BASE:-main}\",\"headRefOid\":\"$FAKE_HEAD\"}" ;;
@@ -72,7 +73,10 @@ def _bot_review(comment_id: int, sha: str) -> dict:
 @pytest.fixture
 def harness(tmp_path: Path):
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    scripts = {"authorize": workflow["jobs"]["authorize"]["steps"][0]["run"]}
+    scripts = {
+        "authorize": workflow["jobs"]["authorize"]["steps"][0]["run"],
+        "acknowledge": workflow["jobs"]["acknowledge"]["steps"][0]["run"],
+    }
     for step in workflow["jobs"]["review"]["steps"]:
         if step.get("id") in {"context", "result"}:
             scripts[step["id"]] = step["run"]
@@ -143,25 +147,43 @@ def test_follow_up_starts_from_the_bots_last_review_only(harness) -> None:
 def test_full_command_and_unchanged_head(harness) -> None:
     _, _, run = harness
     assert run("authorize", COMMENT_BODY="/review full")[1]["mode"] == "full"
-    assert run("authorize", FAKE_HEAD=OLD)[1]["run"] == "false"
+    outputs = run("authorize", FAKE_HEAD=OLD)[1]
+    assert outputs["run"] == "false"
+    assert "`/review full`" in outputs["skip_reason"]
 
 
 @pytest.mark.parametrize(
-    "env",
+    ("env", "told_why"),
     [
-        {"COMMENT_BODY": "/reviewer-notes"},
-        {"FAKE_PERMISSION": "read"},
-        {"FAKE_FORK": "true"},
-        {"FAKE_DRAFT": "true"},
-        {"FAKE_BASE": "release"},
+        ({"COMMENT_BODY": "/reviewer-notes"}, False),
+        ({"FAKE_PERMISSION": "read"}, False),
+        ({"FAKE_FORK": "true"}, True),
+        ({"FAKE_DRAFT": "true"}, True),
+        ({"FAKE_BASE": "release"}, True),
     ],
     ids=["not-the-command", "no-write-access", "fork", "draft", "other-base"],
 )
-def test_skips_without_starting_a_review(harness, env: dict[str, str]) -> None:
+def test_skips_without_starting_a_review(harness, env: dict[str, str], told_why: bool) -> None:
     _, _, run = harness
     code, outputs = run("authorize", **env)
     assert code == 0
     assert outputs["run"] == "false"
+    # Only a requester with write access gets a reason, which the acknowledge job posts.
+    assert bool(outputs.get("skip_reason")) is told_why
+
+
+def test_acknowledges_an_accepted_command_and_explains_a_skip(harness) -> None:
+    tmp_path, _, run = harness
+    calls = tmp_path / "calls.txt"
+    acknowledge = {"COMMENT_ID": "123", "FAKE_CALLS": str(calls)}
+
+    assert run("acknowledge", RUN="true", SKIP_REASON="", **acknowledge)[0] == 0
+    assert "issues/comments/123/reactions -f content=eyes" in calls.read_text()
+
+    calls.write_text("")
+    reason = "The AI review does not run on drafts. Mark the PR ready for review first."
+    assert run("acknowledge", RUN="false", SKIP_REASON=reason, **acknowledge)[0] == 0
+    assert calls.read_text().strip() == f"pr comment 7 --repo NVIDIA/nvflow --body {reason}"
 
 
 def test_follow_up_context_and_its_fallbacks(harness) -> None:

@@ -67,7 +67,8 @@ One concept gets one name everywhere: identifiers, config keys, CLI flags, docs,
 - The AI review workflow (`.github/workflows/ai-review.yml`) reviews a PR from a branch of this repository when it
   is opened or marked ready for review, using the [`pr-review`](.agents/skills/pr-review/SKILL.md) rubric. Anyone with
   write access can comment `/review` to have the new commits reviewed against the earlier findings, or `/review full`
-  to start over. Drafts and PRs from forks are not reviewed. The review only comments; address each finding, or reply
+  to start over. An "eyes" reaction on the comment means the review started; if it can't run, the workflow replies
+  with why. Drafts and PRs from forks are not reviewed. The review only comments; address each finding, or reply
   with why it does not apply. Run the same rubric locally before marking a PR ready.
 
 ## What NVFlow is

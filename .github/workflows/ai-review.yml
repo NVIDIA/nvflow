@@ -22,6 +22,8 @@ name: AI review
 #   their content would reach a job that holds the inference key.
 # - The model reads a checkout of main plus the PR's metadata and diff, and can
 #   only read files. A separate job posts its final answer as one PR comment.
+# - An accepted "/review" comment gets an "eyes" reaction. When someone with write
+#   access asks for a review that can't run, the workflow replies with why.
 # - Off until the CLAUDE_MODEL repository variable and the NVIDIA_INFERENCE_KEY
 #   repository secret are set.
 on:
@@ -62,6 +64,7 @@ jobs:
       pr_number: ${{ steps.check.outputs.pr_number }}
       mode: ${{ steps.check.outputs.mode }}
       reviewed_sha: ${{ steps.check.outputs.reviewed_sha }}
+      skip_reason: ${{ steps.check.outputs.skip_reason }}
     steps:
       - name: Check the requester and the PR
         id: check
@@ -94,9 +97,10 @@ jobs:
           elif [ "$(jq -r .baseRefName <<< "$pr")" != "$DEFAULT_BRANCH" ]; then
             skip="The AI review runs only on PRs into $DEFAULT_BRANCH."
           fi
+          # Only a requester with write access gets a reason, so no one else can make the bot reply.
           if [ -n "$skip" ]; then
             echo "::notice::$skip"
-            echo "run=false" >> "$GITHUB_OUTPUT"
+            printf 'run=false\nskip_reason=%s\n' "$skip" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # Each AI review comment starts with a marker naming the commit it reviewed.
@@ -107,8 +111,9 @@ jobs:
           if [ -z "$reviewed_sha" ] || [[ "$COMMENT_BODY" =~ ^/review[[:space:]]+full([[:space:]]|$) ]]; then
             mode=full
           elif [ "$reviewed_sha" = "$(jq -r .headRefOid <<< "$pr")" ]; then
-            echo "::notice::The last AI review already covers this commit. Comment /review full for a fresh review."
-            echo "run=false" >> "$GITHUB_OUTPUT"
+            skip="The last AI review already covers this commit. Comment \`/review full\` for a fresh review."
+            echo "::notice::$skip"
+            printf 'run=false\nskip_reason=%s\n' "$skip" >> "$GITHUB_OUTPUT"
             exit 0
           else
             mode=followup
@@ -306,7 +311,33 @@ jobs:
           base64 -d <<< "$REVIEW" > review.md
           gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file review.md
 
-  # A "/review" run belongs to main, not to the PR, so its failure would be invisible there.
+  # A "/review" run belongs to main, not to the PR, so nothing on the PR shows it started.
+  acknowledge:
+    name: Acknowledge /review
+    needs: authorize
+    if: >-
+      github.event_name == 'issue_comment' &&
+      (needs.authorize.outputs.run == 'true' || needs.authorize.outputs.skip_reason != '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: React to the command, or reply with why it can't run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ needs.authorize.outputs.pr_number }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+          RUN: ${{ needs.authorize.outputs.run }}
+          SKIP_REASON: ${{ needs.authorize.outputs.skip_reason }}
+        run: |
+          if [ "$RUN" = true ]; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/comments/$COMMENT_ID/reactions" -f content=eyes --silent
+          else
+            gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "$SKIP_REASON"
+          fi
+
+  # Likewise, a failed "/review" run would be invisible on the PR.
   report-failure:
     name: Report failed AI review
     needs: [authorize, review]
