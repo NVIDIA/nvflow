@@ -374,3 +374,37 @@ model_presets:
             enable_auto_tool_choice: true
             tool_call_parser: deepseek_v4
       fabv2: *deepseek_agentic
+  # --------------------------------------------------------------------------
+  # GLM-5.3 -- fp8 weights (about 704 GB) on one 4-GPU node at TP4
+  # --------------------------------------------------------------------------
+  # Sampling is the model card's; the chat template's defaults are kept
+  # (reasoning effort max, thinking retained across turns).
+  glm_5_3:
+    model: /hf_models/zai-org/GLM-5.3
+    num_gpus: 4
+    server_nodes: 1
+    gym_model:
+      uses_reasoning_parser: true
+      vllm_serve_env_vars:
+        VLLM_CACHE_ROOT: /tmp/glm53-vllm
+        FLASHINFER_WORKSPACE_BASE: /tmp/glm53-vllm
+      vllm_serve_kwargs:
+        tensor_parallel_size: 4
+        max_model_len: 262144
+        max_num_seqs: 64
+        gpu_memory_utilization: 0.9
+        reasoning_parser: glm47
+        language_model_only: true
+        trust_remote_code: true
+    responses_create_params:
+      temperature: 1.0
+      top_p: 0.95
+      max_output_tokens: 32768
+    benchmark_models:
+      bfb: &glm_5_3_agentic
+        gym_model:
+          vllm_serve_kwargs:
+            enable_auto_tool_choice: true
+            tool_call_parser: glm47
+      frontier_finance: *glm_5_3_agentic
+      fabv2: *glm_5_3_agentic
