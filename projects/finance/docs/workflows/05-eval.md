@@ -54,14 +54,14 @@ Each baseline stage fans out into one job per (model, benchmark) pair. Narrow a 
 | `eval/embedded.yaml` | What training pipelines score checkpoints against: the catalog with a local QA judge. Not runnable |
 | `eval/smoke.yaml` | One model, one benchmark, two chunks × two repeats |
 | `eval/shared-gym-smoke.yaml` | Full SecQue + FABv1, two-repeat acceptance eval using the standard Qwen3-4B policy preset and shared external GPT-5.2 judge |
-| `eval/agentic.yaml` | BigFinanceBench, FrontierFinance and FAB v2.1 with their official judges, on a NeMo-Gym main checkout the cluster config mounts |
+| `eval/agentic.yaml` | BigFinanceBench (Claude Opus 4.7 judge), FrontierFinance (three-model judge panel) and FAB v2.1 (GPT-5.5 judge), on a NeMo-Gym main checkout the cluster config mounts |
 
 `baselines.yaml`, `demo.yaml`, `smoke.yaml`, `shared-gym-smoke.yaml`, and
 `agentic.yaml` are runnable; they differ in roster, benchmark scope, and judge.
 
 `agentic.yaml` defines its three benchmarks itself rather than in the catalog:
 no Gym release ships them yet, and FrontierFinance needs `HF_TOKEN` and three
-paid judges. Its header lists the extra mounts, containers, and API keys.
+paid judges. Its header lists the extra mounts and API keys.
 `baselines.yaml` and `demo.yaml` both cover the full benchmark catalog, so
 narrowing a run is a `-e` flag rather than another
 config file.

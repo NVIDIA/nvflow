@@ -6,8 +6,10 @@
 #   bfb               BigFinanceBench public 50: web search, live EDGAR,
 #                     fetch_url and Python; judged by Claude Opus 4.7
 #   frontier_finance  FrontierFinance, 220 queries: the Finance Agent v2 tools
-#                     capped at each query's as-of date; the official judge panel
-#   fabv2             Vals AI Finance Agent v2.1, the 27-question public set
+#                     capped at each query's as-of date; judged by a panel of
+#                     Claude Sonnet 4.6, Gemini 3.1 Pro and GPT-5.4
+#   fabv2             Vals AI Finance Agent v2.1, the 27-question public set;
+#                     judged by GPT-5.5
 #
 # Run one benchmark with `-e <name>`, or all three with --all:
 #   CFG=projects/finance/workflows/eval/agentic.yaml
