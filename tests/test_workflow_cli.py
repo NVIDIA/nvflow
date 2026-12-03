@@ -1151,8 +1151,8 @@ def test_list_workflows_uses_compact_tables_for_maintained_projects() -> None:
     assert "…" not in finance.output
     assert "finance:sdg/document-grounded-sdg-qwen-demo" in finance.output
     assert all(column in finance.output for column in ("Selector", "Type", "Stages"))
-    assert "Total: 51 workflow definitions" in finance.output
-    assert len(finance.output.splitlines()) < 58
+    assert "Total: 52 workflow definitions" in finance.output
+    assert len(finance.output.splitlines()) < 59
     assert finance.output.index("finance:download/demo") < finance.output.index(
         "finance:eval/baselines"
     )
