@@ -168,12 +168,6 @@ benchmarks:
   fabv2:
     models:
       judge: *judge_gpt55
-      # base.yaml's 262144 outranks the model preset; serve GLM-5.3's full
-      # max_position_embeddings.
-      policy:
-        gym_model:
-          vllm_serve_kwargs:
-            max_model_len: 1048576
     # Vals sets no cap for a custom endpoint; base.yaml's 32768 cuts off long
     # turns.
     responses_create_params:
