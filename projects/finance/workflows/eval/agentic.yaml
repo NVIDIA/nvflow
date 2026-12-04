@@ -191,6 +191,12 @@ benchmarks:
               temperature: 1.0
               top_p: 0.95
             max_rollout_time_seconds: null
+            # Gym's 8192 tokens and 60 s are tight for a high-effort judge
+            # on a long answer; a cut-off verdict is retried, and a criterion
+            # that never gets one drops the rollout.
+            judge_responses_create_params:
+              max_output_tokens: 65536
+            judge_call_timeout: 300
       finance_agent_v2:
         responses_api_agents:
           finance_agent:
