@@ -135,6 +135,15 @@ benchmarks:
           finance_agent_v2:
             use_cache: true
             cache_dir: ${directories.cache-finance-agent-v2}
+            # As in fabv2: the Finance Agent v2 harness builds
+            # retrieve_information's LLM from the agent's llm_config. At Gym's
+            # 8192, a reasoning model often spends the whole budget thinking
+            # and returns no answer.
+            retrieval_max_output_tokens: ${benchmarks.frontier_finance.responses_create_params.max_output_tokens}
+            retrieval_responses_create_params:
+              input: []
+              temperature: 1.0
+              top_p: 0.95
             # Gym's 300 s tool-time budget counts retrieve_information, which
             # runs on the self-hosted policy, so nearly every rollout hit it.
             # The 200-call limit stays.
@@ -159,6 +168,10 @@ benchmarks:
   fabv2:
     models:
       judge: *judge_gpt55
+    # Vals sets no cap for a custom endpoint; base.yaml's 32768 cuts off long
+    # turns.
+    responses_create_params:
+      max_output_tokens: 65536
     gym:
       <<: *gym_venvs
       model_endpoint_readiness_timeout_seconds: 3600
