@@ -77,7 +77,7 @@ Development happens on GitHub: every change is a pull request into `main`.
 4. Keep work in progress as a draft. The checks run on every push, drafts included; the AI review waits until you mark the PR ready.
 5. Wait for the checks: Lint check, Secrets detector, Test, DCO, and PR title. Workflows for PRs from outside contributors wait until a maintainer approves them.
 6. Read the AI review. It runs when a PR from a branch of this repository is opened or marked ready. After you push fixes, anyone with write access can comment `/review` to have the new commits checked against the earlier findings, or `/review full` for a fresh review. An "eyes" reaction on the comment means the review started, and the result arrives a few minutes later as a comment; if it can't run, the workflow replies with why. It is advisory: fix each finding, or reply with why it does not apply. It does not run on drafts or on PRs from forks.
-7. Get an approval from a member of `nvflow-dev`, then merge or turn on auto-merge. Any `nvflow-dev` member can merge an approved PR whose checks pass.
+7. Get an approval from a member of `nvflow-dev`, then merge or turn on auto-merge. Any `nvflow-dev` member can merge an approved PR whose checks pass. A PR that changes CI, the scripts CI runs, or the root dependencies needs that approval from a repository admin; `.github/CODEOWNERS` lists the files.
 
 ### Moving a branch from GitLab
 

@@ -1,7 +1,18 @@
 # Every PR requests a review from nvflow-dev.
 * @NVIDIA/nvflow-dev
 
-.github/ @NVIDIA/nvflow-dev
 docs/rfcs/ @NVIDIA/nvflow-dev
-pyproject.toml @NVIDIA/nvflow-dev
-uv.lock @NVIDIA/nvflow-dev
+
+# CI, the scripts it runs, the lint hooks, and the root dependencies need a repository
+# admin. A merged .gitlab-ci.yml runs on GitLab's protected main and release tags with
+# internal secrets, and so do the Trivy scripts it calls.
+/.github/ @psgundecha-nv @suseella
+/.gitlab-ci.yml @psgundecha-nv @suseella
+/.pre-commit-config.yaml @psgundecha-nv @suseella
+/pyproject.toml @psgundecha-nv @suseella
+/uv.lock @psgundecha-nv @suseella
+/scripts/run_ci_test_lane.sh @psgundecha-nv @suseella
+/scripts/check_*.py @psgundecha-nv @suseella
+/scripts/trivy_report_diff.py @psgundecha-nv @suseella
+/scripts/update_trivy_issue.py @psgundecha-nv @suseella
+/scripts/validate_trivy_image_report.py @psgundecha-nv @suseella

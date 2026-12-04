@@ -17,12 +17,14 @@
 from __future__ import annotations
 
 import re
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOWS = ROOT / ".github" / "workflows"
 # Check names the main branch ruleset requires. The DCO app reports "DCO" itself.
 REQUIRED_CHECKS = {"Lint check", "Secrets detector", "Test"}
 
@@ -32,6 +34,29 @@ def _workflows() -> dict[str, dict[str, Any]]:
         path.name: yaml.safe_load(path.read_text(encoding="utf-8"))
         for path in sorted(WORKFLOWS.glob("*.yml"))
     }
+
+
+def test_scripts_that_ci_runs_have_the_same_owners_as_ci() -> None:
+    # A script CI runs is part of CI: without its own rule, a change to it would skip the
+    # admin approval that .github/ needs. The lookbehind skips upstream installer URLs.
+    ci_files = [*WORKFLOWS.glob("*.yml"), ROOT / ".gitlab-ci.yml", ROOT / ".pre-commit-config.yaml"]
+    pattern = r"(?<![\w/.-])scripts/[\w./-]+\.(?:py|sh)"
+    scripts = {
+        match
+        for path in ci_files
+        for match in re.findall(pattern, path.read_text(encoding="utf-8"))
+    }
+    rules = [
+        line.split()
+        for line in (ROOT / ".github" / "CODEOWNERS").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    [ci_owners] = [set(rule[1:]) for rule in rules if rule[0] == "/.github/"]
+    assert scripts
+    for script in sorted(scripts):
+        # As in GitHub, the last matching rule decides the owners.
+        owners = [set(rule[1:]) for rule in rules if fnmatchcase(f"/{script}", rule[0])][-1]
+        assert owners == ci_owners, script
 
 
 def test_required_check_names_exist_as_jobs() -> None:
