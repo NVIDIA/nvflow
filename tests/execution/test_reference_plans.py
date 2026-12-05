@@ -97,7 +97,7 @@ def _assert_declared_outputs_match_config(definition, plan) -> None:
 
 
 WORKFLOWS = _runnable_workflows()
-EXPECTED_RUNNABLE_WORKFLOW_COUNT = 56
+EXPECTED_RUNNABLE_WORKFLOW_COUNT = 68
 EXPECTED_DOWNLOAD_STAGES = {
     "projects/finance/workflows/download/demo.yaml": ["download", "build_index", "prefetch_cache"],
     "projects/finance/workflows/download/smoke.yaml": ["download", "build_index"],
@@ -119,6 +119,8 @@ DERIVED_PRIMARY_OUTPUTS = {
     "visualize_reconciled_hopchain_data": "index.html",
 }
 SUPPORTED_RUNTIME_ROLES = {
+    # The optional Megatron trainer image: GDP.pdf's fine-tuning runs Megatron-Bridge in it.
+    "megatron",
     "nemo-gym",
     "nemo-rl",
     "nemo-skills",

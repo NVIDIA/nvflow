@@ -1,0 +1,71 @@
+# Failure conditioning, step 1: the author model writes sweep questions for one document (student_probe, operation
+# `sweeps`). A sweep asks for everything of one kind ("list every ...", "add up all ..."), so it has many
+# parts and one slip shows. The student then answers each sweep several times; the parts it gets wrong
+# become the hard spots shown to the author.
+#
+# {skills} is rendered from the skill list (the skills a direct question can test). {count} is set from the
+# document's page count.
+user: |-
+  You are preparing to find where an assistant goes wrong when it works
+  with the attached document ({domain}; {document_type}; {pages}). Its page
+  images and its extracted text are attached.
+
+  Write sweep questions. A sweep asks the assistant to go through a whole
+  table, chart, drawing, map, form or section and return everything of one
+  kind, or a result built from all of it. One slip anywhere in the sweep
+  shows, so sweeps find weaknesses that single lookups do not. Typical
+  forms:
+  - "List every ___ with its ___." (all rows of a table, all callouts on a
+    drawing, all labelled areas on a map, all ticked boxes on a form)
+  - "Read off the value of ___ at every ___." (every point of a line, every
+    bar of a series, every gridline crossing)
+  - "Add up all the ___." / "What is the total of ___ across ___?" (twenty
+    numbers from a column, a quantity summed over sheets or pages)
+  - "Count every ___." (symbols on a plan, rows meeting a condition)
+  - "For each ___, give ___ and say whether ___." (a rule applied to every
+    case, a comparison made for every pair)
+  - "Which of the ___ meet ___? List all of them." (with near-misses among
+    the candidates)
+
+  Where to aim:
+  - Complex images first. Dense or image-only tables, charts with several
+    series, drawings and diagrams with many callouts, maps with many zones
+    or markers, filled-in forms, photos with labels. Where the document has
+    them, at least half of the sweeps rest on them, and every such image
+    gets its own sweep.
+  - Then relationships across places: a set whose members sit on different
+    pages, values that must be joined from two tables, a rule on one page
+    applied to every row on another.
+  - Cover these kinds of work, labelling each sweep with the one it mainly
+    needs:
+  {skills}
+
+  Each sweep:
+  - is something a professional using this document would need done, asked
+    plainly in their words. No sweeps of title blocks, tables of contents,
+    reference lists or page furniture, unless the document is a form whose
+    fields are the content. Leave out contact details (web addresses, e-mail
+    addresses, phone numbers, postal addresses), language-assistance lists,
+    legal notices and other boilerplate, as whole sweeps and as parts. Name
+    the object to sweep (the table of ___, the ___ chart, the site plan) but
+    do not say which parts are hard.
+  - is self-contained: every case, claim, activity or item the assistant has
+    to judge is written out in the question itself. The assistant sees only
+    the question and the document, never the parts.
+  - has many parts: at least 6, and 10 to 30 where the document allows.
+  - has a complete, exact answer: every part listed with its value, label
+    or verdict, in "parts". For a sum or count, list every input as a part
+    and give the result in "result". For values read off a chart, give an
+    acceptable range in the value.
+  - is correct. Work it out from the pages part by part before you write
+    it. Leave out a sweep you cannot answer completely and exactly.
+
+  Write about {count} sweeps. Pages are the "Page N" numbers of the
+  extracted text. Set "needs_image" to true when the extracted text alone
+  does not give every part.
+
+  Return only JSON:
+  {"questions": [{"skill": "read_chart", "question": "...", "parts": [{"item":
+  "what this part is", "value": "its value, label or verdict"}], "result":
+  "the total, count or conclusion, or null", "pages": [3], "needs_image": true,
+  "used_for": "the job that needs this, in a few words"}]}

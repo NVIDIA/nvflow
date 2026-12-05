@@ -1,0 +1,172 @@
+# GDP.pdf evaluation in one turn: the model gets each task's document as page text and page images and
+# answers once per attempt, without tools. Six answers per task; a judge grades every rubric criterion; the
+# report gives the share of answers that pass every criterion and the mean share of criteria passed.
+#
+#   uv run nvflow run --all --workflow gdp-pdf:eval/benchmark --cluster my_cluster
+#
+#   eval_model   checkpoint to evaluate, as the job sees it (default: the public Nemotron 3.5 Super VL)
+#   run_dir      output folder of this evaluation
+#
+# Your own paths: write `private_<name>.yaml` beside this file (files named private_* are not tracked)
+# with `_base_: benchmark.yaml` and the keys you change, and run `--workflow gdp-pdf:eval/private_<name>`.
+#
+# The benchmark is not in this repository. The first stage has NeMo Gym download it (surgeai/GDP.pdf on
+# Hugging Face, MIT, for evaluation only; it needs HF_TOKEN of an account with access, listed under
+# `env_vars` in your cluster config) and extract each PDF's page text and page images. NeMo Gym writes
+# them inside its own checkout, so mount a shared folder there in your cluster config, or they are lost when
+# the job ends:
+#   mounts:
+#     - /shared/gdp-pdf/benchmark:/opt/nemo-gym/resources_servers/gdp_pdf/data
+# The judge is a hosted model; its key comes from the cluster config's `env_vars` (docs/hosted-endpoints.md).
+
+workflow:
+  name: gdp-pdf-eval
+  type: evaluation
+  description: "Evaluate a checkpoint on GDP.pdf, one turn per answer"
+
+cluster: my_cluster
+
+eval_model: /hf_models/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16
+run_dir: /workspace/outputs/gdp-pdf/eval/nemotron-3.5-super-vl
+benchmark_dir: /workspace/outputs/gdp-pdf/benchmark
+tasks: ${benchmark_dir}/gdp_pdf/eval.jsonl
+answers_per_task: 6
+# null evaluates every task; a number takes the first tasks only (the smoke uses it).
+max_tasks: null
+gym_path: /opt/nemo-gym
+gym_install: export PATH=/opt/nemo_gym_venv/bin:$PATH
+
+sampling:
+  temperature: 0.6
+  top_p: 1.0
+  max_output_tokens: 131072
+
+judge:
+  deployment: external
+  model_type: openai_model
+  model: openai/openai/gpt-5.6-luna
+  base_url: https://inference-api.nvidia.com/v1
+  api_key_env: NVIDIA_API_KEY
+
+policy:
+  deployment: nvflow
+  model: ${eval_model}
+  # vLLM 0.32.0 or newer: older releases drop the checkpoint's final vision LayerNorm without an error.
+  container: vllm
+  num_gpus: 4
+  server_nodes: 1
+  gym_model:
+    uses_reasoning_parser: true
+    # A prompt that does not fit is an error the agent sees, so it can shrink the page images and retry.
+    propagate_context_overflow_errors: true
+    chat_template_kwargs:
+      enable_thinking: true
+    vllm_serve_env_vars:
+      VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
+    vllm_serve_kwargs:
+      trust_remote_code: true
+      dtype: bfloat16
+      tensor_parallel_size: 4
+      max_model_len: 400000
+      gpu_memory_utilization: 0.8
+      limit_mm_per_prompt:
+        image: 200
+      max_num_batched_tokens: 32768
+      max_num_seqs: 16
+      reasoning_parser: nemotron_v3
+      # Explicit: before vLLM 0.34.0 the default falls back to bfloat16 for this model.
+      mamba_ssm_cache_dtype: float32
+      enable_chunked_prefill: true
+      seed: 1
+      # The agent sends page images as file paths.
+      allowed_local_media_path: /
+
+# The environment of both the answering and the grading stage.
+environment:
+  input_data: ${tasks}
+  config_paths: [resources_servers/gdp_pdf/configs/gdp_pdf.yaml]
+  agent_name: gdp_pdf_simple_agent
+  gym:
+    model_endpoint_readiness_timeout_seconds: 1800
+    gdp_pdf:
+      resources_servers:
+        gdp_pdf:
+          judge_chat_create_params:
+            messages: []
+            reasoning_effort: medium
+            max_tokens: null
+            max_completion_tokens: 16384
+          judge_endpoint_max_concurrency: 128
+    gdp_pdf_simple_agent:
+      responses_api_agents:
+        gdp_pdf_agent:
+          include_images: true
+          include_text: true
+          # Answers are graded by the next stage, so a judge failure never costs an answer.
+          skip_verification: true
+
+pipeline_stages:
+  - eval_data
+  - generate
+  - grade
+
+stages:
+  eval_data:
+    description: "Download the benchmark and extract every document's page text and page images"
+    uses: nemo_gym.prepare_benchmark
+    contract_version: 1
+    benchmarks:
+      - benchmark: gdp_pdf
+        prompt_config: null
+        output_file: gdp_pdf/eval.jsonl
+    output_dir: ${benchmark_dir}
+    container: nemo-gym
+    gym_path: ${gym_path}
+    installation_command: ${gym_install}
+    num_gpus: 0
+
+  generate:
+    description: "Collect the model's answers, ungraded"
+    uses: nemo_gym.collect
+    contract_version: 1
+    container: nemo-gym
+    installation_command: ${gym_install}
+    output_dir: ${run_dir}/generation
+    dependencies: [eval_data]
+    time: "04:00:00"
+    environments:
+      gdp_pdf: ${environment}
+    rollout:
+      max_num_samples: ${max_tasks}
+      num_repeats: ${answers_per_task}
+      num_chunks: 4
+      dependent_jobs: 0
+      num_samples_in_parallel: 16
+      responses_create_params: ${sampling}
+      models:
+        policy: ${policy}
+        judge: ${judge}
+
+  grade:
+    description: "Grade every answer against its rubric and write the scores"
+    uses: nemo_gym.rejudge
+    contract_version: 1
+    container: nemo-gym
+    installation_command: ${gym_install}
+    dependencies: [generate]
+    rollouts_dir: ${run_dir}/generation
+    output_dir: ${run_dir}/grading
+    time: "02:00:00"
+    source_responses_create_params: ${sampling}
+    environments:
+      gdp_pdf: ${environment}
+    verification:
+      mode: native
+      num_samples_in_parallel: 128
+      dependent_jobs: 0
+      models:
+        judge: ${judge}
+    extensions:
+      report:
+        contract_version: 1
+        module: nvgdp_pdf.eval_report

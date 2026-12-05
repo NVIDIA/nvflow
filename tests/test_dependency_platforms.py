@@ -81,9 +81,15 @@ def test_projects_are_not_root_workspace_members() -> None:
 
     assert "workspace" not in root["tool"]["uv"]
     assert "nvflow" not in root["tool"]["uv"]["sources"]
-    assert {path.parent.name for path in project_files} == {"finance", "hopchain", "starter"}
+    assert {path.parent.name for path in project_files} == {
+        "finance",
+        "gdp-pdf",
+        "hopchain",
+        "starter",
+    }
     launcher_dependencies = {
         "finance": {"nvflow"},
+        "gdp-pdf": {"nvflow"},
         "hopchain": {"nvflow", "pydantic"},
         "starter": {"nvflow"},
     }

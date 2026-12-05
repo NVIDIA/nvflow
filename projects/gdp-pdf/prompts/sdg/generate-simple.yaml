@@ -1,0 +1,25 @@
+# The author prompt of the simple recipe (workflows/sdg/simple.yaml): "write requests and rubrics", with none
+# of generate.yaml's advice on requests, rubric size or wording, and no user profile. Its sentences are
+# generate.yaml's. {conditioning} stays because the author prompt needs the slot once; it is empty here.
+user: |-
+  Create up to {count} distinct user requests about the attached PDF, each
+  with a grading rubric.
+
+  {conditioning}
+
+  ## The rubric
+
+  A judge grades an answer one criterion at a time and sees only the
+  request, the answer and that one criterion. An answer is fully correct
+  only when it passes every criterion.
+
+  Put the expected content in the criterion itself: the exact value with
+  its unit and period, the item names, the decision. Every value must come
+  from the document or follow from it.
+
+  evidence_pages lists every supporting page as 1-based physical PDF
+  positions, not printed labels.
+
+  Return JSON with tasks. Each task has request and criteria. Each
+  criterion has criterion and evidence_pages. If tasks is empty, include
+  skip_reason.
