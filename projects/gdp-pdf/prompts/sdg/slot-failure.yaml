@@ -1,0 +1,36 @@
+# Conditioning slot, failure conditioning: what the student got wrong on this document. With skill
+# conditioning also on, the author reads the skill block (slot-skills.yaml) first, then this text;
+# `with_skills` is the one line that points at that block, shown only below it.
+#
+# {failures} is written by pipeline.failure_lines from the document's hard spots: parts of sweep questions
+# (probe-questions.yaml) that the student got wrong or left out in at least one of its tries. Each sweep is
+# one line with its kind of work and pages, followed by its parts with the correct content, what the student
+# said, and how often it was wrong. A document with no observed failure gets no task.
+text: |-
+  Where the assistant went wrong on this document. Before writing, the
+  assistant these tasks are for was asked to sweep parts of this document
+  several times: to list everything of one kind, read every value of a
+  figure, or add up a column. Below are the parts it got wrong or left out,
+  grouped by the sweep they came from, each with the kind of work it belongs
+  to, the correct content, and what the assistant said instead. Check each
+  one against the document before you use it, and skip any that is wrong.
+  {failures}
+
+  Use them this way:
+  - Build each task's need so that a correct answer has to get several of
+    these parts right. They become criteria that state the correct content.
+    Take parts that belong to one job (the same table, figure, rule or
+    set), and do not force unrelated parts into one task.
+  - Prefer parts marked "sometimes": the assistant got them right in some
+    tries and wrong in others, so they are within its reach.
+  - What the assistant said instead is a good avoid criterion when a
+    thorough answer would plausibly repeat it.
+  {with_skills}
+  - A task is still a complete job for the user. Write its other criteria
+    as usual, and do not write a task whose only purpose is to hold a listed
+    part. If the parts are trivia no user would need, leave them out.
+  - The request never names these parts, never says what to watch for and
+    never hints that anything here is hard.
+with_skills: |
+  - Where a part matches one of the task's kinds of work above, use it to
+    stress that kind.

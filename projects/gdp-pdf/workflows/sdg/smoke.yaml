@@ -1,0 +1,42 @@
+# Smoke of task generation without a GPU: the full pipeline's author prompt on a few short documents, with
+# the author as a hosted model, up to the source check and a filter on the two criteria that need no student
+# answers. No student is served, so failure conditioning and rubric extension are off; skill conditioning,
+# which needs no student, stays on.
+#
+#   nvflow run --all --workflow gdp-pdf:sdg/smoke --cluster <cluster>
+#
+# The hosted author gets every page image at full resolution and its endpoint caps the request, so use
+# documents of fewer than about 65 pages here (docs/smokes.md).
+
+_base_: full.yaml
+
+workflow:
+  name: gdp-pdf-sdg-smoke
+  description: "Task generation smoke: hosted author, source check, filter; CPU jobs only"
+
+failure_conditioning: false
+rubric_extension: false
+
+run_dir: /workspace/outputs/gdp-pdf/smoke/sdg
+
+settings:
+  author:
+    runtime: author_api
+  criteria:
+    enabled: [verified, sized]
+
+pipeline_stages:
+  - assign
+  - author
+  - verify
+  - filter
+
+stages:
+  assign:
+    dependencies: []
+  author:
+    # The author is hosted here, so the stage is a CPU job and starts no server.
+    uses: project:nvgdp_pdf.stages:WorkerStage
+    memory: 32G
+  filter:
+    dependencies: [verify]

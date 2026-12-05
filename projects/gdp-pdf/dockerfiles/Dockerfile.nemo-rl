@@ -1,0 +1,70 @@
+# syntax=docker/dockerfile:1
+# =============================================================================
+# GDP.pdf trainer image (the `nemo-rl` role of the cluster config RL runs with)
+# =============================================================================
+# The public NeMo-RL 0.8.0 release with this project's two patches and the
+# GDP.pdf Gym environment built in, so training jobs install nothing at runtime.
+#
+#   patches/nemo-rl-v0.8.0.patch   trainer: loads the vision encoder's final LayerNorm in the rollout
+#                                  servers (in vLLM since 0.32.0; the release ships 0.29.0), baselines
+#                                  per rollout group, page images broadcast in bounded pieces, and three
+#                                  settings the configs under configs/rl use
+#   patches/nemo-gym-v0.7.0.patch  GDP.pdf environment: the mixed reward and the judge key read from an
+#                                  environment variable
+#
+# Build from this project folder (docs/rl.md, "Trainer image"):
+#   docker buildx build -f dockerfiles/Dockerfile.nemo-rl -t <registry>/nemo-rl-gdp-pdf:v0.8.0 --push .
+# =============================================================================
+
+ARG NEMO_RL_IMAGE=nvcr.io/nvidia/nemo-rl:v0.8.0
+FROM ${NEMO_RL_IMAGE}
+ARG NEMO_RL_IMAGE
+LABEL org.opencontainers.image.base.name="${NEMO_RL_IMAGE}"
+
+USER root
+
+ARG GYM_SRC=/opt/nemo-rl/3rdparty/Gym-workspace/Gym
+ARG GYM_VENV=/opt/ray_venvs/nemo_rl.environments.nemo_gym.NemoGym
+ARG VLLM_VENV=/opt/ray_venvs/nemo_rl.models.generation.vllm.vllm_worker_async.VllmAsyncGenerationWorker
+
+COPY patches/nemo-rl-v0.8.0.patch patches/nemo-gym-v0.7.0.patch /opt/gdp-pdf/patches/
+
+# Both checkouts are editable installs, so a patched file is what every worker imports.
+RUN <<"EOF" bash -eux -o pipefail
+git -C /opt/nemo-rl apply /opt/gdp-pdf/patches/nemo-rl-v0.8.0.patch
+git -C "${GYM_SRC}" apply /opt/gdp-pdf/patches/nemo-gym-v0.7.0.patch
+EOF
+
+# The GDP.pdf server, agent and judge model, as NeMo-RL's own image builds its Gym environments.
+WORKDIR ${GYM_SRC}
+RUN <<"EOF" bash -eux -o pipefail
+owner=$(stat -c '%u:%g' "${NEMO_GYM_VENV_DIR}")
+export UV_LINK_MODE=hardlink
+"${GYM_VENV}/bin/gym" env prefetch \
+    --config responses_api_models/vllm_model/configs/vllm_model.yaml \
+    --config benchmarks/gdp_pdf/config.yaml \
+    "+uv_venv_dir=${NEMO_GYM_VENV_DIR}" +skip_venv_if_present=true \
+    +policy_base_url=http://unused.invalid/v1 +policy_api_key=EMPTY +policy_model_name=unused
+chown -R "${owner}" "${NEMO_GYM_VENV_DIR}"
+EOF
+
+WORKDIR /opt/nemo-rl
+RUN <<"EOF" bash -eux -o pipefail
+for component in resources_servers/gdp_pdf responses_api_agents/gdp_pdf_agent \
+        responses_api_models/vllm_model responses_api_models/openai_model; do
+    test -x "${NEMO_GYM_VENV_DIR}/${component}/.venv/bin/python"
+done
+# The LayerNorm fix is a source patch of the image's vLLM: fail the build if it no longer matches.
+"${VLLM_VENV}/bin/python" - <<'PY'
+import inspect
+
+from nemo_rl.models.generation.vllm.patches import ensure_vllm_source_compat
+
+ensure_vllm_source_compat()
+import vllm.model_executor.models.nano_nemotron_vl as model
+
+assert "vision_final_layernorm" in inspect.getsource(model)
+PY
+EOF
+
+ENV UV_OFFLINE=true

@@ -1,0 +1,357 @@
+# Task generation, the full pipeline. The base is: the author writes requests and rubrics for each document,
+# every criterion is checked against the pages it cites, the student answers every task, and a filter selects
+# tasks. Three additions sit on top of it, each with a switch below:
+#   skill conditioning     the author is told which skills each task should stress
+#   failure conditioning   the student is probed on each document first, and the author is told what it got wrong
+#   rubric extension       criteria are added from what the student's graded answers got wrong
+#
+#   nvflow run --all --workflow gdp-pdf:sdg/full --cluster <cluster>
+#
+# submits every stage at once, each waiting for the one before it. Run the same command again after a
+# failure: a stage that finished is not run again, and the one that failed reuses its finished
+# documents, tasks and saved model answers. One stage alone:
+#   nvflow run filter --workflow gdp-pdf:sdg/full --cluster <cluster>
+#
+# Stages
+#   sweeps       failure conditioning. Author-model server: sweep questions per document, each with its parts
+#   confirm      failure conditioning. CPU: the probe rows of the documents the student has not been scored on
+#   probe        failure conditioning. Student server: the student's answers to every sweep
+#   score        failure conditioning. CPU, hosted judge: every part of every answer -> each document's hard spots
+#   assign       CPU: check the prepared documents; draw each document's user, request lengths, rubric plans
+#                and skills, and fill the author prompt's slot
+#   author       author-model server: requests and rubrics, with the validator's retries
+#   verify       CPU, hosted checker: every criterion against the pages it cites
+#   profile      student server: the student's answers to every source-checked task
+#   grade        CPU, hosted judge: grades of those answers
+#   mine, mine_verify, mine_grade   rubric extension. Criteria written from what the graded answers got wrong,
+#                source-checked, and graded on the saved answers
+#   filter       CPU: the task criteria, the selection, the yield and the hosted-call cost
+#   teacher      optional, not in pipeline_stages: teacher answers for the criterion `teacher_solves`
+#
+# With failure conditioning a document where the student missed nothing gets no task. The probe's results are
+# kept per document under `probe_dir`: point a later run at the same folder and it skips the documents that
+# are done. A folder made with other prompts, limits, author model or student checkpoint is refused.
+#
+# Your own paths, sizes and switches: write `private_<name>.yaml` beside this file (files named private_* are
+# not tracked) with `_base_: full.yaml` and the keys you change, and run `--workflow gdp-pdf:sdg/private_<name>`.
+# The hosted checker and judge read their key from the environment variable named in configs/sdg.yaml
+# (NVIDIA_API_KEY); list it under `env_vars` in your cluster config. docs/sdg.md has the details.
+
+workflow:
+  name: gdp-pdf-sdg-full
+  type: sdg
+  description: "Generate tasks that target what the student gets wrong: probe, author, source check, rubric extension, filter"
+
+cluster: my_cluster
+
+# The three switches. A stage list is fixed text, so turning off an addition that has stages of its own takes
+# two more lines in your private file (docs/sdg.md, "Switches", has each case written out).
+skill_conditioning: true
+# false: also take sweeps, confirm, probe and score out of pipeline_stages, and set
+# stages.assign.dependencies to [].
+failure_conditioning: true
+# false: also take mine, mine_verify and mine_grade out of pipeline_stages, and set
+# stages.filter.dependencies to [grade].
+rubric_extension: true
+
+run_dir: /workspace/outputs/gdp-pdf/sdg/full
+# Failure conditioning: where the probe's results are kept, per document.
+probe_dir: ${run_dir}/probe-cache
+# The output folder of documents/prepare: documents.jsonl and one folder per document.
+documents_dir: /workspace/outputs/gdp-pdf/documents
+student_model: /hf_models/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16
+author_model: /hf_models/moonshotai/Kimi-K3.1-Pro
+# Kimi K3.1 Pro is about 1.5 TB of weights and is served on 16 GPUs, with a 524,288-token context: the
+# layout the reported tasks were written with. Here: two 8-GPU nodes, tensor parallel 8 x pipeline parallel 2.
+# On 4-GPU nodes: author_gpus 4, author_nodes 4, author_tensor_parallel 16, author_pipeline_parallel 1.
+author_gpus: 8               # per node
+author_nodes: 2
+author_tensor_parallel: 8
+author_pipeline_parallel: 2
+author_context: 524288
+# The image that serves the author model, when it is not your cluster config's `vllm`: an image path.
+# Kimi K3.1 Pro needs vLLM's build for it (vllm/vllm-openai:kimi-k31). A server on more than one node is
+# started through Ray, so the image must also have Ray installed (docs/sdg.md, "Images").
+author_image: null
+# Jobs per author-model stage (sweeps, author, mine); each serves the author model on its own nodes. A run
+# folder keeps the number it was started with.
+shards: 1
+# Set when your cluster config also names a cpu_partition, so that server jobs are not placed there.
+gpu_partition: null
+# Overrides of configs/sdg.yaml, by name; for example {assign: {tasks_per_document: 2}}.
+settings: {}
+
+# What every worker stage is told about the run (nvgdp_pdf/sdg/layout.py).
+run:
+  conditioning:
+    skills: ${skill_conditioning}
+    failures: ${failure_conditioning}
+  rubric_extension: ${rubric_extension}
+  run_dir: ${run_dir}
+  probe_dir: ${probe_dir}
+  documents: ${documents_dir}/documents.jsonl
+  student_model: ${student_model}
+  author_model: ${author_model}
+  settings: ${settings}
+
+# The author model on the job's own GPUs, served under the name `author`, which is what the runtimes
+# `author` and `teacher` of configs/sdg.yaml call.
+author_server:
+  model: ${author_model}
+  gpus: ${author_gpus}
+  nodes: ${author_nodes}
+  partition: ${gpu_partition}
+  container: ${author_image}
+  args: >-
+    --served-model-name author
+    --trust-remote-code
+    --tensor-parallel-size ${author_tensor_parallel}
+    --pipeline-parallel-size ${author_pipeline_parallel}
+    --decode-context-parallel-size 8
+    --dcp-comm-backend a2a
+    --max-model-len ${author_context}
+    --gpu-memory-utilization 0.88
+    --max-num-seqs 128
+    --max-num-batched-tokens 8192
+    --max-cudagraph-capture-size 128
+    --limit-mm-per-prompt '{"image":160}'
+    --allowed-local-media-path /
+    --load-format fastsafetensors
+    --kv-cache-dtype fp8
+    --reasoning-parser kimi_k3
+    --enable-prefix-caching
+    --no-enable-log-requests
+    --no-enable-flashinfer-autotune
+
+# The student on one node. Sampling is the RL rollout's (temperature 1, top-p 1), so the answers show the
+# spread RL will see.
+student_server:
+  deployment: nvflow
+  model: ${student_model}
+  # vLLM 0.32.0 or newer: older releases drop the checkpoint's final vision LayerNorm without an error.
+  container: vllm
+  num_gpus: 4
+  server_nodes: 1
+  gym_model:
+    uses_reasoning_parser: true
+    # A prompt that does not fit is an error the agent sees, so it can shrink the page images and retry.
+    propagate_context_overflow_errors: true
+    chat_template_kwargs:
+      enable_thinking: true
+    vllm_serve_env_vars:
+      VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
+    vllm_serve_kwargs:
+      trust_remote_code: true
+      dtype: bfloat16
+      tensor_parallel_size: ${student_server.num_gpus}
+      max_model_len: 400000
+      gpu_memory_utilization: 0.8
+      limit_mm_per_prompt:
+        image: 200
+      max_num_batched_tokens: 32768
+      max_num_seqs: 16
+      reasoning_parser: nemotron_v3
+      # Explicit: before vLLM 0.34.0 the default falls back to bfloat16 for this model.
+      mamba_ssm_cache_dtype: float32
+      enable_chunked_prefill: true
+      seed: 11
+      # The agent sends page images as file paths.
+      allowed_local_media_path: /
+
+# How the student is asked: one turn, with the document's page text and page images in the prompt.
+# Nothing is graded while the answers are collected.
+student_gym:
+  # Each repeat of a task gets its own seed.
+  num_repeats_add_seed: true
+  model_endpoint_readiness_timeout_seconds: 1800
+  gdp_pdf:
+    resources_servers:
+      gdp_pdf:
+        # No answer is judged in this stage, so the environment needs no judge endpoint.
+        judge_model_server:
+          name: policy_model
+  gdp_pdf_simple_agent:
+    responses_api_agents:
+      gdp_pdf_agent:
+        documents_base_dir: ${documents_dir}
+        include_images: true
+        include_text: true
+        skip_verification: true
+
+student_rollout:
+  # A stage with no row to answer is a finished stage with no answers, not a failed job.
+  allow_empty_input: true
+  # Answers per task; keep equal to `student.answers` in configs/sdg.yaml.
+  num_repeats: 4
+  num_chunks: 1
+  dependent_jobs: 0
+  num_samples_in_parallel: 32
+  responses_create_params:
+    temperature: 1.0
+    top_p: 1.0
+    max_output_tokens: 65536
+  models:
+    policy: ${student_server}
+
+pipeline_stages:
+  - sweeps        # failure conditioning
+  - confirm       # failure conditioning
+  - probe         # failure conditioning
+  - score         # failure conditioning
+  - assign
+  - author
+  - verify
+  - profile
+  - grade
+  - mine          # rubric extension
+  - mine_verify   # rubric extension
+  - mine_grade    # rubric extension
+  - filter
+
+stages:
+  sweeps:
+    uses: project:nvgdp_pdf.stages:ServedWorkerStage
+    dependencies: []
+    worker: nvgdp_pdf.sdg.worker
+    arguments: {operation: sweeps, run: "${run}"}
+    output_dir: ${run_dir}/sweeps
+    shards: ${shards}
+    cpus_per_task: 8
+    server: ${author_server}
+
+  confirm:
+    uses: project:nvgdp_pdf.stages:WorkerStage
+    dependencies: [sweeps]
+    worker: nvgdp_pdf.sdg.worker
+    arguments: {operation: confirm, run: "${run}"}
+    output_dir: ${run_dir}/confirm
+    cpus_per_task: 8
+    memory: 32G
+
+  probe:
+    description: "Collect the student's answers to the sweeps, ungraded"
+    uses: nemo_gym.collect
+    contract_version: 1
+    container: nemo-gym
+    installation_command: export PATH=/opt/nemo_gym_venv/bin:$PATH
+    output_dir: ${run_dir}/probe
+    dependencies: [confirm]
+    environments:
+      gdp_pdf:
+        input_data: ${run_dir}/confirm/rows.jsonl
+        config_paths: [resources_servers/gdp_pdf/configs/gdp_pdf.yaml]
+        agent_name: gdp_pdf_simple_agent
+        gym: ${student_gym}
+    # Answers per sweep; keep equal to `probe.answers` in configs/sdg.yaml.
+    rollout: ${student_rollout}
+
+  score:
+    uses: project:nvgdp_pdf.stages:WorkerStage
+    dependencies: [probe]
+    worker: nvgdp_pdf.sdg.worker
+    arguments: {operation: score, run: "${run}"}
+    output_dir: ${run_dir}/score
+    cpus_per_task: 8
+    memory: 32G
+
+  assign:
+    uses: project:nvgdp_pdf.stages:WorkerStage
+    dependencies: [score]
+    worker: nvgdp_pdf.sdg.worker
+    arguments: {operation: assign, run: "${run}"}
+    output_dir: ${run_dir}/assign
+
+  author:
+    uses: project:nvgdp_pdf.stages:ServedWorkerStage
+    dependencies: [assign]
+    worker: nvgdp_pdf.sdg.worker
+    arguments: {operation: author, run: "${run}"}
+    output_dir: ${run_dir}/author
+    shards: ${shards}
+    cpus_per_task: 8
+    server: ${author_server}
+
+  verify:
+    uses: project:nvgdp_pdf.stages:WorkerStage
+    dependencies: [author]
+    worker: nvgdp_pdf.sdg.worker
+    arguments: {operation: verify, run: "${run}"}
+    output_dir: ${run_dir}/verify
+    cpus_per_task: 8
+    memory: 32G
+
+  profile:
+    description: "Collect the student's answers, ungraded"
+    uses: nemo_gym.collect
+    contract_version: 1
+    container: nemo-gym
+    installation_command: export PATH=/opt/nemo_gym_venv/bin:$PATH
+    output_dir: ${run_dir}/profile
+    dependencies: [verify]
+    environments:
+      gdp_pdf:
+        input_data: ${run_dir}/verify/tasks.jsonl
+        config_paths: [resources_servers/gdp_pdf/configs/gdp_pdf.yaml]
+        agent_name: gdp_pdf_simple_agent
+        gym: ${student_gym}
+    rollout: ${student_rollout}
+
+  grade:
+    uses: project:nvgdp_pdf.stages:WorkerStage
+    dependencies: [profile]
+    worker: nvgdp_pdf.sdg.worker
+    arguments: {operation: grade, run: "${run}"}
+    output_dir: ${run_dir}/grade
+    cpus_per_task: 8
+    memory: 32G
+
+  mine:
+    uses: project:nvgdp_pdf.stages:ServedWorkerStage
+    dependencies: [grade]
+    worker: nvgdp_pdf.sdg.worker
+    arguments: {operation: mine, run: "${run}"}
+    output_dir: ${run_dir}/mine
+    shards: ${shards}
+    cpus_per_task: 8
+    server: ${author_server}
+
+  mine_verify:
+    uses: project:nvgdp_pdf.stages:WorkerStage
+    dependencies: [mine]
+    worker: nvgdp_pdf.sdg.worker
+    arguments: {operation: mine_verify, run: "${run}"}
+    output_dir: ${run_dir}/mine_verify
+    cpus_per_task: 8
+    memory: 32G
+
+  mine_grade:
+    uses: project:nvgdp_pdf.stages:WorkerStage
+    dependencies: [mine_verify]
+    worker: nvgdp_pdf.sdg.worker
+    arguments: {operation: mine_grade, run: "${run}"}
+    output_dir: ${run_dir}/mine_grade
+    cpus_per_task: 8
+    memory: 32G
+
+  filter:
+    uses: project:nvgdp_pdf.stages:WorkerStage
+    dependencies: [mine_grade]
+    worker: nvgdp_pdf.sdg.worker
+    arguments: {operation: filter, run: "${run}"}
+    output_dir: ${run_dir}/filter
+
+  # Optional. The author model answers each source-checked task up to three times, and every answer is
+  # graded as it finishes. When selecting tasks a teacher can solve, add `teacher` to pipeline_stages before
+  # `filter`, add it to `stages.filter.dependencies`, and add `teacher_solves` to `criteria.enabled` in
+  # `settings`. The teacher is graded on the rubric as the source check left it, without the criteria
+  # rubric extension adds. The worker builds the prompt with NeMo Gym's GDP.pdf agent, so it runs in the nemo-gym image.
+  teacher:
+    uses: project:nvgdp_pdf.stages:ServedWorkerStage
+    dependencies: [verify]
+    worker: nvgdp_pdf.sdg.worker
+    arguments: {operation: teacher, run: "${run}"}
+    output_dir: ${run_dir}/teacher
+    container: nemo-gym
+    setup: export PYTHONPATH=/opt/nemo-gym:$PYTHONPATH
+    cpus_per_task: 8
+    server: ${author_server}
