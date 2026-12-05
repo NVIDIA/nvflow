@@ -1,0 +1,23 @@
+# Short check of the evaluation: the first 4 benchmark tasks, 2 answers each, with the public Nemotron 3.5
+# Super VL weights. It exercises the benchmark download, serving, the judge and the report; its scores mean
+# nothing. See docs/smokes.md for what a passing run looks like.
+#
+#   uv run nvflow run --all --workflow gdp-pdf:eval/smoke --cluster my_cluster
+_base_: benchmark.yaml
+
+workflow:
+  name: gdp-pdf-eval-smoke
+  type: evaluation
+  description: "Smoke test of the GDP.pdf evaluation: 4 tasks, 2 answers each"
+
+run_dir: /workspace/outputs/gdp-pdf/smoke/eval
+answers_per_task: 2
+max_tasks: 4
+
+stages:
+  generate:
+    time: "01:00:00"
+    rollout:
+      num_chunks: 1
+  grade:
+    time: "00:30:00"

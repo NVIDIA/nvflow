@@ -98,7 +98,7 @@ def _assert_declared_outputs_match_config(definition, plan) -> None:
 
 
 WORKFLOWS = _runnable_workflows()
-EXPECTED_RUNNABLE_WORKFLOW_COUNT = 60
+EXPECTED_RUNNABLE_WORKFLOW_COUNT = 72
 # Maintained workflows that still generate through NeMo-Skills or run it in their jobs.
 NEEDS_NEMO_SKILLS = {
     "projects/finance/workflows/grpo/nemotron-3.5-lightning-combined-rl-noweb.yaml",
@@ -146,6 +146,8 @@ DERIVED_PRIMARY_OUTPUTS = {
     "visualize_reconciled_hopchain_data": "index.html",
 }
 SUPPORTED_RUNTIME_ROLES = {
+    # The optional Megatron trainer image: GDP.pdf's fine-tuning runs Megatron-Bridge in it.
+    "megatron",
     "nemo-gym",
     "nemo-rl",
     "nemo-skills",

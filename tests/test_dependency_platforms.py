@@ -65,13 +65,13 @@ def test_projects_are_not_root_workspace_members() -> None:
 
     assert "workspace" not in root["tool"]["uv"]
     assert "nvflow" not in root["tool"]["uv"].get("sources", {})
-    assert {path.parent.name for path in project_files} == {"finance", "hopchain", "starter"}
-    # Each still generates through NeMo-Skills, so each installs it.
     launcher_dependencies = {
         "finance": {"nvflow", "nemo-skills", "torch"},
+        "gdp-pdf": {"nvflow"},
         "hopchain": {"nvflow", "pydantic", "nemo-skills", "torch"},
         "starter": {"nvflow", "nemo-skills", "torch"},
     }
+    assert {path.parent.name for path in project_files} == set(launcher_dependencies)
     for path in project_files:
         project = tomllib.loads(path.read_text())
         assert project["project"]["requires-python"] == ">=3.13.14,<3.14"

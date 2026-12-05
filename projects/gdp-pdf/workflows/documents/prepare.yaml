@@ -1,0 +1,44 @@
+# Prepare your PDFs for task generation: page text and page images for every PDF of a list, and the document
+# list that task generation reads. The project ships no documents; see docs/sdg.md, "Documents".
+#
+#   uv run nvflow run --all --workflow gdp-pdf:documents/prepare --cluster my_cluster
+#
+#   pdf_list     JSONL, one object per PDF: {"pdf": "<path in the job>", "domain": "...", "document_type": "..."}
+#   output_dir   where documents/<sha256>/ and documents.jsonl are written
+#
+# Your own paths: write `private_<name>.yaml` beside this file (files named private_* are not tracked)
+# with `_base_: prepare.yaml` and the keys you change, and run `--workflow gdp-pdf:documents/private_<name>`.
+#
+# The job runs in the NeMo Gym image, because the preparation is NeMo Gym's own GDP.pdf code (LiteParse with
+# OCR, page images at 150 DPI): generated tasks and the benchmark then deliver documents the same way.
+
+workflow:
+  name: documents-prepare
+  type: data
+  description: "Extract page text and page images from your PDFs and write the document list"
+
+cluster: my_cluster
+
+pdf_list: /workspace/data/gdp-pdf/pdfs.jsonl
+output_dir: /workspace/outputs/gdp-pdf/documents
+gym_path: /opt/nemo-gym
+
+pipeline_stages:
+  - prepare
+
+stages:
+  prepare:
+    description: "Prepare each PDF once; a rerun reuses finished documents"
+    uses: project:nvgdp_pdf.stages:WorkerStage
+    dependencies: []
+    container: nemo-gym
+    # The benchmark's own environment has the PDF parser; its code is imported from the Gym checkout.
+    setup: export PATH=${gym_path}/resources_servers/gdp_pdf/.venv/bin:$PATH PYTHONPATH=${gym_path}:$PYTHONPATH
+    worker: nvgdp_pdf.documents
+    arguments:
+      input: ${pdf_list}
+      output_dir: ${output_dir}
+    output_dir: ${output_dir}
+    # PDFs are prepared one after another; OCR uses a few threads.
+    cpus_per_task: 8
+    memory: 32G
