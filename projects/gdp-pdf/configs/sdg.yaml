@@ -1,0 +1,163 @@
+# Task generation: every fixed value of the pipeline, by name. Loaded by nvgdp_pdf.sdg.pipeline.settings.
+# The full pipeline and the simple recipe share this file. The three switches of the full pipeline (skill
+# conditioning, failure conditioning, rubric extension) are set in the workflow, not here.
+# A workflow overrides any value here through its `settings` key (docs/sdg.md).
+
+documents:
+  # The document pool and its preparation are inputs. The pipeline reads each document's manifest (page text and
+  # page images) and never extracts text or renders pages itself. Documents above max_pages are left out.
+  max_pages: 90
+
+assign:
+  seed: 1                      # profile, style and skill draws; the same draws whatever the switches
+  tasks_per_document: 3
+  # Per-task rubric plan (criteria, implicit, avoid) drawn from the rubric shapes of the document's domain;
+  # counts only, the same draw whatever the switches. Remove the line to let the author size the rubric itself.
+  shapes: data/sdg/rubric-shapes.json
+  # Per-task request length in words: log-normal around `median` with `sigma` (of the log), within
+  # [min, max]. Half the requests fall between about 47 and 110 words. Remove the block to leave the
+  # length to the author, who then writes longer requests with few short ones.
+  request_words: {median: 72, sigma: 0.63, min: 10, max: 400}
+
+prompts:                       # files under prompts/sdg and data/sdg
+  author: generate.yaml
+  skill_slot: slot-skills.yaml
+  skills: data/sdg/skills.json
+
+probe:                         # failure conditioning only: sweeps the student answers before the author writes
+  prompt: probe-questions.yaml
+  sweeps:                      # sweeps asked for per document, by page count: [up to this many pages, sweeps]
+    - [2, 8]
+    - [20, 12]
+    - [null, 14]
+  min_parts: 3                 # a sweep with fewer parts is dropped
+  # The parts the author model writes with each sweep are the reference answer. true: it also answers its sweeps
+  # again without seeing the parts and the judge keeps only the parts both readings agree on, at about twice the
+  # stage's author-model work.
+  second_reading: false
+  skip_skills: [format]        # a direct question cannot test "Follow the requested form"
+  answers: 4                   # student answers per sweep
+  min_tries: 2                 # a sweep, and a part, is scored only with this many judged student answers
+  answer_characters: 14000     # the judge reads this much of an answer
+  max_missing_answers: 0.1     # the score stage stops when a larger share of the student's answers is missing
+
+slot:
+  failure:                     # the skill block, then the document's hard spots, the most useful first
+    max_sweeps: 8              # sweeps shown per document,
+    max_parts: 6               # and missed parts shown per sweep
+    wrong_value_first: false   # true: within a sweep, parts where the student stated a wrong value come before
+                               # parts it only left out (inside the sometimes-before-always order)
+
+author:
+  max_attempts: 3              # one writing pass plus up to two retries with the validator's findings
+  script_checks: true          # false (sdg/simple): one pass, the draft is taken as written
+  runtime: author              # author: the model server beside the worker. author_api: a hosted endpoint, in
+                               # a CPU job (workflows/sdg/smoke.yaml); documents over its request size fail
+                               # and are left for the local server
+
+validator:                     # script checks at authoring time
+  min_criteria: 3
+  max_criteria: 20
+  max_avoid: 4
+  max_checked_numbers: 60
+  max_page_count: null         # set by the worker to the document's page count
+
+verify:                        # source check of every criterion against its cited pages
+  prompt: source-check.yaml
+  only_sized: true             # skip drafts that still fail the validator after the last attempt
+  min_supported_criteria: 3    # fewer supported criteria than this: the task is not verified
+  # The checker only judges. A criterion it flags is dropped; nothing it writes enters a rubric, so every
+  # rubric sentence is the author model's.
+
+teacher:                       # first acceptable answer of at most max_attempts
+  max_attempts: 3
+  minimum_score: 1.0           # share of criteria an attempt must pass to count as solved
+
+student:
+  answers: 4                   # answers per task from the student checkpoint
+
+judge:
+  protocol: gym-judge          # the GDP.pdf evaluation's judge prompt, one criterion per call
+
+criteria:                      # the task-criteria filter
+  # Tasks for RL do not need the teacher to pass. Add teacher_solves to the list when selecting SFT data, where
+  # the teacher's answer is the training target.
+  enabled: [verified, sized, student_not_always, student_varies]
+  student_min_failing_answers: 1     # "not always solved": at least this many answers miss a criterion
+  reward_spread:                     # "answers differ in reward"; reward = share of criteria passed
+    measure: range                   # range (max - min) or sd (population standard deviation)
+    minimum: 0.01                    # any difference between two answers passes at the default
+
+selection:
+  count: 1000
+  seed: 1
+  max_tasks_per_document: null       # no cap by default
+
+# Models by role. `author` and `teacher` are served on the job's own GPUs by the stages that use them
+# (`author_server` in workflows/sdg/full.yaml); the others are hosted models on an OpenAI-compatible endpoint,
+# the NVIDIA inference hub by default. `api_key_name` names the environment variable that holds the key; you
+# supply the key, and it is never written here. Point any role at another endpoint or model through the
+# workflow's `settings`. See docs/sdg.md, "Models".
+models:
+  runtimes:
+    author:
+      api_base: http://$SLURM_MASTER_NODE:5000/v1
+      model: author
+      timeout_seconds: 1800
+      max_attempts: 1
+      min_interval_seconds: 0
+      stream: true
+    teacher:
+      api_base: http://$SLURM_MASTER_NODE:5000/v1
+      model: author
+      timeout_seconds: 1800
+      max_attempts: 1
+      min_interval_seconds: 0
+      stream: true
+    author_api:                  # the author as a hosted model; page images at full resolution or not at all
+      api_base: https://inference-api.nvidia.com/v1
+      api_key_name: NVIDIA_API_KEY
+      model: nvidia/moonshotai/kimi-k3.1-pro
+      timeout_seconds: 1800
+      max_attempts: 1
+      transport_attempts: 8      # dropped connections and 429/5xx are retried; a finished answer never is
+      retry_base_seconds: 20
+      shared_rate_limit: true    # a 429 pauses every call of the worker to this model
+      min_interval_seconds: 0
+      stream: true
+      max_request_bytes: 48000000
+    checker:
+      api_base: https://inference-api.nvidia.com/v1
+      api_key_name: NVIDIA_API_KEY
+      model: azure/openai/gpt-6.1-sol
+      timeout_seconds: 900
+      max_attempts: 1
+      transport_attempts: 3      # a dropped call is tried again; an outage still fails soon
+      min_interval_seconds: 0
+      stream: true
+      max_image_dimension: 5504
+    judge:
+      api_base: https://inference-api.nvidia.com/v1
+      api_key_name: NVIDIA_API_KEY
+      model: openai/openai/gpt-5.6-luna
+      timeout_seconds: 180
+      max_attempts: 1
+      transport_attempts: 3      # a dropped call is tried again; an outage still fails soon
+      min_interval_seconds: 0
+      stream: true
+    judge_parts:                 # the probe's part-by-part judge: one call covers up to 30 parts of a long answer
+      api_base: https://inference-api.nvidia.com/v1
+      api_key_name: NVIDIA_API_KEY
+      model: openai/openai/gpt-5.6-luna
+      timeout_seconds: 600
+      max_attempts: 1
+      transport_attempts: 3      # a dropped call is tried again; an outage still fails soon
+      min_interval_seconds: 0
+      stream: true
+  sampling:
+    author: {temperature: 1.0, top_p: 0.95, reasoning_effort: high, max_tokens: 65536}
+    author_api: {reasoning_effort: high, max_completion_tokens: 65536}
+    teacher: {temperature: 1.0, top_p: 0.95, reasoning_effort: max, max_tokens: 131072}
+    checker: {reasoning_effort: high, max_completion_tokens: 32768}
+    judge: {reasoning_effort: medium, max_completion_tokens: 8192}
+    judge_parts: {reasoning_effort: medium, max_completion_tokens: 8192}

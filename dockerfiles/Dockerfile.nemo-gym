@@ -81,6 +81,8 @@ prefetch resources_servers/equivalence_llm_judge/configs/equivalence_llm_judge.y
 prefetch resources_servers/finance_sec_search/configs/finance_sec_search.yaml
 prefetch resources_servers/finance_agent_v2/configs/finance_agent_v2.yaml
 prefetch resources_servers/mcqa/configs/mcqa.yaml
+# The benchmark config chains the GDP.pdf server and agent with their judge model.
+prefetch benchmarks/gdp_pdf/config.yaml
 prefetch /opt/nvflow/configs/sdg_format_verification.yaml
 
 for component in \
@@ -93,9 +95,13 @@ for component in \
   resources_servers/finance_sec_search \
   resources_servers/finance_agent_v2 \
   resources_servers/mcqa \
+  resources_servers/gdp_pdf \
+  responses_api_agents/gdp_pdf_agent \
   resources_servers/format_verification; do
   test -x "$component/.venv/bin/python"
 done
+# The GDP.pdf project prepares documents with this environment's PDF parser.
+resources_servers/gdp_pdf/.venv/bin/python -c "import liteparse"
 EOF
 
 RUN <<'EOF' bash -eux -o pipefail

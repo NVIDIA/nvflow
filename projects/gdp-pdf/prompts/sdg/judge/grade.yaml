@@ -1,0 +1,5 @@
+# The GDP.pdf evaluation's judge: one criterion per call, no system prompt. judge.txt beside this file is
+# the judge template of NeMo Gym's GDP.pdf resources server
+# (resources_servers/gdp_pdf/prompt_templates/judge.txt in NeMo Gym 0.7.0, Apache-2.0), unchanged.
+user: |-
+  {{JUDGE_PROMPT}}

@@ -1,0 +1,112 @@
+# Reinforcement learning (GRPO) on generated tasks, one turn per answer: the model gets each task's document
+# as page text and page images and answers once, without tools. Every update takes 32 tasks, samples 8
+# answers to each, has a hosted judge grade every rubric criterion, and trains on the rewards; a run is 64
+# updates. The tasks of either task-generation workflow are used the same way. Every training setting is in
+# configs/rl/grpo.yaml.
+#
+#   uv run nvflow run --all --workflow gdp-pdf:rl/grpo --cluster my_cluster
+#
+#   task_file          tasks to train on: `selected-tasks.jsonl` of the task-generation `filter` stage
+#   first_pass         `shuffled` (every pass over the tasks is shuffled) or `in_order`
+#   decisions          optional, with `first_pass: in_order`: the same stage's `decisions.jsonl`; the first
+#                      pass then takes the tasks easiest first
+#   documents_dir      folder the tasks' document manifests are relative to (absolute manifests ignore it)
+#   start_checkpoint   a Hugging Face folder as the job sees it (the public weights or a fine-tuned
+#                      checkpoint), with the model's chat_template.jinja in it
+#   run_dir            output folder of this run
+#   nemo_rl_dir        the NeMo-RL checkout inside the trainer image
+#   setup              optional, a shell command run before the trainer
+#
+# Your own paths: write `private_<name>.yaml` beside this file (files named private_* are not tracked)
+# with `_base_: grpo.yaml` and the keys you change, and run `--workflow gdp-pdf:rl/private_<name>`.
+#
+# The trainer image (cluster-config key `nemo-rl`) is the public NeMo-RL 0.8.0 release with this
+# project's two patches: build it from dockerfiles/Dockerfile.nemo-rl. rl/smoke has run on it, a full
+# run has not: read "Not verified" in docs/rl.md first.
+
+workflow:
+  name: gdp-pdf-rl
+  type: training
+  description: "GRPO on generated tasks: Nemotron 3.5 Super VL answers in one turn from page text and images"
+
+cluster: my_cluster
+
+task_file: /workspace/outputs/gdp-pdf/sdg/full/filter/selected-tasks.jsonl
+# Every pass over the tasks is shuffled. `in_order`: the first pass keeps the order of the task file, or
+# takes the tasks easiest first when `decisions` names the filter stage's decisions.jsonl.
+first_pass: shuffled
+decisions: none
+documents_dir: /workspace/outputs/gdp-pdf/documents
+start_checkpoint: /hf_models/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16
+run_dir: /workspace/outputs/gdp-pdf/rl/grpo
+nemo_rl_dir: /opt/nemo-rl
+setup: ''
+# Where the trainer image holds NeMo Gym's server environments.
+gym_venv_dir: /opt/gym_venvs
+
+# How many task rows the training file needs: updates x tasks per update (64 x 32 in configs/rl/grpo.yaml)
+# plus the 96 tasks that may be out for answers when the last update starts (`async_rl.max_inflight_prompts`).
+# With fewer tasks than this, the file holds several passes over them.
+task_draws: 2144
+
+# 192 GPUs: 128 train (4 copies of the model, 32 GPUs each) and 64 serve the rollouts (16 servers of 4
+# GPUs). Both must be whole nodes, and the training GPUs a multiple of 32.
+total_gpus: 192
+rollout_gpus: 64
+# The first job plus this many queued behind it; each resumes from the last save.
+dependent_jobs: 8
+
+pipeline_stages:
+  - tasks
+  - train
+
+stages:
+  tasks:
+    description: "Write the training file: the selected tasks, each naming the agent that answers it"
+    uses: project:nvgdp_pdf.stages:WorkerStage
+    dependencies: []
+    worker: nvgdp_pdf.rl_tasks
+    arguments:
+      input: ${task_file}
+      output_dir: ${run_dir}/tasks
+      form: single-turn
+      documents_dir: ${documents_dir}
+      decisions: ${decisions}
+      first_pass: ${first_pass}
+      draws: ${task_draws}
+    output_dir: ${run_dir}/tasks
+    cpus_per_task: 2
+    memory: 8G
+    time: "00:15:00"
+
+  train:
+    description: "GRPO with NeMo-RL: Megatron trainer, vLLM rollout servers, NeMo Gym's GDP.pdf environment"
+    uses: project:nvgdp_pdf.stages:RLTrainingStage
+    dependencies: [tasks]
+    container: nemo-rl
+    source_dir: ${nemo_rl_dir}
+    setup: ${setup}
+    entrypoint: examples/run_grpo_single_controller.py
+    config: project://configs/rl/grpo.yaml
+    output_dir: ${run_dir}/training
+    total_gpus: ${total_gpus}
+    rollout_gpus: ${rollout_gpus}
+    dependent_jobs: ${dependent_jobs}
+    # What this run supplies to configs/rl/grpo.yaml.
+    overrides:
+      policy:
+        model_name: ${start_checkpoint}
+      data:
+        train:
+          data_path: ${run_dir}/tasks/train.jsonl
+      checkpointing:
+        checkpoint_dir: ${run_dir}/training/checkpoints
+      logger:
+        log_dir: ${run_dir}/training/metrics
+      env:
+        nemo_gym:
+          uv_venv_dir: ${gym_venv_dir}
+          gdp_pdf_simple_agent:
+            responses_api_agents:
+              gdp_pdf_agent:
+                documents_base_dir: ${documents_dir}

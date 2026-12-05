@@ -1,0 +1,14 @@
+# Source check of every criterion against its cited pages (worker, operation `verify`).
+user: |-
+  The attached images and text cover only evidence pages {{EVIDENCE_PAGES}} of a {{PAGES}}-page document. Use these pages to verify the criteria. Do not assume you have seen the rest of the document. If completeness, exclusions or exceptions cannot be established from this evidence, mark that criterion unsupported.
+  {{SOURCE_TEXT}}
+
+  A work request about the document:
+  <request>
+  {{REQUEST}}
+  </request>
+
+  Some of its grading criteria:
+  {{CRITERIA_LINES}}
+
+  For each criterion, judge from the pages whether its expected fact is correct and the criterion is supported by the document: correct, incorrect, ambiguous (more than one reasonable answer; or something a good answer to this request would not contain; or how a figure draws something rather than the fact it shows) or unsupported (these pages do not settle it). An avoid criterion ('The response should avoid ...') is correct when the document really sets that trap for this request (the item really fails a condition, the figure really is superseded or from the wrong table, period or scenario) and a correct answer must avoid it. A criterion marked implicit is correct if a careful professional answering this request would include it because the requester's goal depends on it and the document supports it; ambiguous if it is optional detail. Also say whether the request is free of tricks and false premises and is something a professional would really ask (realistic, trick). Image labels identify physical PDF positions, not printed page numbers. For every supported criterion also return evidence_pages: the supplied 1-based PDF positions that establish its expected fact. If the supplied evidence does not settle it, keep it unsupported. Return only JSON: {"criteria": [{"n": 1, "verdict": "correct|incorrect|ambiguous|unsupported", "evidence_pages": [1], "reason": "..."}], "realistic": true or false, "trick": true or false, "note": "..."}

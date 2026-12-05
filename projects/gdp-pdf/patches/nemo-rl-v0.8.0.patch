@@ -1,0 +1,706 @@
+diff --git a/nemo_rl/algorithms/single_controller.py b/nemo_rl/algorithms/single_controller.py
+index edf20f159..2baebe6c2 100644
+--- a/nemo_rl/algorithms/single_controller.py
++++ b/nemo_rl/algorithms/single_controller.py
+@@ -1929,7 +1929,7 @@ class SingleControllerActor:
+         log_step_metrics(self._logger, metrics, self._train_steps, "driver")
+ 
+     @staticmethod
+-    def _group_ids_from_meta(meta: KVBatchMeta) -> list[str]:
++    def _group_ids_from_meta(meta: KVBatchMeta, *, unique: bool = True) -> list[str]:
+         """Return stable prompt-group IDs in canonical sample order."""
+         group_ids: list[str] = []
+         seen_group_ids: set[str] = set()
+@@ -1939,7 +1939,7 @@ class SingleControllerActor:
+                 candidate, generation_index = sample_id.rsplit("_g", 1)
+                 if candidate and generation_index.isdigit():
+                     group_id = candidate
+-            if group_id not in seen_group_ids:
++            if not unique or group_id not in seen_group_ids:
+                 group_ids.append(group_id)
+                 seen_group_ids.add(group_id)
+         return group_ids
+@@ -5181,6 +5181,17 @@ class SingleControllerActor:
+         )
+ 
+         prompt_ids = tensor_field(data, adv_cfg.prompt_ids_field)
++        # Token-identical prompts can contain different images. Preserve the
++        # dispatched rollout groups when computing per-prompt baselines.
++        group_ids = self._group_ids_from_meta(meta, unique=False)
++        group_indices = {
++            group_id: i for i, group_id in enumerate(dict.fromkeys(group_ids))
++        }
++        prompt_ids = torch.tensor(
++            [[group_indices[group_id]] for group_id in group_ids],
++            dtype=torch.long,
++            device=prompt_ids.device,
++        )
+         rewards = squeeze_trailing_unit_dim(
+             tensor_field(data, adv_cfg.reward_field)
+         ).float()
+diff --git a/nemo_rl/algorithms/single_controller_utils/setup.py b/nemo_rl/algorithms/single_controller_utils/setup.py
+index ed02dd4f2..14c88e37e 100644
+--- a/nemo_rl/algorithms/single_controller_utils/setup.py
++++ b/nemo_rl/algorithms/single_controller_utils/setup.py
+@@ -1491,6 +1491,7 @@ def setup_single_controller(
+         collate_fn=rl_collate_fn,
+         drop_last=True,
+         num_workers=data_config["num_workers"],
++        multiprocessing_context=data_config.get("multiprocessing_context"),
+     )
+     if recovery_checkpoint_path is not None:
+         print(
+diff --git a/nemo_rl/data/__init__.py b/nemo_rl/data/__init__.py
+index 4efd13d38..6a39ad48b 100644
+--- a/nemo_rl/data/__init__.py
++++ b/nemo_rl/data/__init__.py
+@@ -85,6 +85,7 @@ class DataConfig(TypedDict):
+     # This saturates CPU threads without consuming too much memory
+     # However, setting it too high might cause memory issues for long seqlens.
+     num_workers: NotRequired[int]
++    multiprocessing_context: NotRequired[Literal["fork", "spawn", "forkserver"]]
+     # multiple dataloader configs
+     # currently only supported for GRPO
+     use_multiple_dataloader: NotRequired[bool]
+diff --git a/nemo_rl/data_plane/worker_mixin.py b/nemo_rl/data_plane/worker_mixin.py
+index 7eb3ed75b..efd2f12e7 100644
+--- a/nemo_rl/data_plane/worker_mixin.py
++++ b/nemo_rl/data_plane/worker_mixin.py
+@@ -67,6 +67,7 @@ if TYPE_CHECKING:
+     )
+ 
+ FetchPolicy = Literal["auto", "independent", "leader_broadcast"]
++G_BROADCAST_STAGING_BYTES = 64 * 1024 * 1024
+ 
+ 
+ def _broadcast_batched_data_dict(
+@@ -185,6 +186,53 @@ def _broadcast_batched_data_dict(
+                 out[key] = tensor.to(src_device)
+         elif kind == "packed_tensor":
+             header, shapes, dtype_str, source_device = entry[2:]
++            dtype = getattr(torch, dtype_str.split(".")[-1])
++            element_size = torch.empty(0, dtype=dtype).element_size()
++            numel = sum(
++                torch.Size(shape).numel() for shape in shapes if shape is not None
++            )
++            if (
++                backend == "nccl"
++                and torch.device(source_device).type == "cpu"
++                and numel * element_size > G_BROADCAST_STAGING_BYTES
++            ):
++                # Keep host media on the host. Staging a complete DP slice can
++                # consume tens of GiB before the model selects a microbatch.
++                chunk_numel = G_BROADCAST_STAGING_BYTES // element_size
++                source_segments = iter(packed_segments.pop(key, []))
++                received: list[torch.Tensor | None] = []
++                for shape in shapes:
++                    if shape is None:
++                        received.append(None)
++                        continue
++                    segment = (
++                        next(source_segments)
++                        if is_leader
++                        else torch.empty(shape, dtype=dtype, device="cpu")
++                    )
++                    for chunk in segment.contiguous().view(-1).split(chunk_numel):
++                        if not chunk.numel():
++                            continue
++                        staging = (
++                            chunk.to(bcast_device)
++                            if is_leader
++                            else torch.empty_like(chunk, device=bcast_device)
++                        )
++                        torch.distributed.broadcast(
++                            staging.view(torch.uint8)
++                            if dtype == torch.int16
++                            else staging,
++                            src=src,
++                            group=group,
++                        )
++                        if not is_leader:
++                            chunk.copy_(staging)
++                        del staging
++                    received.append(segment)
++                if not is_leader:
++                    header.tensors = received
++                    out[key] = header
++                continue
+             if is_leader:
+                 segments = packed_segments.pop(key)
+                 tensor = (
+diff --git a/nemo_rl/models/generation/vllm/patches.py b/nemo_rl/models/generation/vllm/patches.py
+index 1724f70b2..ef5e57de7 100644
+--- a/nemo_rl/models/generation/vllm/patches.py
++++ b/nemo_rl/models/generation/vllm/patches.py
+@@ -520,6 +520,258 @@ def _patch_vllm_shm_broadcast_bind_retry(logger) -> None:
+         )
+ 
+ 
++_RADIO_FINAL_LAYERNORM_MARKER = "# NeMo-RL backport of vLLM commit 5dc66ef26f."
++
++
++def _replace_radio_ln_once(source: str, old: str, new: str, description: str) -> str:
++    count = source.count(old)
++    if count != 1:
++        raise RuntimeError(
++            f"Expected exactly one {description} insertion point, found {count}. "
++            "The installed vLLM source does not match the qualified 0.29.0 layout."
++        )
++    return source.replace(old, new, 1)
++
++
++def _radio_final_layernorm_source(source: str) -> tuple[str, bool]:
++    """Return patched source and whether a modification was required."""
++    required_fragments = (
++        "self.vision_final_layernorm",
++        "def _apply_vision_final_layernorm",
++        '"vision_projector.vision_final_layernorm."',
++        '"vision_final_layernorm"',
++        "_loaded_vision_final_layernorm_params",
++        "self._vision_final_layernorm_enabled = True",
++        "return self.vision_final_layernorm(vit_embeds.float()).to(output_dtype)",
++        "final_layernorm_weights.append(",
++    )
++    if (
++        _RADIO_FINAL_LAYERNORM_MARKER in source
++        or "def _apply_vision_final_layernorm" in source
++    ):
++        missing = [
++            fragment for fragment in required_fragments if fragment not in source
++        ]
++        if (
++            source.count("vit_embeds = self._apply_vision_final_layernorm(vit_embeds)")
++            != 2
++        ):
++            missing.append("both image/video forward hooks")
++        if missing:
++            raise RuntimeError(
++                f"Existing RADIO final-LayerNorm patch is incomplete: {missing}"
++            )
++        return source, False
++
++    source = _replace_radio_ln_once(
++        source,
++        """            self.mlp1 = mlp1.to(llm_dtype)
++            self.sound_encoder: ProjectedParakeet | None = None
++""",
++        f"""            self.mlp1 = mlp1.to(llm_dtype)
++            {_RADIO_FINAL_LAYERNORM_MARKER}
++            self.vision_final_layernorm: nn.LayerNorm | None = None
++            if (getattr(config.text_config, "num_nextn_predict_layers", 0) or 0) > 0:
++                # Megatron adds this post-RADIO norm when the inherited vision
++                # config has MTP enabled. Keep it available for dummy-load +
++                # refit, but do not apply it until its checkpoint tensors load.
++                self.vision_final_layernorm = nn.LayerNorm(
++                    vit_hidden_size,
++                    eps=getattr(vision_config, "layer_norm_eps", 1.0e-6),
++                ).float()
++            self._loaded_vision_final_layernorm_params: set[str] = set()
++            self._vision_final_layernorm_enabled = False
++            self.sound_encoder: ProjectedParakeet | None = None
++""",
++        "model initialization",
++    )
++
++    source = _replace_radio_ln_once(
++        source,
++        """    def extract_feature_dynamic(
++""",
++        """    def _apply_vision_final_layernorm(
++        self, vit_embeds: torch.Tensor
++    ) -> torch.Tensor:
++        if not self._vision_final_layernorm_enabled:
++            return vit_embeds
++        assert self.vision_final_layernorm is not None
++        output_dtype = vit_embeds.dtype
++        return self.vision_final_layernorm(vit_embeds.float()).to(output_dtype)
++
++    def extract_feature_dynamic(
++""",
++        "LayerNorm helper",
++    )
++
++    source = _replace_radio_ln_once(
++        source,
++        """        _, vit_embeds = self.vision_model(pixel_values, imgs_sizes=imgs_sizes)
++        vit_embeds = vit_embeds.to(dtype=torch.bfloat16)
++""",
++        """        _, vit_embeds = self.vision_model(pixel_values, imgs_sizes=imgs_sizes)
++        vit_embeds = self._apply_vision_final_layernorm(vit_embeds)
++        vit_embeds = vit_embeds.to(dtype=torch.bfloat16)
++""",
++        "dynamic-image forward",
++    )
++
++    source = _replace_radio_ln_once(
++        source,
++        """            else:
++                _, vit_embeds = self.vision_model(chunk)
++            vit_embeds = vit_embeds.to(dtype=torch.bfloat16)
++""",
++        """            else:
++                _, vit_embeds = self.vision_model(chunk)
++            vit_embeds = self._apply_vision_final_layernorm(vit_embeds)
++            vit_embeds = vit_embeds.to(dtype=torch.bfloat16)
++""",
++        "fixed/chunked image-video forward",
++    )
++
++    source = _replace_radio_ln_once(
++        source,
++        """            connector=["mlp1", "sound_encoder.projection"],
++""",
++        """            connector=[
++                "mlp1",
++                "vision_final_layernorm",
++                "sound_encoder.projection",
++            ],
++""",
++        "multimodal connector mapping",
++    )
++
++    source = _replace_radio_ln_once(
++        source,
++        """        adapter_dict = dict(self.mlp1.named_parameters())
++
++        def is_llm(name: str) -> bool:
++""",
++        """        adapter_dict = dict(self.mlp1.named_parameters())
++        final_layernorm = getattr(self, "vision_final_layernorm", None)
++        final_layernorm_dict = (
++            dict(final_layernorm.named_parameters())
++            if load_multimodal_weights and final_layernorm is not None
++            else {}
++        )
++
++        def is_llm(name: str) -> bool:
++""",
++        "LayerNorm parameter map",
++    )
++
++    source = _replace_radio_ln_once(
++        source,
++        """        def is_adapter_weights(weight: tuple[str, torch.Tensor]):
++            return weight[0].startswith("mlp1")
++
++        def is_vision_weights(name: str) -> bool:
++""",
++        """        def is_adapter_weights(weight: tuple[str, torch.Tensor]):
++            return weight[0].startswith("mlp1")
++
++        def get_final_layernorm_name(name: str) -> str | None:
++            for source_prefix in (
++                "vision_final_layernorm.",
++                "vision_projector.vision_final_layernorm.",
++            ):
++                if name.startswith(source_prefix):
++                    return name.removeprefix(source_prefix)
++            return None
++
++        def is_vision_weights(name: str) -> bool:
++""",
++        "LayerNorm checkpoint-name mapper",
++    )
++
++    source = _replace_radio_ln_once(
++        source,
++        """        adapter_weights: list[tuple[str, torch.Tensor]] = []
++        vision_weights: list[tuple[str, torch.Tensor]] = []
++""",
++        """        adapter_weights: list[tuple[str, torch.Tensor]] = []
++        final_layernorm_weights: list[tuple[str, torch.Tensor]] = []
++        vision_weights: list[tuple[str, torch.Tensor]] = []
++""",
++        "LayerNorm weight buffer",
++    )
++
++    source = _replace_radio_ln_once(
++        source,
++        """                    adapter_weights.append((trimmed_name, w.detach().clone()))
++                elif is_vision_weights(name):
++""",
++        """                    adapter_weights.append((trimmed_name, w.detach().clone()))
++                elif (
++                    final_layernorm_name := get_final_layernorm_name(name)
++                ) is not None:
++                    if not final_layernorm_dict:
++                        continue
++                    final_layernorm_weights.append(
++                        (final_layernorm_name, w.detach().clone())
++                    )
++                elif is_vision_weights(name):
++""",
++        "LayerNorm weight routing",
++    )
++
++    source = _replace_radio_ln_once(
++        source,
++        """                    default_weight_loader(param, w)
++            self.vision_model.load_weights(vision_weights)
++""",
++        """                    default_weight_loader(param, w)
++            for trimmed_name, w in final_layernorm_weights:
++                param = final_layernorm_dict[trimmed_name]
++                with torch.no_grad():
++                    default_weight_loader(param, w)
++                self._loaded_vision_final_layernorm_params.add(trimmed_name)
++            if final_layernorm_weights and (
++                self._loaded_vision_final_layernorm_params
++                >= final_layernorm_dict.keys()
++            ):
++                if not self._vision_final_layernorm_enabled:
++                    logger.info_once(
++                        "Loaded and enabled checkpoint-backed RADIO final LayerNorm",
++                        scope="global",
++                    )
++                self._vision_final_layernorm_enabled = True
++            self.vision_model.load_weights(vision_weights)
++""",
++        "LayerNorm parameter loading",
++    )
++
++    compile(source, "nano_nemotron_vl.py", "exec")
++    return source, True
++
++
++def _patch_vllm_radio_final_layernorm(logger) -> None:
++    """Backport post-RADIO FP32 LayerNorm loading and forward for Super VL.
++
++    Source: vLLM pull request 61401, released in vLLM 0.32.0.
++    The checkpoint MTP metadata allocates the norm; both affine tensors must
++    load before it is used. Cloned streaming weights support subsequent refits.
++    Patch source before model import so EngineCore subprocesses see the fix.
++    """
++    try:
++        file_to_patch = _get_vllm_file("model_executor/models/nano_nemotron_vl.py")
++    except RuntimeError:
++        logger.warning(
++            "Could not locate nano_nemotron_vl.py for RADIO final LayerNorm."
++        )
++        return
++
++    with _locked_file_patch(file_to_patch) as (content, write_back):
++        patched, changed = _radio_final_layernorm_source(content)
++        if changed:
++            write_back(patched)
++            logger.info("Patched Super VL checkpoint-backed RADIO final LayerNorm.")
++        else:
++            logger.info("Super VL RADIO final LayerNorm source already present.")
++
++
+ def _patch_vllm_radio_layerscale_loader(logger) -> None:
+     """Load explicit RADIO LayerScale weights and initialize folded weights.
+ 
+@@ -1023,6 +1275,7 @@ def ensure_vllm_source_compat() -> None:
+     patch_logger = init_logger("vllm_patch")
+     _patch_vllm_tool_parser_namespace_tool(patch_logger)
+     _patch_vllm_radio_layerscale_loader(patch_logger)
++    _patch_vllm_radio_final_layernorm(patch_logger)
+     _patch_vllm_glm_decoder_sequence_parallel_moe(patch_logger)
+ 
+ 
+@@ -1089,6 +1342,7 @@ def _apply_vllm_patches(
+     _patch_vllm_ray_executor_v2_tcpstore_port(patch_logger)
+     _patch_vllm_shm_broadcast_bind_retry(patch_logger)
+     _patch_vllm_radio_layerscale_loader(patch_logger)
++    _patch_vllm_radio_final_layernorm(patch_logger)
+     _patch_vllm_glm_decoder_sequence_parallel_moe(patch_logger)
+     if nemotron_h_fp32_lm_head_enabled and not _patch_vllm_nemotron_h_fp32_lm_head(
+         patch_logger
+diff --git a/nemo_rl/models/generation/vllm/utils.py b/nemo_rl/models/generation/vllm/utils.py
+index 84624afad..980b19c00 100644
+--- a/nemo_rl/models/generation/vllm/utils.py
++++ b/nemo_rl/models/generation/vllm/utils.py
+@@ -13,6 +13,8 @@
+ # limitations under the License.
+ 
+ from collections import defaultdict
++from collections.abc import Mapping
++from dataclasses import is_dataclass, replace
+ from typing import Any, Optional
+ 
+ import torch
+@@ -27,6 +29,7 @@ from nemo_rl.models.generation.interfaces import (
+     ROUTED_EXPERTS_MISSING_ROUTE_SENTINEL,
+     GenerationDatumSpec,
+ )
++from nemo_rl.models.generation.openai_server_utils import PrefixSplice
+ from nemo_rl.models.generation.vllm.config import VllmConfig
+ from nemo_rl.models.generation.vllm.metric_names import (
+     FINISHED_REASON_LABEL,
+@@ -143,6 +146,161 @@ def assert_refit_unsupported_grouped_moe_params(
+         raise AssertionError(GROUPED_MOE_MXFP8_REFIT_ERROR)
+ 
+ 
++def _placeholder_range_bounds(placeholder_range: Any) -> tuple[int, int]:
++    if isinstance(placeholder_range, Mapping):
++        return int(placeholder_range["offset"]), int(placeholder_range["length"])
++    return int(placeholder_range.offset), int(placeholder_range.length)
++
++
++def remap_multimodal_placeholders(
++    *,
++    template_token_ids: list[int],
++    final_token_ids: list[int],
++    mm_placeholders: Mapping[str, list[Any]],
++    splice: Optional[PrefixSplice] = None,
++) -> dict[str, list[Any]]:
++    """Move vLLM multimodal ranges into the final prompt coordinates.
++
++    vLLM computes multimodal placeholder offsets while preprocessing the
++    chat-template token sequence. NeMo-RL subsequently replaces the
++    re-tokenized history with the exact model-generated token prefix
++    (``splice_prefix_tokens``). Every media span that survives the splice must
++    be relocated in the final sequence so its multimodal features stay aligned
++    with the placeholder tokens the engine actually sees.
++
++    When ``splice`` is given, ranges at or after ``splice.template_cut_start``
++    are shifted arithmetically (the template suffix is copied verbatim, so
++    their new offset is exact) and ranges entirely before the cut are located
++    by search inside the exact prefix ``final_token_ids[:model_cut_end]``. A
++    range straddling the cut cannot be represented and fails closed. Without a
++    splice, every range is located by search in global prompt order.
++
++    Ranges are matched in global prompt order because different media items can
++    accumulate different shifts. Coincident ranges resolve to the same offset:
++    Qwen2.5-Omni derives an audio range from its paired video range with an
++    identical ``(offset, length)``, so a span is only consumed once.
++
++    A span that cannot be located fails closed rather than submitting token IDs
++    with incorrect multimodal positions.
++
++    Args:
++        template_token_ids: The chat-template token sequence vLLM used to
++            compute ``mm_placeholders``.
++        final_token_ids: The exact-token prompt produced by
++            ``splice_prefix_tokens``, which will be submitted to the engine.
++        mm_placeholders: vLLM's per-modality placeholder ranges, in
++            ``template_token_ids`` coordinates.
++        splice: The splice that produced ``final_token_ids``; enables the
++            exact arithmetic remap for the template suffix.
++
++    Returns:
++        A new per-modality mapping with the same item ordering, whose ranges are
++        expressed in ``final_token_ids`` coordinates.
++
++    Raises:
++        ValueError: If an input range is out of bounds for
++            ``template_token_ids``, straddles the splice boundary, or cannot
++            be relocated in ``final_token_ids``.
++        TypeError: If a range is neither a mapping nor a dataclass instance.
++    """
++    if template_token_ids == final_token_ids or not mm_placeholders:
++        return {modality: list(ranges) for modality, ranges in mm_placeholders.items()}
++
++    entries: list[tuple[int, str, int, Any, int]] = []
++    remapped = {modality: list(ranges) for modality, ranges in mm_placeholders.items()}
++    for modality, ranges in mm_placeholders.items():
++        for item_index, placeholder_range in enumerate(ranges):
++            offset, length = _placeholder_range_bounds(placeholder_range)
++            if offset < 0 or length <= 0 or offset + length > len(template_token_ids):
++                raise ValueError(
++                    f"Invalid {modality} placeholder range {item_index}: "
++                    f"offset={offset}, length={length}, "
++                    f"template_length={len(template_token_ids)}"
++                )
++            entries.append((offset, modality, item_index, placeholder_range, length))
++
++    search_start = 0
++    previous_old = previous_end = previous_new = 0
++    resolved: dict[tuple[int, int], int] = {}
++    for old_offset, modality, item_index, placeholder_range, length in sorted(
++        entries, key=lambda entry: entry[0]
++    ):
++        # Two modalities can describe the same span, so a resolved offset is
++        # reused instead of scanning past it. Only a newly located span
++        # advances the cursor.
++        new_offset = resolved.get((old_offset, length))
++        if new_offset is None:
++            expected = template_token_ids[old_offset : old_offset + length]
++            search_end = len(final_token_ids)
++            if splice is not None:
++                if old_offset >= splice.template_cut_start:
++                    # The template suffix is copied verbatim after the exact
++                    # prefix, so this span moved by a known amount.
++                    new_offset = (
++                        splice.model_cut_end + old_offset - splice.template_cut_start
++                    )
++                    if final_token_ids[new_offset : new_offset + length] != expected:
++                        raise ValueError(
++                            f"{modality} placeholder range {item_index} at template "
++                            f"offset {old_offset} does not match the final prompt at "
++                            f"offset {new_offset} after the prefix splice"
++                        )
++                elif old_offset + length > splice.template_cut_start:
++                    raise ValueError(
++                        f"{modality} placeholder range {item_index} (offset "
++                        f"{old_offset}, length {length}) crosses the prefix splice "
++                        f"boundary at template offset {splice.template_cut_start}"
++                    )
++                else:
++                    # Prefix-region media lives inside the exact model prefix.
++                    search_end = splice.model_cut_end
++            if new_offset is None:
++                max_start = search_end - length
++                candidates = range(search_start, max_start + 1)
++                if old_offset < previous_end:
++                    # Gemma can share a delimiter token between adjacent ranges.
++                    # Preserve their overlap without reusing unrelated pad runs.
++                    start = previous_new + old_offset - previous_old
++                    candidates = (
++                        range(start, start + 1) if 0 <= start <= max_start else range(0)
++                    )
++                new_offset = next(
++                    (
++                        candidate
++                        for candidate in candidates
++                        if final_token_ids[candidate] == expected[0]
++                        and final_token_ids[candidate : candidate + length] == expected
++                    ),
++                    None,
++                )
++            if new_offset is None:
++                raise ValueError(
++                    f"Could not locate {modality} placeholder range {item_index} "
++                    f"from template offset {old_offset} in the final exact-token prompt"
++                )
++            resolved[(old_offset, length)] = new_offset
++            search_start = new_offset + length
++            previous_old, previous_end = old_offset, old_offset + length
++            previous_new = new_offset
++
++        if isinstance(placeholder_range, Mapping):
++            updated_range = dict(placeholder_range)
++            updated_range["offset"] = new_offset
++        elif is_dataclass(placeholder_range) and not isinstance(
++            placeholder_range, type
++        ):
++            updated_range = replace(placeholder_range, offset=new_offset)
++        else:
++            raise TypeError(
++                "Multimodal placeholder ranges must be mappings or dataclass "
++                f"instances, got {type(placeholder_range).__name__}"
++            )
++
++        remapped[modality][item_index] = updated_range
++
++    return remapped
++
++
+ def _as_routed_experts_tensor(
+     value: Any, *, device: torch.device, dtype: torch.dtype
+ ) -> torch.Tensor:
+diff --git a/nemo_rl/models/generation/vllm/vllm_worker_async.py b/nemo_rl/models/generation/vllm/vllm_worker_async.py
+index 0c9741880..67634bc99 100644
+--- a/nemo_rl/models/generation/vllm/vllm_worker_async.py
++++ b/nemo_rl/models/generation/vllm/vllm_worker_async.py
+@@ -64,6 +64,7 @@ from nemo_rl.models.generation.vllm.utils import (
+     validate_rollout_prompt,
+     model_dump_chat_response_with_dynamic_message_fields,
+     pad_and_align_routed_expert_indices,
++    remap_multimodal_placeholders,
+ )
+ from nemo_rl.models.generation.vllm.vllm_worker import (
+     BaseVllmGenerationWorker,
+@@ -1161,22 +1162,37 @@ class VllmAsyncGenerationWorkerImpl(
+                     template_token_ids=engine_prompt["prompt_token_ids"],
+                 )
+                 final_prompt_token_ids = splice.token_ids
++                # Reject overflows before media validation can mask the length error.
++                if actual_request_max_tokens is not None:
++                    self._clamp_max_tokens(
++                        request,
++                        actual_request_max_tokens,
++                        final_prompt_token_ids,
++                    )
++
+                 media = await asyncio.to_thread(
+                     worker_self._capture_request_media,
+                     engine_prompt,
+                     admission=admission,
+                     splice=splice,
+                 )
+-                engine_prompt["prompt_token_ids"] = final_prompt_token_ids
+-
+-                # Clamp after prefix replacement since the prompt length may have changed.
+-                if actual_request_max_tokens is not None:
+-                    self._clamp_max_tokens(
+-                        request,
+-                        actual_request_max_tokens,
+-                        final_prompt_token_ids,
++                # Must precede the reassignment below: the remap reads the
++                # current value of prompt_token_ids as the template-coordinate
++                # sequence the placeholders were computed against. Reordering
++                # these two statements silently degrades to a no-op.
++                # Successful media capture already remapped these ranges.
++                if media is None and (
++                    mm_placeholders := engine_prompt.get("mm_placeholders")
++                ):
++                    engine_prompt["mm_placeholders"] = remap_multimodal_placeholders(
++                        template_token_ids=engine_prompt["prompt_token_ids"],
++                        final_token_ids=final_prompt_token_ids,
++                        mm_placeholders=mm_placeholders,
++                        splice=splice,
+                     )
+ 
++                engine_prompt["prompt_token_ids"] = final_prompt_token_ids
++
+                 # Token capture, token-in mode: the spliced prompt is the
+                 # exact engine prompt; begin_call re-checks the prefix it
+                 # was spliced from against the admission.
+diff --git a/nemo_rl/models/megatron/setup.py b/nemo_rl/models/megatron/setup.py
+index 5e82ceab2..fb06659b1 100644
+--- a/nemo_rl/models/megatron/setup.py
++++ b/nemo_rl/models/megatron/setup.py
+@@ -26,6 +26,7 @@ from typing import Any, Callable, Optional, TypeVar, cast
+ import torch
+ import yaml
+ from megatron.bridge import AutoBridge
++from megatron.bridge.models.hybrid.hybrid_provider import HybridModelProvider
+ from megatron.bridge.models.model_provider import ModelProviderMixin, get_model
+ from megatron.bridge.peft.lora import LoRA
+ from megatron.bridge.training import fault_tolerance
+@@ -64,6 +65,7 @@ from megatron.bridge.utils.vocab_utils import calculate_padded_vocab_size
+ from megatron.core import parallel_state
+ from megatron.core.extensions.transformer_engine import TEQuantizationParams
+ from megatron.core.inference.shards import build_inference_pg_collection
++from megatron.core.models.hybrid.hybrid_layer_allocation import Symbols
+ from megatron.core.num_microbatches_calculator import update_num_microbatches
+ from megatron.core.process_groups_config import ProcessGroupCollection
+ from megatron.core.quantization.quant_config import MatchContext, RecipeConfig
+@@ -1392,6 +1394,14 @@ def _apply_mtp_config(model_cfg: Any, config: PolicyConfig) -> None:
+         # mtp_use_repeated_layer is False) and the number of times the MTP layer
+         # is repeated (when mtp_use_repeated_layer is True).
+         model_cfg.mtp_num_layers = megatron_cfg["mtp_num_layers"]
++        if model_cfg.mtp_num_layers == 0 and isinstance(model_cfg, HybridModelProvider):
++            # A cached hybrid checkpoint can already contain its MTP pattern.
++            # Clear both forms so disabling MTP also removes the physical head.
++            model_cfg.mtp_hybrid_override_pattern = None
++            if model_cfg.hybrid_layer_pattern is not None:
++                model_cfg.hybrid_layer_pattern = model_cfg.hybrid_layer_pattern.split(
++                    Symbols.MTP_SEPARATOR, 1
++                )[0]
+     if "mtp_loss_scaling_factor" in megatron_cfg:
+         model_cfg.mtp_loss_scaling_factor = megatron_cfg["mtp_loss_scaling_factor"]
+     if "mtp_use_repeated_layer" in megatron_cfg:
+@@ -1903,6 +1913,7 @@ def _create_checkpoint_config(
+     _optional_ckpt_fields = (
+         "async_save",
+         "ckpt_assume_constant_structure",
++        "fully_parallel_load",
+         "ckpt_fully_parallel_save_process_group",
+         "ckpt_fully_parallel_load_process_group",
+         "ckpt_fully_parallel_load_exchange_algo",
+diff --git a/nemo_rl/models/policy/__init__.py b/nemo_rl/models/policy/__init__.py
+index b661a5f44..4a6f6f535 100644
+--- a/nemo_rl/models/policy/__init__.py
++++ b/nemo_rl/models/policy/__init__.py
+@@ -366,6 +366,8 @@ class MegatronCheckpointConfig(TypedDict, total=False):
+     # Skip metadata recomputation after the first two saves when the sharded
+     # state structure is constant across steps.
+     ckpt_assume_constant_structure: bool
++    # Allow direct shard reads when the fully parallel load exchange is unsuitable.
++    fully_parallel_load: bool
+     # Field names match megatron.bridge CheckpointConfig (ckpt_ prefix).
+     ckpt_fully_parallel_save_process_group: str  # "dp" | "ep_dp"
+     ckpt_fully_parallel_load_process_group: str  # "dp" | "ep_dp"

@@ -1,0 +1,56 @@
+# Short check of the RL run with tools: 2 updates of 4 tasks x 2 OpenCode sessions on 40 GPUs, a save at
+# the end, in one job. A session is stopped after 10 minutes, and the run stops if the tokens of any session
+# could not be recorded. It exercises the sandbox, tool calls, token recording, the judge, two optimizer
+# steps and a save; its rewards mean nothing. See docs/rl.md for what it must prove before a full run.
+#
+#   uv run nvflow run --all --workflow gdp-pdf:rl/smoke_opencode --cluster my_cluster
+#
+# Name your tasks as `task_file` (default: the selection of `sdg/full`); it needs at least 4.
+_base_: grpo_opencode.yaml
+
+workflow:
+  name: gdp-pdf-rl-opencode-smoke
+  type: training
+  description: "Smoke test of GRPO with OpenCode sessions: 2 updates, 4 tasks x 2 sessions"
+
+run_dir: /workspace/outputs/gdp-pdf/smoke/rl-opencode
+
+# 2 updates x 4 tasks.
+task_draws: 8
+sessions_in_parallel: 8
+
+# 32 GPUs train (one copy of the model, the layout of the full run) and 8 serve the rollouts.
+total_gpus: 40
+rollout_gpus: 8
+dependent_jobs: 0
+
+stages:
+  train:
+    overrides:
+      grpo:
+        max_num_steps: 2
+        max_num_epochs: 1
+        num_prompts_per_step: 4
+        num_generations_per_prompt: 2
+      policy:
+        train_global_batch_size: 8
+        megatron_cfg:
+          train_iters: 2
+      checkpointing:
+        save_period: 2
+        keep_top_k: 1
+        ft_save_period: 2
+        ft_keep_latest_k: 1
+      env:
+        nemo_gym:
+          token_id_capture:
+            max_mask_fraction: 0.0
+            mask_fraction_min_samples: 1
+          gdp_pdf_opencode:
+            responses_api_agents:
+              opencode_agent:
+                timeout: 600
+          gdp_pdf_opencode_environment:
+            environment_servers:
+              single_agent_turn_legacy:
+                default_episode_timeout_seconds: 660

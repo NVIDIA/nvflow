@@ -1,0 +1,120 @@
+# Reinforcement learning (GRPO) on generated tasks with tools: the model works as an OpenCode agent in a
+# sandbox that holds the task's PDF at /workspace/document.pdf. It can read the file, render pages and run
+# Python; its final message is the answer, graded like a one-turn answer. Each model call may write 32,768
+# tokens in a context of 131,072, and the agent is asked for its answer after 40 steps. Updates, optimizer,
+# reward and judge are those of rl/grpo.yaml; the settings are in configs/rl/grpo_opencode.yaml.
+#
+#   uv run nvflow run --all --workflow gdp-pdf:rl/grpo_opencode --cluster my_cluster
+#
+#   task_file, first_pass, decisions, start_checkpoint, run_dir, nemo_rl_dir, setup   as in rl/grpo.yaml
+#   documents_dir   folder that holds the tasks' PDFs; every task's `source_pdf` must be inside it
+#   sandbox_image   the sandbox image, built from NeMo Gym's resources_servers/gdp_pdf/Dockerfile
+#   apptainer       the Apptainer program the sandboxes are started with, as the job sees it
+#
+# Your own paths: write `private_<name>.yaml` beside this file (files named private_* are not tracked)
+# with `_base_: grpo_opencode.yaml` and the keys you change, and run `--workflow gdp-pdf:rl/private_<name>`.
+#
+# The image of rl/grpo.yaml does not cover this workflow: its sandbox environment is in NeMo Gym after
+# 0.7.0, so it needs an image built from a newer NeMo-RL (docs/rl.md, "The trainer image"). No run
+# with these settings exists: read "Not verified" and
+# "Sandbox isolation" in docs/rl.md first.
+
+workflow:
+  name: gdp-pdf-rl-opencode
+  type: training
+  description: "GRPO on generated tasks: Nemotron 3.5 Super VL works as an OpenCode agent with the PDF in a sandbox"
+
+cluster: my_cluster
+
+task_file: /workspace/outputs/gdp-pdf/sdg/full/filter/selected-tasks.jsonl
+# `none` keeps the order of the task file.
+first_pass: shuffled
+decisions: none
+documents_dir: /workspace/data/gdp-pdf/pdfs
+start_checkpoint: /hf_models/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16
+run_dir: /workspace/outputs/gdp-pdf/rl/grpo-opencode
+nemo_rl_dir: /opt/nemo-rl
+setup: ''
+gym_venv_dir: /opt/gym_venvs
+
+sandbox_image: gdp-pdf-tools
+apptainer: apptainer
+# Agent sessions that run at once. Not tuned: a session holds a sandbox and a slot on a rollout server.
+sessions_in_parallel: 64
+
+# Updates x tasks per update (64 x 32): how many task rows the training file needs.
+task_draws: 2048
+
+# The layout of rl/grpo.yaml: 128 GPUs train, 64 serve the rollouts.
+total_gpus: 192
+rollout_gpus: 64
+dependent_jobs: 8
+
+pipeline_stages:
+  - tasks
+  - train
+
+stages:
+  tasks:
+    description: "Write the training file: each request with the PDF's sandbox path, each PDF by its path in the documents folder"
+    uses: project:nvgdp_pdf.stages:WorkerStage
+    dependencies: []
+    worker: nvgdp_pdf.rl_tasks
+    arguments:
+      input: ${task_file}
+      output_dir: ${run_dir}/tasks
+      form: opencode
+      documents_dir: ${documents_dir}
+      decisions: ${decisions}
+      first_pass: ${first_pass}
+      draws: ${task_draws}
+    output_dir: ${run_dir}/tasks
+    cpus_per_task: 2
+    memory: 8G
+    time: "00:15:00"
+
+  train:
+    description: "GRPO with NeMo-RL: Megatron trainer, vLLM rollout servers, OpenCode sessions in NeMo Gym sandboxes"
+    uses: project:nvgdp_pdf.stages:RLTrainingStage
+    dependencies: [tasks]
+    container: nemo-rl
+    source_dir: ${nemo_rl_dir}
+    setup: ${setup}
+    entrypoint: examples/nemo_gym/run_grpo_nemo_gym.py
+    config: project://configs/rl/grpo_opencode.yaml
+    output_dir: ${run_dir}/training
+    total_gpus: ${total_gpus}
+    rollout_gpus: ${rollout_gpus}
+    dependent_jobs: ${dependent_jobs}
+    # What this run supplies to configs/rl/grpo_opencode.yaml.
+    overrides:
+      policy:
+        model_name: ${start_checkpoint}
+      data:
+        train:
+          data_path: ${run_dir}/tasks/train.jsonl
+      checkpointing:
+        checkpoint_dir: ${run_dir}/training/checkpoints
+      logger:
+        log_dir: ${run_dir}/training/metrics
+      env:
+        nemo_gym:
+          uv_venv_dir: ${gym_venv_dir}
+          gdp_pdf_sandbox_image: ${sandbox_image}
+          token_id_capture:
+            dir: ${run_dir}/training/token-capture
+          gdp_pdf_sandbox:
+            resources_servers:
+              gdp_pdf:
+                documents_base_dir: ${documents_dir}
+          gdp_pdf_opencode:
+            responses_api_agents:
+              opencode_agent:
+                concurrency: ${sessions_in_parallel}
+          gdp_pdf_opencode_environment:
+            environment_servers:
+              single_agent_turn_legacy:
+                max_concurrent_episodes: ${sessions_in_parallel}
+          sandbox:
+            apptainer:
+              bin_path: ${apptainer}
