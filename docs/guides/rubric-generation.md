@@ -171,7 +171,10 @@ parses the replies into the next step's input. `rollout` takes `nemo_gym.collect
 `num_samples_in_parallel`, `dependent_jobs`, and `responses_create_params` keys, and `models`
 with `policy` only; `ranking_rollout` and `generation_rollout` override it for one step, where a
 null removes a setting so the step's default applies. A step fails when two of its rows render the
-same prompt, since Gym couldn't tell their replies apart; ranking keeps each contrastive pair once.
+same prompt, naming both, since Gym couldn't tell their replies apart, so a step's inputs must be
+unique on the fields its prompt uses. The render is a CPU job that runs before the step's servers
+start. Ranking keeps each contrastive pair once: a repeat is recorded as `duplicate_pair`, with
+`duplicate_of` naming the row kept, and gets no rubric of its own.
 A config with NeMo-Skills settings fails validation and names their Gym keys: `stage_kwargs`
 becomes `rollout.models.policy` and `rollout.num_chunks`, `++inference.tokens_to_generate` becomes
 `responses_create_params.max_output_tokens`, and `++max_concurrent_requests` becomes

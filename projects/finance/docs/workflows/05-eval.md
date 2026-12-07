@@ -248,6 +248,8 @@ The agentic benchmarks need a model-specific `tool_call_parser`, so a model only
 
 `fabv1` offers `sec_filing_search` and `web_search`, as the benchmark specifies; the tool schemas are baked into the prepared data. `web_search` needs `TAVILY_API_KEY` in the job environment, set up the way [Hosted Endpoints](../../../../docs/hosted-endpoints.md) describes for API keys. A tool whose key is unset reports itself unavailable to the model instead of failing the run — so a missing key shows up as a lower score, not an error.
 
+`fabv1_variant` is gone. A campaign config that still sets it is not refused: fabv1 runs with web search all the same and writes under `fabv1/`, so its results don't compare with earlier `fabv1_noweb/` ones. Remove the key.
+
 Embedded checkpoint eval defaults to the QA benchmarks (SEC-QUE and FinanceBench),
 scored against `eval/embedded.yaml` — the catalog with a locally served QA judge,
 so a training pipeline needs no hosted-API key.
