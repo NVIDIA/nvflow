@@ -47,7 +47,6 @@ installation_command: |-
   export PATH=/opt/uv-override:/opt/nemo_gym_venv/bin:$PATH
   uv pip install --quiet --python /opt/nemo_gym_venv/bin/python --no-deps --reinstall-package nemo-gym -e /opt/nemo-gym openai==2.45.0
 directories:
-  cache-big-finance: /workspace/outputs/finance/cache/big_finance
   # The image's prebuilt component venvs match Gym v0.7.0, not the checkout.
   # Point this at a new directory whenever the checkout changes.
   gym-venvs: ${data_root}/gym-venvs
@@ -74,8 +73,8 @@ rollout:
   uv_venv_dir: ${directories.gym-venvs}
   skip_venv_if_present: true
 
-# The tool caches stay on: they keep raw upstream responses with no expiry, so
-# reruns repeat what earlier runs saw and stay under Tiingo's rate limit.
+# bfb calls its tools live, as its harness does. frontier_finance and fabv2 keep
+# the tool cache: live, their price lookups exceed Tiingo's hourly limit.
 benchmarks:
   bfb:
     config_paths:
@@ -99,15 +98,22 @@ benchmarks:
       model_endpoint_readiness_timeout_seconds: 3600
       big_finance_web_search: true
       big_finance_reward_mode: final_answer
-      big_finance_use_cache: true
-      big_finance_cache_dir: ${directories.cache-big-finance}
       big_finance_benchmark_resources_server:
         resources_servers:
           big_finance:
-            # At 16384, long answers can exhaust the judge's budget on
-            # reasoning before it emits the grade.
+            # No output budget: at Gym's 16384, long answers can exhaust the
+            # judge's budget on reasoning before it emits the grade.
             judge_responses_create_params:
-              max_output_tokens: 65536
+              max_output_tokens: null
+            judge_call_timeout_s: 3600
+      big_finance_benchmark_agent:
+        responses_api_agents:
+          finance_agent:
+            # An hour per tool and model call (the harness's own per-tool
+            # timeouts still apply): a call that never returns would
+            # otherwise hold its rollout until the job's time limit.
+            tool_call_timeout: 3600
+            model_call_timeout: 3600
 
   frontier_finance:
     config_paths:
@@ -135,11 +141,10 @@ benchmarks:
           finance_agent_v2:
             use_cache: true
             cache_dir: ${directories.cache-finance-agent-v2}
-            # As in fabv2: the Finance Agent v2 harness builds
-            # retrieve_information's LLM from the agent's llm_config. At Gym's
-            # 8192, a reasoning model often spends the whole budget thinking
-            # and returns no answer.
-            retrieval_max_output_tokens: ${benchmarks.frontier_finance.responses_create_params.max_output_tokens}
+            # No output budget for retrieve_information, which runs on the
+            # policy with its thinking: at Gym's 8192, a reasoning model often
+            # spends the whole budget thinking and returns no answer.
+            retrieval_max_output_tokens: null
             retrieval_responses_create_params:
               input: []
               temperature: 1.0
@@ -148,13 +153,20 @@ benchmarks:
             # runs on the self-hosted policy, so nearly every rollout hit it.
             # The 200-call limit stays.
             max_tool_time_seconds: null
+            # An hour per judge call, not the grader's 600 s; the judges keep
+            # its 32000-token budget, which must be set.
+            frontier_finance_grader:
+              judge_call_timeout: 3600
       frontier_finance_benchmark_agent:
         responses_api_agents:
           finance_agent:
             # Without the tool budget, rollouts run as long as fabv2's.
             max_time_seconds: 7200
-            # retrieve_information on a slow policy can exceed 300 s per call.
-            tool_call_timeout: null
+            # An hour per tool and model call: retrieve_information on a slow
+            # policy can exceed Gym's 300 s, and a call that never returns
+            # would otherwise hold its rollout until the job's time limit.
+            tool_call_timeout: 3600
+            model_call_timeout: 3600
       frontier_finance_judge_base_url: https://inference-api.nvidia.com/v1
       # Escaped so Gym reads the key inside the job instead of NVFlow writing
       # it into the submitted script.
@@ -181,10 +193,11 @@ benchmarks:
             edgar_search_mode: live
             price_history_mode: live
             # Vals builds retrieve_information's LLM from the agent's
-            # llm_config: the same output cap, no system message, and the
-            # agent's sampling (glm_5_3's 1.0 / 0.95; restate it for a model
-            # that samples differently).
-            retrieval_max_output_tokens: ${benchmarks.fabv2.responses_create_params.max_output_tokens}
+            # llm_config: no system message and the agent's sampling
+            # (glm_5_3's 1.0 / 0.95; restate it for a model that samples
+            # differently). No output budget: it runs on the policy with its
+            # thinking, and each reply gets what the model allows.
+            retrieval_max_output_tokens: null
             retrieval_system_prompt_fpath: null
             retrieval_responses_create_params:
               input: []
@@ -193,17 +206,21 @@ benchmarks:
             max_rollout_time_seconds: null
             # Gym's 8192 tokens and 60 s are tight for a high-effort judge
             # on a long answer; a cut-off verdict is retried, and a criterion
-            # that never gets one drops the rollout.
+            # that never gets one drops the rollout. No output budget, and an
+            # hour per call.
             judge_responses_create_params:
-              max_output_tokens: 65536
-            judge_call_timeout: 300
+              max_output_tokens: null
+            judge_call_timeout: 3600
       finance_agent_v2:
         responses_api_agents:
           finance_agent:
             # Vals v2.1 bounds a run by two hours, not by turns.
             max_time_seconds: 7200
             max_steps: 1000
-            tool_call_timeout: null
+            # An hour per tool and model call: a call that never returns
+            # would otherwise hold its rollout until the job's time limit.
+            tool_call_timeout: 3600
+            model_call_timeout: 3600
 
 environments:
   bfb: ${benchmarks.bfb}
