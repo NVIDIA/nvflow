@@ -70,10 +70,8 @@ normalizer used by `nemo_gym.collect`. The provider file named by
 workflow supplies datasets, endpoint ownership, execution settings, and
 run-specific leaf overrides without deleting provider server definitions.
 
-`fabv1` reads the SEC filing-metadata cache that the matching
-download scope's `prefetch_cache` writes: `finance:download/sp500` for
-`baselines.yaml`, `finance:download/demo` for `demo.yaml`. Run it once before an
-agentic campaign. The QA benchmarks need nothing downloaded.
+`fabv1` calls its tools live, without a cache, as Gym configures it for
+evaluation, so no benchmark needs a download workflow run first.
 
 `baselines.yaml` and `demo.yaml` write to different output trees, so the same
 model can appear in both without their results colliding.
@@ -246,18 +244,9 @@ The baseline (NeMo-Gym) catalog is in `eval/base.yaml`. Benchmark keys are what 
 
 The agentic benchmarks need a model-specific `tool_call_parser`, so a model only runs them once its parser is declared. Models without one are scoped to the QA benchmarks; see the opt-in comment at the top of `eval/baselines.yaml`.
 
-### fabv1 tool sets
+### fabv1 tools
 
-`fabv1` can offer different tools, and the choice is baked into the prepared data rather than applied at rollout time — so changing it re-prepares the dataset. One tool set runs per invocation, chosen by `fabv1_variant`:
-
-| `fabv1_variant` | Tools |
-|---|---|
-| `noweb` (default) | `sec_filing_search` |
-| `web` | `sec_filing_search` + `web_search` |
-
-Set it in the campaign config; the table of variants lives in `eval/base.yaml`. `web_search` needs `TAVILY_API_KEY`, and a tool whose key is unset reports itself unavailable to the model instead of failing the run — so a missing key shows up as a lower score, not an error.
-
-The chosen tool set names the dataset directory and the output subtree (via the benchmark's `output_name`), so combinations never overwrite or resume each other, and `projects/finance/scripts/eval_metrics.py` gives each its own column when several are present under one root.
+`fabv1` offers `sec_filing_search` and `web_search`, as the benchmark specifies; the tool schemas are baked into the prepared data. `web_search` needs `TAVILY_API_KEY` in the job environment, set up the way [Hosted Endpoints](../../../../docs/hosted-endpoints.md) describes for API keys. A tool whose key is unset reports itself unavailable to the model instead of failing the run — so a missing key shows up as a lower score, not an error.
 
 Embedded checkpoint eval defaults to the QA benchmarks (SEC-QUE and FinanceBench),
 scored against `eval/embedded.yaml` — the catalog with a locally served QA judge,
@@ -350,7 +339,7 @@ Use `mode: native` only when Gym declares the verifier `STATELESS`; maintained
 finance verifiers currently use the audited `fallback`. Both modes call the
 shared rejudge implementation and publish separate aggregate/profile/health
 artifacts. Judge execution is followed by `job-1-analyze-rollouts`, which regenerates
-`analysis/evaluation`, runs configured BLADE analysis, and compares the source
+`analysis/nvflow_metrics.json`, runs configured BLADE analysis, and compares the source
 and rejudged bundles with native `gym eval compare` under `analysis/compare`.
 Original policy trajectories are preserved, while new judge captures stay under
 the rejudge output. Job-0 `behavior.json` prevents partial output from resuming
@@ -418,9 +407,9 @@ outputs/finance/demo/workflow-4-sft/qwen3_4b/
 ├── step-4-training/          # Training checkpoints
 └── step-5-eval/
     ├── step-10/
-    │   └── collect-rollouts/{benchmark}/jobs/job-1-analyze-rollouts/analysis/evaluation/metrics.json
+    │   └── collect-rollouts/{benchmark}/jobs/job-1-analyze-rollouts/analysis/nvflow_metrics.json
     └── baseline/
-        └── collect-rollouts/{benchmark}/jobs/job-1-analyze-rollouts/analysis/evaluation/metrics.json
+        └── collect-rollouts/{benchmark}/jobs/job-1-analyze-rollouts/analysis/nvflow_metrics.json
 ```
 
 Baseline evaluations output under the campaign's `data_root`, one subtree per
@@ -433,24 +422,33 @@ outputs/finance/baselines/
         ├── job-0-collect-rollouts/
         └── job-1-analyze-rollouts/
             ├── outputs/
-            ├── analysis/evaluation/{metrics.json,summary.txt}
+            ├── analysis/nvflow_metrics.json
             ├── completion.json
             └── logs/
 ```
 
-`{benchmark}` is the catalog key, unless the benchmark sets `output_name` to keep
-its variants apart — `fabv1` does, writing to `fabv1_noweb` or `fabv1_web`.
+`{benchmark}` is the catalog key, unless the benchmark sets `output_name`.
+
+Gym computes the metrics, in `outputs/rollouts_aggregate_metrics.json`: accuracy
+(`mean/reward`), its spread across repeats, and whatever the benchmark adds. For
+fabv1, a Gym that reports question types adds balanced accuracy
+(`mean/balanced_accuracy`, each question type weighed equally) and accuracy by
+question type (`slices/question_type/...`).
+`analysis/nvflow_metrics.json` carries Gym's numbers as Gym wrote them, plus the
+few Gym doesn't compute: tool calls per answer by tool, the agent's steps, and why
+its loop stopped. See [the Gym data plane](../../../../docs/platform/integrations/nemo-gym-data-plane.md#nvflow_metricsjson).
 
 The shared-stage acceptance run keeps its benchmark data and rollouts under its
 run root:
 
 ```
 outputs/finance/shared-gym-suite-smoke/
-├── step-1-eval-data/{secque,fabv1_noweb}/eval.jsonl
-└── qwen3-4b/collect-rollouts/{secque,fabv1_noweb}/
+├── step-1-eval-data/{secque,fabv1}/eval.jsonl
+└── qwen3-4b/collect-rollouts/{secque,fabv1}/
 ```
 
-To collate a whole campaign into one CSV — a column per model, a row per metric:
+To lay out a whole campaign's `nvflow_metrics.json` in one CSV — a column per
+model, a row per metric:
 
 ```bash
 uv run python projects/finance/scripts/eval_metrics.py outputs/finance/baselines -o baselines.csv

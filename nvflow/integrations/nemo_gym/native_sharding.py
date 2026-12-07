@@ -60,11 +60,15 @@ class ShardManifest:
     num_repeats: int
     rollout_config_sha256: str
     shard_sha256: str
+    nvflow_settings_sha256: str | None = None
     kind: str = "shard_manifest"
     schema_version: int = SHARD_MANIFEST_SCHEMA_VERSION
 
     def as_json_dict(self) -> dict[str, object]:
-        return asdict(self)
+        value = asdict(self)
+        if value["nvflow_settings_sha256"] is None:
+            del value["nvflow_settings_sha256"]
+        return value
 
 
 @dataclass(frozen=True, slots=True)
@@ -344,6 +348,7 @@ def _load_reusable_manifest(
     path: Path,
     identity: ShardManifest,
     accepted_rollout_config_sha256: Collection[str] = (),
+    gym_run_manifest: Path | None = None,
 ) -> ShardManifest:
     try:
         value = _strict_json_loads(path.read_text(encoding="utf-8"))
@@ -354,10 +359,11 @@ def _load_reusable_manifest(
 
     actual = cast(dict[str, object], value)
     expected = identity.as_json_dict()
+    settings_key = "nvflow_settings_sha256"
     identity_keys = expected.keys() - {"shard_sha256"}
     differing = sorted(
         key
-        for key in actual.keys() | expected.keys()
+        for key in (actual.keys() | expected.keys()) - {settings_key}
         if key not in actual
         or key not in expected
         or (
@@ -365,10 +371,30 @@ def _load_reusable_manifest(
             and (type(actual[key]) is not type(expected[key]) or actual[key] != expected[key])
         )
     )
-    if differing == ["rollout_config_sha256"] and actual.get("rollout_config_sha256") in tuple(
-        accepted_rollout_config_sha256
-    ):
-        differing = []
+    if differing == ["rollout_config_sha256"]:
+        if actual.get("rollout_config_sha256") in tuple(accepted_rollout_config_sha256):
+            differing = []
+        elif identity.nvflow_settings_sha256 is not None:
+            recorded_settings = actual.get(settings_key)
+            if recorded_settings is None:
+                raise ShardIdentityError(
+                    f"refusing to reuse {path}: its settings changed, and it predates the "
+                    "fingerprint that sets NVFlow's settings apart from Gym's, so NVFlow "
+                    "cannot tell which changed"
+                )
+            if recorded_settings != identity.nvflow_settings_sha256:
+                raise ShardIdentityError(
+                    f"refusing to reuse {path}: NVFlow-owned settings changed (input data, "
+                    "chunking, repeats, containers, Gym config files, agent, sampling, or "
+                    "how the models are served)"
+                )
+            if gym_run_manifest is None or not gym_run_manifest.is_file():
+                raise ShardIdentityError(
+                    f"refusing to reuse {path}: only Gym settings changed, but the Gym that "
+                    f"wrote these rollouts left no run manifest at {gym_run_manifest}, so it "
+                    "would not check them on resume"
+                )
+            differing = []
     if differing:
         raise ShardIdentityError(
             f"refusing to reuse {path}: shard identity differs in {', '.join(differing)}"
@@ -509,12 +535,18 @@ def prepare_input_shard(
     max_num_samples: int | None = None,
     allow_empty: bool = False,
     accepted_rollout_config_sha256: Collection[str] = (),
+    nvflow_settings_sha256: str | None = None,
+    gym_run_manifest: _PathLike | None = None,
 ) -> ShardManifest:
     """Prepare or safely reuse one deterministic, globally indexed input shard.
 
     A source without usable rows fails unless *allow_empty*, which prepares an
     empty shard instead. A reused manifest that records one of
     *accepted_rollout_config_sha256* is rewritten with *rollout_config_sha256*.
+
+    With *nvflow_settings_sha256*, a manifest whose settings differ only in Gym
+    overrides is reused and rewritten when *gym_run_manifest* exists: the Gym
+    that wrote the rollouts then checks the changed settings itself on resume.
     """
     source = Path(source_jsonl)
     shard = Path(shard_jsonl)
@@ -532,12 +564,14 @@ def prepare_input_shard(
         num_repeats=num_repeats,
         max_num_samples=max_num_samples,
     )
-    if len(rollout_config_sha256) != 64 or any(
-        character not in "0123456789abcdef" for character in rollout_config_sha256
+    for name, digest in (
+        ("rollout_config_sha256", rollout_config_sha256),
+        ("nvflow_settings_sha256", nvflow_settings_sha256),
     ):
-        raise NativeGymShardError(
-            "rollout_config_sha256 must be a lowercase hexadecimal SHA-256 digest"
-        )
+        if digest is not None and (
+            len(digest) != 64 or any(character not in "0123456789abcdef" for character in digest)
+        ):
+            raise NativeGymShardError(f"{name} must be a lowercase hexadecimal SHA-256 digest")
     source_scan = _scan_source(source, limit)
     if source_scan.effective_row_count == 0 and not allow_empty:
         raise NativeGymShardError(f"source contains zero usable rows: {source}")
@@ -554,10 +588,16 @@ def prepare_input_shard(
         num_repeats=num_repeats,
         rollout_config_sha256=rollout_config_sha256,
         shard_sha256="",
+        nvflow_settings_sha256=nvflow_settings_sha256,
     )
 
     if manifest_path.exists():
-        manifest = _load_reusable_manifest(manifest_path, identity, accepted_rollout_config_sha256)
+        manifest = _load_reusable_manifest(
+            manifest_path,
+            identity,
+            accepted_rollout_config_sha256,
+            None if gym_run_manifest is None else Path(gym_run_manifest),
+        )
         _verify_prepared_shard(source, shard, manifest)
         if _load_json_object(manifest_path, "shard manifest") != manifest.as_json_dict():
             _atomic_write_json(manifest_path, manifest.as_json_dict())
@@ -895,6 +935,8 @@ def _build_parser() -> argparse.ArgumentParser:
     prepare.add_argument("--num-repeats", type=int, required=True)
     prepare.add_argument("--rollout-config-sha256", required=True)
     prepare.add_argument("--accept-rollout-config-sha256", action="append", default=[])
+    prepare.add_argument("--nvflow-settings-sha256")
+    prepare.add_argument("--gym-run-manifest", type=Path)
     prepare.add_argument("--max-num-samples", type=int)
     prepare.add_argument("--allow-empty", action="store_true")
 
@@ -999,6 +1041,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 max_num_samples=args.max_num_samples,
                 allow_empty=args.allow_empty,
                 accepted_rollout_config_sha256=args.accept_rollout_config_sha256,
+                nvflow_settings_sha256=args.nvflow_settings_sha256,
+                gym_run_manifest=args.gym_run_manifest,
             ).as_json_dict()
         elif args.command == "repair":
             result = repair_truncated_jsonl_tail(args.jsonl).as_json_dict()

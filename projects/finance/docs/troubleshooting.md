@@ -554,12 +554,24 @@ training:
 ### Rollouts or evaluation refuse to reuse earlier output
 ```
 refusing to reuse <path>: shard identity differs in rollout_config_sha256
+refusing to reuse <path>: NVFlow-owned settings changed (...)
+refusing to reuse <path>: only Gym settings changed, but the Gym that wrote these rollouts left no run manifest at <path>, so it would not check them on resume
+refusing to reuse <path>: its settings changed, and it predates the fingerprint that sets NVFlow's settings apart from Gym's, so NVFlow cannot tell which changed
 <path>: rollout configuration changed
 ```
-Rollout collection and evaluation reuse completed chunks only when their input
-and rollout configuration are unchanged. After changing the input data or its
-path, or any rollout setting such as models, repeats, or sampling parameters,
-write to a fresh output directory or delete that stage's output, then re-run.
+Rollout collection and evaluation reuse chunks only when their input and the
+settings NVFlow owns are unchanged: the input data and its split, repeats,
+models, sampling, containers, Gym config files, and agent. After changing one of
+these, write to a fresh output directory or delete that stage's output, then
+re-run.
+
+A change to the environment's Gym settings alone resumes when the Gym that wrote
+the rollouts left its run manifest beside them; Gym then accepts an operational
+change, such as a timeout, and refuses one that alters answers, naming the
+setting. The run-manifest message means that Gym does not check settings on
+resume, as with Gym 0.7.0: revert the Gym setting or start fresh. The last
+message comes from a chunk recorded by an earlier NVFlow version: relaunch it
+once with its original settings, which records them, and then change them.
 
 ---
 

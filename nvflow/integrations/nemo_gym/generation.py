@@ -12,12 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-"""Plan document-grounded generation through NeMo-Gym."""
+"""Plan single-turn generation through NeMo-Gym."""
 
 from __future__ import annotations
 
+import copy
 import json
 import shlex
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from nvflow.execution.contracts import (
@@ -35,6 +37,16 @@ if TYPE_CHECKING:
 
 
 ENRICH_MODULE = "nvflow.stages.sdg.document_grounded.enrich_rollouts"
+# The settings a generation without a rollout block describes its model with.
+_MODEL_SETTINGS = (
+    "model_path",
+    "num_gpus",
+    "server_nodes",
+    "num_chunks",
+    "num_repeats",
+    "inference_params",
+    "vllm_extra",
+)
 ENRICH_MODULE_EVALUATE = "nvflow.stages.sdg.document_grounded.enrich_rollouts_evaluate"
 
 
@@ -58,6 +70,7 @@ def build_responses_render_cmd(
     prompt_template: str,
     extra_record_fields: dict[str, Any] | None = None,
     extra_record_field_mappers: dict[str, str] | None = None,
+    fail_on_duplicate_prompts: bool = False,
 ) -> str:
     """Build the deterministic SDG-to-Responses-API render command."""
     parts = [
@@ -72,6 +85,8 @@ def build_responses_render_cmd(
         parts.append(
             f"--extra_record_field_mappers {shlex.quote(json.dumps(extra_record_field_mappers))}"
         )
+    if fail_on_duplicate_prompts:
+        parts.append("--fail_on_duplicate_prompts")
     return " ".join(parts)
 
 
@@ -110,15 +125,8 @@ def submit_gym_generation(
     )
 
 
-def build_rollout_config(
+def sdg_rollout(
     *,
-    input_file: str,
-    output_dir: str,
-    gym_config_paths: list[str],
-    gym_agent_name: str,
-    container: str,
-    vllm_container: str | None,
-    installation_command: str | None,
     model_path: str,
     num_gpus: int,
     server_nodes: int = 1,
@@ -126,17 +134,10 @@ def build_rollout_config(
     num_repeats: int = 1,
     inference_params: dict[str, Any] | None = None,
     vllm_extra: dict[str, Any] | None = None,
-    env_key: str = "sdg_format_verification",
 ) -> dict[str, Any]:
-    """Translate SDG generation params into a config for ``rollout()``.
+    """Return the ``rollout`` block an SDG stage's model settings describe.
 
-    - ``input_file`` MUST already be in Responses API format (per-row
-      ``responses_create_params.input`` + per-row ``verifier``), produced by
-      ``responses_api.render_and_convert``.  The per-row prompt and verifier
-      live in the data, NOT here.
-    - ``inference_params`` become global ``responses_create_params`` overrides.
-    - No judge endpoint is declared; format verification uses the policy resource.
-    - Gym owns repeat identity; NVFlow retains only outer data chunking.
+    ``inference_params`` become global ``responses_create_params`` overrides.
     """
     # Some knobs are rollout-level (consumed by ``rollout()``), not vLLM serve
     # flags, but they arrive mixed into ``vllm_extra`` from a stage's ``args``.
@@ -149,30 +150,61 @@ def build_rollout_config(
     rollout_level_keys = ("num_samples_in_parallel", "dependent_jobs")
     extra = dict(vllm_extra or {})
     rollout_level = {k: extra.pop(k) for k in rollout_level_keys if k in extra}
-
-    rollout_cfg: dict[str, Any] = {
-        "input_data": input_file,
+    return {
         "models": {
             "policy": {
                 "deployment": "nvflow",
-                "model": model_path,
-                "num_gpus": num_gpus,
-                "server_nodes": server_nodes,
+                "model": str(model_path or ""),
+                "num_gpus": int(num_gpus or 0),
+                "server_nodes": int(server_nodes),
                 "gym_model": {"vllm_serve_kwargs": extra},
             },
         },
         "responses_create_params": inference_params or {},
-        "num_chunks": num_chunks,
-        "num_repeats": num_repeats,
+        "num_chunks": int(num_chunks),
+        "num_repeats": int(num_repeats),
+        **rollout_level,
     }
-    rollout_cfg.update(rollout_level)
 
+
+def build_rollout_config(
+    *,
+    input_file: str,
+    output_dir: str,
+    gym_config_paths: list[str],
+    gym_agent_name: str,
+    container: str,
+    vllm_container: str | None,
+    installation_command: str | None,
+    env_key: str = "sdg_format_verification",
+    rollout: Mapping[str, Any] | None = None,
+    **model_settings: Any,
+) -> dict[str, Any]:
+    """Translate a generation's settings into a config for ``rollout()``.
+
+    - ``input_file`` MUST already be in Responses API format (per-row
+      ``responses_create_params.input`` + per-row ``verifier``), produced by
+      ``responses_api.render_and_convert``.  The per-row prompt and verifier
+      live in the data, NOT here.
+    - ``rollout`` is a whole ``rollout`` block as ``nemo_gym.collect`` takes it;
+      without one, ``model_settings`` are :func:`sdg_rollout`'s, which builds it.
+    - No judge endpoint is declared; format verification uses the policy resource.
+    - Gym owns repeat identity; NVFlow retains only outer data chunking.
+    """
+    if rollout is None:
+        rollout = sdg_rollout(**model_settings)
+    elif model_settings:
+        raise ValueError(
+            "a rollout block carries its own model and request settings; leave out "
+            + ", ".join(sorted(model_settings))
+        )
     return {
         "output_dir": output_dir,
         "container": container,
         "vllm_container": vllm_container,
         "installation_command": installation_command,
-        "rollout": rollout_cfg,
+        # A rollout block without num_repeats collects one reply per row.
+        "rollout": {"num_repeats": 1, **copy.deepcopy(dict(rollout)), "input_data": input_file},
         "environments": {
             env_key: {
                 "agent_name": gym_agent_name,
@@ -188,7 +220,10 @@ def plan_gym_generation(
     task_index: int,
     **kwargs: Any,
 ) -> StagePlan:
-    """Translate one captured gym-generation submission into planned tasks."""
+    """Plan one Gym generation: a captured ``submit_gym_generation`` call, or a direct
+    call with a whole ``rollout`` block, which may also set ``render_container`` and
+    ``fail_on_duplicate_prompts``."""
+    from nvflow.execution.operations import with_installation_command
     from nvflow.integrations.nemo_gym.native_rollout import rollout
     from nvflow.integrations.nemo_skills import stage_plan_from_jobs
 
@@ -206,6 +241,9 @@ def plan_gym_generation(
         )
     force_render = bool(kwargs.get("force_render", False))
     rollout_run_after = kwargs.get("run_after")
+    # In the client's own container, the render can share a Slurm job with the
+    # steps around it.
+    render_container = str(kwargs.get("render_container") or "nemo-skills")
     if not render_exists or force_render:
         render_command = build_responses_render_cmd(
             input_file=str(kwargs["input_file"]),
@@ -213,7 +251,12 @@ def plan_gym_generation(
             prompt_template=str(kwargs["prompt_template"]),
             extra_record_fields=kwargs.get("extra_record_fields"),
             extra_record_field_mappers=kwargs.get("extra_record_field_mappers"),
+            fail_on_duplicate_prompts=bool(kwargs.get("fail_on_duplicate_prompts")),
         )
+        if kwargs.get("render_container"):
+            render_command = with_installation_command(
+                render_command, kwargs.get("installation_command")
+            )
         tasks.append(
             TaskPlan(
                 task_id=f"{context.stage}.{task_index}",
@@ -223,8 +266,8 @@ def plan_gym_generation(
                 commands=(
                     CommandPlan(
                         command=render_command,
-                        container="nemo-skills",
-                        runtime_role="nemo-skills",
+                        container=render_container,
+                        runtime_role=render_container,
                     ),
                 ),
                 resources=(ResourceRequest(gpus_per_node=0),),
@@ -257,13 +300,8 @@ def plan_gym_generation(
         container=str(kwargs["container"]),
         vllm_container=kwargs.get("vllm_container"),
         installation_command=kwargs.get("installation_command"),
-        model_path=str(kwargs["model_path"]),
-        num_gpus=int(kwargs["num_gpus"]),
-        server_nodes=int(kwargs.get("server_nodes", 1)),
-        num_chunks=int(kwargs.get("num_chunks", 1)),
-        num_repeats=int(kwargs.get("num_repeats", 1)),
-        inference_params=kwargs.get("inference_params"),
-        vllm_extra=kwargs.get("vllm_extra"),
+        rollout=kwargs.get("rollout"),
+        **{key: kwargs[key] for key in _MODEL_SETTINGS if key in kwargs},
     )
     planned = rollout(
         config=rollout_config,

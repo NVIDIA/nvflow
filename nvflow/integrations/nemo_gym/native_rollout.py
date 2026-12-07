@@ -53,7 +53,7 @@ from .native_commands import (
 from .native_contract import (
     NATIVE_GYM_SOURCE_ROOT,
     NativeGymArtifactPaths,
-    rollout_attempt_limit,
+    run_manifest_path_for,
 )
 from .operation_config import parse_model_endpoint, parse_rollout_config
 from .postprocess import (
@@ -65,6 +65,7 @@ from .runtime_binding import render_runtime_binding_command
 from .shell_snippets import SHELL_FIND_FREE_PORT, SHELL_STOP_BACKGROUND_PROCESS
 
 _SHARD_MODULE = "nvflow.integrations.nemo_gym.native_sharding"
+_NVFLOW_METRICS_MODULE = "nvflow.integrations.nemo_gym.workers.nvflow_metrics"
 
 
 def _hydra_collection(value: object, path: str) -> str:
@@ -240,6 +241,23 @@ def _rollout_config_sha256(params: RolloutConfig) -> str:
             **_rollout_payload(params),
             "schema_version": 2,
             "gym_overrides": result_gym_overrides(params.gym_overrides),
+            "policy": params.policy.behavior(),
+            "judge": params.judge.behavior() if params.judge is not None else None,
+        }
+    )
+
+
+def _nvflow_settings_sha256(params: RolloutConfig) -> str:
+    """Fingerprint the settings NVFlow owns: the rollout fingerprint without Gym overrides.
+
+    A resumed chunk whose settings differ only in Gym overrides is left to Gym's own
+    resume check, when the Gym that wrote its rollouts has one.
+    """
+    return _sha256_json(
+        {
+            **_rollout_payload(params),
+            "kind": "nvflow_rollout_settings",
+            "schema_version": 1,
             "policy": params.policy.behavior(),
             "judge": params.judge.behavior() if params.judge is not None else None,
         }
@@ -488,6 +506,10 @@ def _prepare(params: RolloutConfig, chunk_index: int) -> str:
         _rollout_config_sha256(params),
         "--accept-rollout-config-sha256",
         _legacy_rollout_config_sha256(params),
+        "--nvflow-settings-sha256",
+        _nvflow_settings_sha256(params),
+        "--gym-run-manifest",
+        run_manifest_path_for(artifacts.rollouts),
     ]
     if params.max_num_samples is not None:
         arguments.extend(("--max-num-samples", params.max_num_samples))
@@ -654,8 +676,7 @@ cd {shlex.quote(NATIVE_GYM_SOURCE_ROOT)}
 {_write_dataset_config(params, chunk_index)}
 {repairs}
 {SHELL_FIND_FREE_PORT}
-{port_preamble}export NEMO_GYM_MAX_ROLLOUT_ATTEMPTS={rollout_attempt_limit(params.dependent_jobs)}
-cd {shlex.quote(NATIVE_GYM_SOURCE_ROOT)}
+{port_preamble}cd {shlex.quote(NATIVE_GYM_SOURCE_ROOT)}
 {_with_startup_retry(_rollout_command(params, chunk_index, policy_url, judge_url), artifacts.rollouts)}
 {_complete(artifacts, shard_manifests=(manifest,), manifest_source=params.input_data, **_rollout_checks(params))}
 """
@@ -1085,7 +1106,22 @@ def _offline_commands(params: RolloutConfig, root: NativeGymArtifactPaths) -> st
         args=(root.rollouts.parent, "--rollouts-file", root.rollouts.name),
     )
     profile_step = f"{profile}\n" if profile else ""
-    return f"{enrich}{profile_step}{health}\n{_report_command(params, root)}"
+    return (
+        f"{enrich}{profile_step}{health}\n"
+        f"{_nvflow_metrics_command(root, params.layout.nvflow_metrics)}"
+        f"{_report_command(params, root)}"
+    )
+
+
+def _nvflow_metrics_command(root: NativeGymArtifactPaths, output: PurePosixPath) -> str:
+    """Publish Gym's aggregate metrics with the few NVFlow adds."""
+    return (
+        f'PYTHONPATH="{CONTAINER_CODE_DIR}${{PYTHONPATH:+:$PYTHONPATH}}" '
+        f"python3 -m {_NVFLOW_METRICS_MODULE} "
+        f"--gym-metrics {shlex.quote(root.aggregate_metrics.as_posix())} "
+        f"--rollouts {shlex.quote(root.rollouts.as_posix())} "
+        f"--output {shlex.quote(output.as_posix())}\n"
+    )
 
 
 def _report_command(params: RolloutConfig, root: NativeGymArtifactPaths) -> str:
@@ -1198,6 +1234,7 @@ def _build_analyze(
     *,
     expname: str,
     dependencies: list[Any],
+    after_any_end: bool,
 ) -> dict[str, Any]:
     from nemo_skills.pipeline.utils.declarative import Command, CommandGroup, HardwareConfig
 
@@ -1214,10 +1251,7 @@ def _build_analyze(
         ],
         hardware=HardwareConfig(
             num_gpus=0,
-            sbatch_kwargs=dependency_sbatch_kwargs(
-                None,
-                continue_after_failure=params.dependent_jobs > 0,
-            ),
+            sbatch_kwargs=dependency_sbatch_kwargs(None, continue_after_failure=after_any_end),
         ),
         name="job-1-analyze-rollouts",
         log_dir=params.layout.analyze_logs_dir.as_posix(),
@@ -1316,6 +1350,10 @@ def build_rollout_jobs(
         params,
         expname=expname,
         dependencies=terminal_attempts or list(run_after or []),
+        # A job of more than one group ends CANCELLED even when it succeeds, so its
+        # analysis runs after any end; the analysis checks each chunk's completion.
+        after_any_end=params.dependent_jobs > 0
+        or any("groups" in attempt for attempt in terminal_attempts),
     )
     jobs.append(analysis)
     selection_job = _build_dataset_selection(params, analysis, expname=expname)

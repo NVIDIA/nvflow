@@ -51,18 +51,17 @@ stages:
     # degrading: a 16385-token prompt plus the budget is 32769, and every chunk
     # dies with ContextWindowExceededError. Agentic contexts reach 66k, so size
     # the server to the corpus, not to this file.
-    ranking_inline_args: >-
-      ++inference.temperature=0.0
-      ++inference.tokens_to_generate=16384
-      ++max_concurrent_requests=64
-    generation_inline_args: >-
-      ++inference.temperature=0.0
-      ++inference.tokens_to_generate=16384
-      ++max_concurrent_requests=64
-    stage_kwargs:
-      model: ${rubric_model_checkpoint}
-      server_type: sglang
-      server_gpus: 8
-      server_nodes: 2
+    rollout:
+      models:
+        policy:
+          model: ${rubric_model_checkpoint}
+          server_type: sglang
+          num_gpus: 8
+          server_nodes: 2
+          deployment: nvflow
       num_chunks: 1
+      num_samples_in_parallel: 64
+      responses_create_params:
+        temperature: 0.0
+        max_output_tokens: 16384
     dependencies: []

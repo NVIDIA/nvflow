@@ -37,10 +37,6 @@ if TYPE_CHECKING:
     from nvflow.execution import PlanningContext, StagePlan
     from nvflow.execution.filesystem import TargetFilesystem
 
-_UTILS = "nvfinance.utils.rl"
-# Finance metrics renderer over canonical Gym repeats.
-_EVAL_AGGREGATE_MODULE = f"{_UTILS}.eval_aggregate"
-
 
 def _merge_mapping(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     merged = copy.deepcopy(base)
@@ -279,13 +275,11 @@ def run_gym_eval_matrix(
         # benchmark that differ only in configuration keep separate results.
         output_name = environment.output_name
 
-        # Eval tail: render finance metrics from canonical Gym artifacts.
         planned = rollout(
             env_config,
             cluster,
             f"{expname}-{output_name}",
             run_after,
-            report_module=_EVAL_AGGREGATE_MODULE,
             inspect_live_state=inspect_live_state,
             filesystem=filesystem,
         )

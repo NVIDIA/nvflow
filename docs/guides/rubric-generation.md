@@ -151,13 +151,31 @@ stages:
       reference_answer: expected_answer
       candidate_answers: solutions
       preferred_index: selected_index
-    stage_kwargs:
-      model: /models/rubric-generator
-      server_type: sglang
-      server_gpus: 8
-      server_nodes: 2
+    rollout:
+      models:
+        policy:
+          model: /models/rubric-generator
+          server_type: sglang
+          num_gpus: 8
+          server_nodes: 2
+          deployment: nvflow
       num_chunks: 8
+      responses_create_params:
+        temperature: 0.0
+        max_output_tokens: 16384
 ```
+
+Each model step runs on NeMo Gym: the stage renders the step's prompt over its rows, collects
+one reply per row from `rollout.models.policy` on Gym's `format_verification` environment, and
+parses the replies into the next step's input. `rollout` takes `nemo_gym.collect`'s `num_chunks`,
+`num_samples_in_parallel`, `dependent_jobs`, and `responses_create_params` keys, and `models`
+with `policy` only; `ranking_rollout` and `generation_rollout` override it for one step, where a
+null removes a setting so the step's default applies. A step fails when two of its rows render the
+same prompt, since Gym couldn't tell their replies apart; ranking keeps each contrastive pair once.
+A config with NeMo-Skills settings fails validation and names their Gym keys: `stage_kwargs`
+becomes `rollout.models.policy` and `rollout.num_chunks`, `++inference.tokens_to_generate` becomes
+`responses_create_params.max_output_tokens`, and `++max_concurrent_requests` becomes
+`num_samples_in_parallel`.
 
 For candidate-ranked contrastive generation, set:
 
@@ -167,12 +185,8 @@ method: openrubric_contrastive
 stages:
   build_rubrics:
     strategy: rank_candidates
-    stage_kwargs:
-      model: /models/rubric-generator
-      server_type: sglang
-      server_gpus: 8
-      server_nodes: 2
-      num_chunks: 8
+    ranking_rollout:
+      num_samples_in_parallel: 32
 ```
 
 Use `strategy: direct` with `openrubric_contrastive` when the input already provides the

@@ -25,7 +25,6 @@ from .contracts import METHODS, normalize_file
 from .input_adapters import INPUT_FORMATS, normalize_input_format
 
 if __name__ != "__main__":
-    from nvflow.core import console
     from nvflow.execution import PlannedExecutionStage
     from nvflow.execution.commands import build_python_cmd
 
@@ -57,8 +56,6 @@ if __name__ != "__main__":
     class NormalizeRubricInputStage(PlannedExecutionStage):
         """Map an arbitrary text recipe's fields into the rubric input contract."""
 
-        capture_strategy = "run_cmd"
-
         def validate_config(self, config: dict[str, Any]) -> None:
             for field in ("input_file", "output_file", "audit_file", "method"):
                 if not config.get(field):
@@ -75,44 +72,12 @@ if __name__ != "__main__":
             ):
                 raise ValueError("max_records must be a positive integer")
 
-        def execute(
-            self,
-            config: dict[str, Any],
-            cluster: str,
-            expname: str,
-            run_after: list[str] | None = None,
-        ) -> None:
-            from nvflow.execution import declare_task_outputs
-            from nvflow.integrations.nemo_skills.commands import run_cmd, wrap_arguments
-
-            console.status(f"Normalizing rubric inputs ({config['method']})")
-            kwargs: dict[str, Any] = {
-                "cluster": cluster,
-                "num_gpus": 0,
-                "log_dir": config.get("log_dir") or f"{config['output_file']}.logs",
-                "expname": expname,
-                "run_after": run_after,
-            }
-            if config.get("container"):
-                kwargs["container"] = config["container"]
-            if config.get("installation_command"):
-                kwargs["installation_command"] = config["installation_command"]
-            with declare_task_outputs(
-                output_file=config["output_file"],
-            ):
-                run_cmd(
-                    ctx=wrap_arguments(""),
-                    command=build_normalize_command(config),
-                    **kwargs,
-                )
-
         def plan(self, context: PlanningContext) -> StagePlan:
             from nvflow.execution import declare_task_outputs, plan_run_cmd
 
             config = dict(context.config)
             parameters: dict[str, Any] = {
                 "cluster": context.target.cluster,
-                "num_gpus": 0,
                 "log_dir": config.get("log_dir") or f"{config['output_file']}.logs",
                 "expname": context.expname,
                 "run_after": list(context.run_after) or None,

@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-"""The standalone metrics tool reads canonical Gym repeats."""
+"""The standalone metrics tool lays out nvflow_metrics.json and computes nothing itself."""
 
 from __future__ import annotations
 
@@ -30,35 +30,89 @@ def _load_module():
     return module
 
 
-def _write(path: Path, rows: list[dict]) -> None:
-    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+def _bundle(root: Path, run: str, entry: dict, group_level_metrics: list | None = None) -> Path:
+    job = root / run / "collect-rollouts/secque/jobs/job-1-analyze-rollouts"
+    (job / "analysis").mkdir(parents=True)
+    (job / "outputs").mkdir()
+    gym_entry = {k: v for k, v in entry.items() if k != "nvflow"}
+    gym_entry["group_level_metrics"] = group_level_metrics or []
+    (job / "outputs/rollouts_aggregate_metrics.json").write_text(json.dumps([gym_entry]))
+    document = {
+        "kind": "nvflow_metrics",
+        "schema_version": 1,
+        "gym_metrics": {"path": "../outputs/rollouts_aggregate_metrics.json", "sha256": "0" * 64},
+        "entries": [entry],
+    }
+    (job / "analysis/nvflow_metrics.json").write_text(json.dumps(document))
+    return job
 
 
-def test_load_columns_groups_canonical_rows_by_repeat(tmp_path: Path) -> None:
+def _entry(reward: float, *, extra: dict | None = None) -> dict:
+    return {
+        "agent_ref": {"name": "agent"},
+        "key_metrics": {"mean/reward": reward, **(extra or {})},
+        "agent_metrics": {
+            "mean/reward": reward,
+            "std_across_repeats/mean/reward": 0.01,
+            "slices/question_type/Trends/mean/reward": reward / 2,
+        },
+        "nvflow": {
+            "rollouts": 4,
+            "mean/tool_calls": 2.5,
+            "std_across_repeats/mean/tool_calls": 0.5,
+        },
+    }
+
+
+def test_runs_become_columns_with_the_keys_their_files_hold(tmp_path: Path) -> None:
     module = _load_module()
-    run = tmp_path / "model-a/collect-rollouts/secque/jobs/job-1-analyze-rollouts/outputs"
-    run.mkdir(parents=True)
-    inputs = []
-    rollouts = []
-    for task in range(2):
-        for repeat in range(2):
-            identity = {
-                "_ng_task_index": task,
-                "_ng_rollout_index": repeat,
-            }
-            inputs.append({**identity, "question": f"question-{task}"})
-            rollouts.append(
-                {
-                    **identity,
-                    "reward": float(task == repeat),
-                    "response": {"output": [], "usage": {}},
-                }
-            )
-    _write(run / "rollouts_materialized_inputs.jsonl", inputs)
-    _write(run / "rollouts.jsonl", rollouts)
+    _bundle(tmp_path, "step-10", _entry(0.5))
+    _bundle(tmp_path, "step-2", _entry(0.25, extra={"mean/balanced_accuracy": 0.2}))
 
-    columns = module.load_columns(tmp_path)
+    columns = module.find_columns(tmp_path)
+    rows = module.metric_rows(columns)
 
-    assert list(columns) == ["model-a"]
-    assert [len(repeat) for repeat in columns["model-a"]] == [2, 2]
-    assert columns["model-a"][1][0]["question"] == "question-0"
+    assert sorted(columns, key=module._natural_key) == ["step-2", "step-10"]
+    assert rows == [
+        ("gym", "mean/reward"),
+        ("gym", "mean/balanced_accuracy"),
+        ("gym", "slices/question_type/Trends/mean/reward"),
+        ("nvflow", "rollouts"),
+        ("nvflow", "mean/tool_calls"),
+    ]
+    step_10 = columns["step-10"][2]
+    assert module._format(*module._value(step_10, "gym", "mean/reward"), True) == "0.5000 ± 0.0100"
+    assert module._format(*module._value(step_10, "gym", "mean/balanced_accuracy"), True) == ""
+    assert module._format(*module._value(step_10, "nvflow", "mean/tool_calls"), True) == (
+        "2.5000 ± 0.5000"
+    )
+    assert module._format(*module._value(step_10, "nvflow", "rollouts"), True) == "4"
+
+
+def test_split_rows_average_gyms_own_per_question_rewards(tmp_path: Path) -> None:
+    module = _load_module()
+    job = _bundle(
+        tmp_path,
+        "model-a",
+        _entry(0.5),
+        group_level_metrics=[
+            {"_ng_task_index": 0, "mean/reward": 1.0},
+            {"_ng_task_index": 1, "mean/reward": 0.5},
+            {"_ng_task_index": 2, "mean/reward": 0.0},
+        ],
+    )
+    inputs = [
+        {"_ng_task_index": task, "_ng_rollout_index": repeat, "question": f"Question {task}?"}
+        for task in range(3)
+        for repeat in range(2)
+    ]
+    (job / "outputs/rollouts_materialized_inputs.jsonl").write_text(
+        "".join(json.dumps(row) + "\n" for row in inputs)
+    )
+    split = tmp_path / "split.jsonl"
+    split.write_text(json.dumps({"question": "question 0?"}) + "\n")
+
+    rows = module.split_rows(module.find_columns(tmp_path), split)
+
+    assert rows["in"]["model-a"] == (1.0, 1)
+    assert rows["out"]["model-a"] == (0.25, 2)

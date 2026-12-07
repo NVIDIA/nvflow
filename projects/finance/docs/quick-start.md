@@ -213,7 +213,7 @@ The stage prepares the two QA benchmarks and the agentic Vals set, `fabv1`.
 Verify the data is ready:
 ```bash
 wc -l $WORKSPACE/outputs/finance/demo/workflow-1-baseline-eval/step-1-eval-data/*/eval.jsonl
-# Expected: 565 secque, 150 financebench, 50 fabv1_noweb
+# Expected: 565 secque, 150 financebench, 50 fabv1
 ```
 
 **eval_data output:**
@@ -223,7 +223,7 @@ outputs/finance/demo/workflow-1-baseline-eval/step-1-eval-data/   # also read by
 │   └── eval.jsonl
 ├── financebench/
 │   └── eval.jsonl
-├── fabv1_noweb/                       # name tracks fabv1_variant
+├── fabv1/
 │   └── eval.jsonl
 └── logs/                              # eval_data job logs
 ```
@@ -244,7 +244,7 @@ uv run nvflow status --cluster my_cluster
 **Verify:**
 ```bash
 ls $WORKSPACE/outputs/finance/demo/workflow-1-baseline-eval/qwen3-4b/collect-rollouts/secque/
-cat $WORKSPACE/outputs/finance/demo/workflow-1-baseline-eval/qwen3-4b/collect-rollouts/secque/jobs/job-1-analyze-rollouts/analysis/evaluation/summary.txt
+cat $WORKSPACE/outputs/finance/demo/workflow-1-baseline-eval/qwen3-4b/collect-rollouts/secque/jobs/job-1-analyze-rollouts/analysis/nvflow_metrics.json
 ```
 
 **Evaluation output** — one subtree per (model, benchmark) pair:
@@ -257,9 +257,7 @@ outputs/finance/demo/
 │       │       ├── job-0-collect-rollouts/
 │       │       └── job-1-analyze-rollouts/
 │       │           ├── outputs/            # native Gym bundle
-│       │           ├── analysis/evaluation/
-│       │           │   ├── metrics.json    # finance leaderboard
-│       │           │   └── summary.txt
+│       │           ├── analysis/nvflow_metrics.json  # Gym's metrics, plus NVFlow's few
 │       │           ├── completion.json
 │       │           └── logs/
 │       └── financebench/
@@ -283,14 +281,12 @@ Qwen3-4B and GPT-OSS 20B leverage reasoning (thinking mode and Harmony format re
 <a id="agentic-demo" name="agentic-demo"></a>
 **Agentic benchmark.** The same config also runs the multi-turn tool-use
 benchmark `fabv1`. The quickstart uses NVFlow/NeMo-Skills-managed
-vLLM services for both policy and judge. `fabv1` reads the SEC filing cache that
-[Download SEC Filings](#step-2-download-sec-filings) writes, so run that step
-first; companies the cache lacks are fetched from sec.gov on first use and added
-to it.
+vLLM services for both policy and judge. `fabv1` calls sec.gov and its other
+tools live, without a cache, so it needs no download step first.
 
-With the default `noweb` tool set, `fabv1` needs no service keys. The `web` tool
-set adds web search, which needs `TAVILY_API_KEY` exported in the shell that runs
-`nvflow`; see [fabv1 tool sets](workflows/05-eval.md#fabv1-tool-sets).
+`fabv1` also offers web search, which needs `TAVILY_API_KEY` in the job
+environment, set up the way [Hosted model endpoints](../../../docs/hosted-endpoints.md)
+describes for API keys; see [fabv1 tools](workflows/05-eval.md#fabv1-tools).
 
 ```bash
 uv run nvflow run --all --workflow finance:eval/demo \
@@ -302,9 +298,8 @@ Gemma 3 4B IT is skipped here: the agentic benchmark needs a tool-call parser
 and vLLM ships none for its tool format. Omit `-e` entirely to run both scopes
 at once.
 
-`fabv1` runs without web search by default, so `TAVILY_API_KEY` only matters once
-you set `fabv1_variant: web` — see "fabv1 tool sets" in
-[the eval workflow guide](workflows/05-eval.md).
+Without `TAVILY_API_KEY` the run still completes: `web_search` reports itself
+unavailable to the model, and the score drops.
 
 > **Tip:** For production baseline coverage, use `finance:eval/baselines`. It
 > evaluates Qwen3-4B/14B/32B, GPT-OSS-120B, and Nemotron models across every
@@ -368,8 +363,8 @@ uv run nvflow list-stages --workflow finance:download/demo
 Each variant runs `download` to fetch filings and extract sections, then
 `build_index` to build the full-text search index over them. The demo and sp500
 variants also run `prefetch_cache`, which warms the filing-metadata cache that
-the same scope's GRPO and `fabv1` evaluation read; it needs no corpus, so it
-runs alongside the download.
+the same scope's GRPO reads; it needs no corpus, so it runs alongside the
+download.
 
 **Run:**
 ```bash
@@ -553,8 +548,8 @@ ls $WORKSPACE/outputs/finance/demo/workflow-4-sft/qwen3_4b/step-4-training/model
 
 **Verify evaluation:**
 ```bash
-cat $WORKSPACE/outputs/finance/demo/workflow-4-sft/qwen3_4b/step-5-eval/step-10/collect-rollouts/secque/jobs/job-1-analyze-rollouts/analysis/evaluation/metrics.json
-cat $WORKSPACE/outputs/finance/demo/workflow-4-sft/qwen3_4b/step-5-eval/step-10/collect-rollouts/financebench/jobs/job-1-analyze-rollouts/analysis/evaluation/metrics.json
+cat $WORKSPACE/outputs/finance/demo/workflow-4-sft/qwen3_4b/step-5-eval/step-10/collect-rollouts/secque/jobs/job-1-analyze-rollouts/analysis/nvflow_metrics.json
+cat $WORKSPACE/outputs/finance/demo/workflow-4-sft/qwen3_4b/step-5-eval/step-10/collect-rollouts/financebench/jobs/job-1-analyze-rollouts/analysis/nvflow_metrics.json
 ```
 
 **Output:**
@@ -590,7 +585,7 @@ outputs/finance/demo/workflow-4-sft/qwen3_4b/
             │       ├── job-0-collect-rollouts/
             │       └── job-1-analyze-rollouts/
             │           ├── outputs/
-            │           ├── analysis/evaluation/metrics.json
+            │           ├── analysis/nvflow_metrics.json
             │           ├── completion.json
             │           └── logs/
             └── financebench/
@@ -738,7 +733,7 @@ ls $WORKSPACE/outputs/finance/demo/workflow-5-grpo/qwen3_4b/step-8-training/fina
 ```bash
 for env in equivalence_llm_judge finance_sec_search; do
   for bench in secque financebench; do
-    cat $WORKSPACE/outputs/finance/demo/workflow-5-grpo/qwen3_4b/step-9-eval/$env/step-10/collect-rollouts/$bench/jobs/job-1-analyze-rollouts/analysis/evaluation/metrics.json
+    cat $WORKSPACE/outputs/finance/demo/workflow-5-grpo/qwen3_4b/step-9-eval/$env/step-10/collect-rollouts/$bench/jobs/job-1-analyze-rollouts/analysis/nvflow_metrics.json
   done
 done
 ```
@@ -793,13 +788,13 @@ outputs/finance/demo/workflow-5-grpo/
 │       ├── equivalence_llm_judge/      # Per-env results
 │       │   └── step-10/
 │       │       └── collect-rollouts/
-│       │           ├── secque/jobs/job-1-analyze-rollouts/analysis/evaluation/metrics.json
-│       │           └── financebench/jobs/job-1-analyze-rollouts/analysis/evaluation/metrics.json
+│       │           ├── secque/jobs/job-1-analyze-rollouts/analysis/nvflow_metrics.json
+│       │           └── financebench/jobs/job-1-analyze-rollouts/analysis/nvflow_metrics.json
 │       └── finance_sec_search/
 │           └── step-10/
 │               └── collect-rollouts/
-│                   ├── secque/jobs/job-1-analyze-rollouts/analysis/evaluation/metrics.json
-│                   └── financebench/jobs/job-1-analyze-rollouts/analysis/evaluation/metrics.json
+│                   ├── secque/jobs/job-1-analyze-rollouts/analysis/nvflow_metrics.json
+│                   └── financebench/jobs/job-1-analyze-rollouts/analysis/nvflow_metrics.json
 ```
 
 > **Per-environment training:** Each environment produces a separate model checkpoint.

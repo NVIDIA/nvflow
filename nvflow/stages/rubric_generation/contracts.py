@@ -27,6 +27,8 @@ from typing import Any
 from .input_adapters import adapt_input_record, normalize_input_format
 
 METHODS = {"simple", "openrubric_contrastive"}
+# Where Gym's enrich step puts each reply on its row.
+GENERATION_KEY = "generation"
 
 DEFAULT_FIELD_MAP: dict[str, tuple[str, ...]] = {
     "id": ("id", "uuid", "source_id"),

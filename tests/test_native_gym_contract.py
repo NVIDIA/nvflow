@@ -33,17 +33,12 @@ from nvflow.integrations.nemo_gym.native_contract import (
     quality_summary_path_for,
     repeat_level_metrics_path_for,
     reward_profiling_path_for,
-    rollout_attempt_limit,
     rollout_verdicts_path_for,
 )
 
 
 def test_native_runtime_contract_contains_only_supported_image_paths() -> None:
     assert NATIVE_GYM_SOURCE_ROOT == "/opt/nemo-gym"
-
-
-def test_rollout_attempt_limit_preserves_gym_default_and_covers_job_chain() -> None:
-    assert [rollout_attempt_limit(count) for count in range(5)] == [3, 3, 3, 4, 5]
 
 
 def test_artifact_helpers_match_native_gym_naming_and_run_scope() -> None:

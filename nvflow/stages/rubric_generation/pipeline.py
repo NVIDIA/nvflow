@@ -21,9 +21,11 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from nvflow.execution import PlannedExecutionStage
+from nvflow.integrations.nemo_gym.environments import deep_merge
 
 from .contracts import METHODS
 from .generate import GenerateRubricsStage
+from .gym_generation import require_contract
 from .input_adapters import normalize_input_format
 from .normalize import NormalizeRubricInputStage
 from .prepare_method import PrepareRubricMethodStage
@@ -32,15 +34,11 @@ if TYPE_CHECKING:
     from nvflow.core import BaseStage
     from nvflow.execution import PlanningContext, StagePlan, TaskPlan
 
+_MODEL_STEP_KEYS = ("container", "installation_command", "vllm_container")
+
 
 def _path(root: str, suffix: str) -> str:
     return f"{root.rstrip('/')}/{suffix}"
-
-
-def _stage_kwargs(config: dict[str, Any], override_key: str) -> dict[str, Any]:
-    values = dict(config.get("stage_kwargs") or {})
-    values.update(config.get(override_key) or {})
-    return values
 
 
 def rubric_output_file(config: dict[str, Any]) -> str:
@@ -78,27 +76,24 @@ def child_stage_configs(config: dict[str, Any]) -> tuple[dict[str, Any], ...]:
         "rankings_file": _path(output_dir, "rankings.jsonl"),
         "audit_file": _path(output_dir, "ranking-audit.json"),
         "generation_dir": _path(output_dir, "internal/ranking-generation"),
-        "stage_kwargs": _stage_kwargs(config, "ranking_stage_kwargs"),
+        "rollout": deep_merge(config.get("rollout") or {}, config.get("ranking_rollout") or {}),
     }
     if config.get("ranking_prompt_config") is not None:
         method_config["prompt_config"] = config["ranking_prompt_config"]
-    if config.get("ranking_inline_args") is not None:
-        method_config["inline_args"] = config["ranking_inline_args"]
-    for key in ("container", "installation_command"):
-        if config.get(key) is not None:
-            method_config[key] = config[key]
 
     generation_config: dict[str, Any] = {
         "input_file": method_file,
         "output_file": rubric_output_file(config),
         "method": config["method"],
         "generation_dir": _path(output_dir, "internal/rubric-generation"),
-        "stage_kwargs": _stage_kwargs(config, "generation_stage_kwargs"),
+        "rollout": deep_merge(config.get("rollout") or {}, config.get("generation_rollout") or {}),
     }
     if config.get("prompt_config") is not None:
         generation_config["prompt_config"] = config["prompt_config"]
-    if config.get("generation_inline_args") is not None:
-        generation_config["inline_args"] = config["generation_inline_args"]
+    for key in _MODEL_STEP_KEYS:
+        if config.get(key) is not None:
+            method_config[key] = config[key]
+            generation_config[key] = config[key]
 
     return normalize_config, method_config, generation_config
 
@@ -107,13 +102,14 @@ class RubricGenerationStage(PlannedExecutionStage):
     """Normalize, prepare, generate, and validate rubrics behind one stage API."""
 
     def validate_config(self, config: dict[str, Any]) -> None:
+        require_contract(config, "rubric.build")
         for field in ("input_file", "output_dir", "method"):
             if not config.get(field):
                 raise ValueError(f"'{field}' is required for rubric generation")
         if config["method"] not in METHODS:
             raise ValueError(f"method must be one of {sorted(METHODS)}")
         normalize_input_format(config.get("input_format", "canonical"))
-        for field in ("stage_kwargs", "ranking_stage_kwargs", "generation_stage_kwargs"):
+        for field in ("rollout", "ranking_rollout", "generation_rollout"):
             if config.get(field) is not None and not isinstance(config[field], dict):
                 raise ValueError(f"{field} must be an object")
 
@@ -132,7 +128,12 @@ class RubricGenerationStage(PlannedExecutionStage):
     def plan(self, context: PlanningContext) -> StagePlan:
         """Compose the private child stages into one exact public stage plan."""
 
-        from nvflow.execution import StagePlan, plan_stage, rekey_tasks
+        from nvflow.execution import (
+            StagePlan,
+            internalize_dependencies,
+            plan_stage,
+            rekey_tasks,
+        )
 
         configs = child_stage_configs(dict(context.config))
         children: tuple[tuple[str, BaseStage], ...] = (
@@ -172,7 +173,9 @@ class RubricGenerationStage(PlannedExecutionStage):
 
         if not tasks:
             return StagePlan.noop(context.stage, "rubric generation selected no work")
-        return StagePlan(stage=context.stage, tasks=tuple(tasks))
+        # Linked by task rather than experiment name, only the last step's tasks
+        # end the plan, so a stage that follows waits on them alone.
+        return StagePlan(stage=context.stage, tasks=internalize_dependencies(tuple(tasks)))
 
 
 __all__ = ["RubricGenerationStage", "child_stage_configs", "rubric_output_file"]

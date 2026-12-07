@@ -946,3 +946,108 @@ def test_module_cli_runs_worker_subcommands(tmp_path: Path) -> None:
     assert json.loads(completed.stdout)["status"] == "complete"
     assert json.loads(validated.stdout) == json.loads(completed.stdout)
     assert marker.is_file()
+
+
+_NVFLOW_SETTINGS_SHA256 = hashlib.sha256(b"nvflow settings").hexdigest()
+_GYM_CHANGED_SHA256 = hashlib.sha256(b"rollout config with changed gym overrides").hexdigest()
+
+
+def _prepare_one(
+    tmp_path: Path,
+    rollout_config_sha256: str,
+    nvflow_settings_sha256: str | None = None,
+) -> Any:
+    return prepare_input_shard(
+        tmp_path / "source.jsonl",
+        tmp_path / "shard.jsonl",
+        tmp_path / "manifest.json",
+        chunk_index=0,
+        num_chunks=1,
+        num_repeats=2,
+        rollout_config_sha256=rollout_config_sha256,
+        nvflow_settings_sha256=nvflow_settings_sha256,
+        gym_run_manifest=tmp_path / "rollouts_manifest.json",
+    )
+
+
+def _recorded(tmp_path: Path) -> tuple[bytes, bytes]:
+    return (tmp_path / "manifest.json").read_bytes(), (tmp_path / "shard.jsonl").read_bytes()
+
+
+def test_a_gym_only_change_is_left_to_a_gym_that_checks_settings_on_resume(
+    tmp_path: Path,
+) -> None:
+    _write_jsonl(tmp_path / "source.jsonl", [{"value": "original"}])
+    _prepare_one(tmp_path, _ROLLOUT_CONFIG_SHA256, _NVFLOW_SETTINGS_SHA256)
+    shard = (tmp_path / "shard.jsonl").read_bytes()
+    (tmp_path / "rollouts_manifest.json").write_text("{}", encoding="utf-8")
+
+    reused = _prepare_one(tmp_path, _GYM_CHANGED_SHA256, _NVFLOW_SETTINGS_SHA256)
+
+    recorded = json.loads((tmp_path / "manifest.json").read_text(encoding="utf-8"))
+    assert reused.rollout_config_sha256 == recorded["rollout_config_sha256"] == _GYM_CHANGED_SHA256
+    assert recorded["nvflow_settings_sha256"] == _NVFLOW_SETTINGS_SHA256
+    assert (tmp_path / "shard.jsonl").read_bytes() == shard
+
+
+def test_a_gym_only_change_is_refused_when_its_gym_left_no_run_manifest(tmp_path: Path) -> None:
+    _write_jsonl(tmp_path / "source.jsonl", [{"value": "original"}])
+    _prepare_one(tmp_path, _ROLLOUT_CONFIG_SHA256, _NVFLOW_SETTINGS_SHA256)
+    recorded = _recorded(tmp_path)
+
+    with pytest.raises(ShardIdentityError, match="only Gym settings changed"):
+        _prepare_one(tmp_path, _GYM_CHANGED_SHA256, _NVFLOW_SETTINGS_SHA256)
+
+    assert _recorded(tmp_path) == recorded
+
+
+def test_an_nvflow_owned_change_is_refused_even_when_gym_checks_settings(tmp_path: Path) -> None:
+    _write_jsonl(tmp_path / "source.jsonl", [{"value": "original"}])
+    _prepare_one(tmp_path, _ROLLOUT_CONFIG_SHA256, _NVFLOW_SETTINGS_SHA256)
+    (tmp_path / "rollouts_manifest.json").write_text("{}", encoding="utf-8")
+    recorded = _recorded(tmp_path)
+
+    with pytest.raises(ShardIdentityError, match="NVFlow-owned settings changed"):
+        _prepare_one(tmp_path, _GYM_CHANGED_SHA256, hashlib.sha256(b"changed sampling").hexdigest())
+
+    assert _recorded(tmp_path) == recorded
+
+
+def test_a_manifest_from_before_the_settings_fingerprint_gains_it_when_nothing_changed(
+    tmp_path: Path,
+) -> None:
+    _write_jsonl(tmp_path / "source.jsonl", [{"value": "original"}])
+    _prepare_one(tmp_path, _ROLLOUT_CONFIG_SHA256)
+    assert "nvflow_settings_sha256" not in json.loads(
+        (tmp_path / "manifest.json").read_text(encoding="utf-8")
+    )
+
+    _prepare_one(tmp_path, _ROLLOUT_CONFIG_SHA256, _NVFLOW_SETTINGS_SHA256)
+
+    recorded = json.loads((tmp_path / "manifest.json").read_text(encoding="utf-8"))
+    assert recorded["nvflow_settings_sha256"] == _NVFLOW_SETTINGS_SHA256
+
+
+def test_a_manifest_from_before_the_settings_fingerprint_is_refused_after_a_gym_change(
+    tmp_path: Path,
+) -> None:
+    _write_jsonl(tmp_path / "source.jsonl", [{"value": "original"}])
+    _prepare_one(tmp_path, _ROLLOUT_CONFIG_SHA256)
+    (tmp_path / "rollouts_manifest.json").write_text("{}", encoding="utf-8")
+    recorded = _recorded(tmp_path)
+
+    with pytest.raises(ShardIdentityError, match="cannot tell which changed"):
+        _prepare_one(tmp_path, _GYM_CHANGED_SHA256, _NVFLOW_SETTINGS_SHA256)
+
+    assert _recorded(tmp_path) == recorded
+
+
+def test_a_shard_prepared_without_the_settings_fingerprint_keeps_todays_manifest(
+    tmp_path: Path,
+) -> None:
+    _write_jsonl(tmp_path / "source.jsonl", [{"value": "original"}])
+    _prepare_one(tmp_path, _ROLLOUT_CONFIG_SHA256)
+    (tmp_path / "rollouts_manifest.json").write_text("{}", encoding="utf-8")
+
+    with pytest.raises(ShardIdentityError, match="shard identity differs in rollout_config_sha256"):
+        _prepare_one(tmp_path, _GYM_CHANGED_SHA256)

@@ -35,11 +35,11 @@ from .compare import build_compare_command
 from .contracts import RewardConfig, result_gym_overrides
 from .job_scripts import _build_port_read_preamble, make_bash_script, make_server_script
 from .native_commands import OverrideValue, render_gym_command, shell_variable
-from .native_contract import rollout_attempt_limit
 from .native_rollout import (
     _api_key,
     _flatten,
     _gym_model_config,
+    _nvflow_metrics_command,
     _reject_legacy_layout,
     _report_options_flag,
     _validate,
@@ -366,7 +366,8 @@ def _profile_health_complete(params: RewardConfig) -> str:
         f"{profile}\n"
         f"else\n{no_profile}fi\n"
     )
-    return f"{profile_step}{health}\n{report}"
+    nvflow_metrics = _nvflow_metrics_command(artifacts, params.layout.nvflow_metrics)
+    return f"{profile_step}{health}\n{nvflow_metrics}{report}"
 
 
 def _completion_command(
@@ -664,8 +665,7 @@ mkdir -p {shlex.quote(params.layout.initial_outputs_dir.as_posix())} \
   {shlex.quote(params.layout.initial_logs_dir.as_posix())}
 {repairs}
 {SHELL_FIND_FREE_PORT}
-{port_preamble}export NEMO_GYM_MAX_ROLLOUT_ATTEMPTS={rollout_attempt_limit(params.dependent_jobs)}
-NVFLOW_REJUDGE_HEAD_PORT=$(find_free_port)
+{port_preamble}NVFLOW_REJUDGE_HEAD_PORT=$(find_free_port)
 cd /opt/nemo-gym
 {_runtime_binding_preamble(params)}
 {operation}

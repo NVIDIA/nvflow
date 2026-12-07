@@ -87,6 +87,7 @@ def _context(
     config: dict[str, Any],
     *,
     run_after: tuple[str, ...] = (),
+    **fields: Any,
 ) -> PlanningContext:
     return PlanningContext(
         stage="embedded-eval",
@@ -95,6 +96,7 @@ def _context(
         target=TargetBinding.resolve("cluster"),
         expname="grpo-eval",
         run_after=run_after,
+        **fields,
     )
 
 
@@ -105,6 +107,7 @@ def _plan_with_captured_entries(
     config: dict[str, Any] | None = None,
     run_after: tuple[str, ...] = (),
     configure_setup: Callable[[dict[str, list[PlanningContext]]], None] | None = None,
+    **context_fields: Any,
 ) -> dict[str, list[PlanningContext]]:
     from nvfinance.stages.rl import embedded_eval
 
@@ -133,7 +136,9 @@ def _plan_with_captured_entries(
     if configure_setup is not None:
         configure_setup(captured)
 
-    GymEmbeddedEvalStage().plan(_context(config or _eval_config(), run_after=run_after))
+    GymEmbeddedEvalStage().plan(
+        _context(config or _eval_config(), run_after=run_after, **context_fields)
+    )
     return captured
 
 
@@ -202,6 +207,21 @@ def test_checkpoint_evaluation_reads_prepared_data_without_preparing_it(
 
     assert captured["prepare"] == []
     assert captured["checkpoint"][0].run_after == ("training",)
+
+
+def test_checkpoint_and_baseline_plans_keep_the_target_node_shape(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured = _plan_with_captured_entries(
+        monkeypatch,
+        config=_eval_config(baseline_model="/hf_models/Qwen3-4B"),
+        engine="slurm",
+        gpu_topology={"*": 4},
+    )
+
+    contexts = [*captured["checkpoint"], *captured["baseline"]]
+    assert len(contexts) == 2
+    assert {(c.engine, c.target_gpus_per_node("nemo-rl")) for c in contexts} == {("slurm", 4)}
 
 
 def test_eval_data_root_reaches_the_campaign(monkeypatch: pytest.MonkeyPatch) -> None:

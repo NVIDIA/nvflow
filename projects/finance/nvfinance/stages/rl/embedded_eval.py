@@ -27,6 +27,7 @@ evaluation campaign's ``eval_data`` stage prepared.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
 from nvfinance import PROJECT_ROOT
@@ -228,7 +229,7 @@ class GymEmbeddedEvalStage(PlannedExecutionStage):
 
     def plan(self, context: PlanningContext) -> StagePlan:
         """Compose checkpoint and baseline plans without submission."""
-        from nvflow.execution import PlanningContext, StagePlan, plan_stage, rekey_tasks
+        from nvflow.execution import StagePlan, plan_stage, rekey_tasks
 
         config = _for_training_environment(dict(context.config))
         eval_steps = config.get("eval_steps") or []
@@ -276,16 +277,12 @@ class GymEmbeddedEvalStage(PlannedExecutionStage):
             }
             child = plan_stage(
                 GymCheckpointEvaluatorStage(),
-                PlanningContext(
+                replace(
+                    context,
                     stage=f"checkpoint-{step}",
                     config=entry,
                     launcher_config=entry,
-                    target=context.target,
                     expname=f"{context.expname}-step{step}",
-                    run_after=context.run_after,
-                    project_context=context.project_context,
-                    live=context.live,
-                    filesystem=context.filesystem,
                 ),
             )
             append_tasks(child, f"step-{step}")
@@ -298,16 +295,12 @@ class GymEmbeddedEvalStage(PlannedExecutionStage):
             }
             child = plan_stage(
                 GymModelEvaluatorStage(),
-                PlanningContext(
+                replace(
+                    context,
                     stage="baseline",
                     config=entry,
                     launcher_config=entry,
-                    target=context.target,
                     expname=f"{context.expname}-baseline",
-                    run_after=context.run_after,
-                    project_context=context.project_context,
-                    live=context.live,
-                    filesystem=context.filesystem,
                 ),
             )
             append_tasks(child, "baseline")
