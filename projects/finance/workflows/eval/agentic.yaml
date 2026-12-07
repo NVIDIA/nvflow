@@ -1,0 +1,265 @@
+# ============================================================================
+# Agentic Finance Benchmarks (NeMo-Gym main)
+# ============================================================================
+# Three agentic finance benchmarks, each run as close to its official harness
+# as Gym exposes:
+#   bfb               BigFinanceBench public 50: web search, live EDGAR,
+#                     fetch_url and Python; judged by Claude Opus 4.7
+#   frontier_finance  FrontierFinance, 220 queries: the Finance Agent v2 tools
+#                     capped at each query's as-of date; judged by a panel of
+#                     Claude Sonnet 4.6, Gemini 3.1 Pro and GPT-5.4
+#   fabv2             Vals AI Finance Agent v2.1, the 27-question public set;
+#                     judged by GPT-5.5
+#
+# Run one benchmark with `-e <name>`, or all three with --all:
+#   CFG=projects/finance/workflows/eval/agentic.yaml
+#   uv run nvflow run eval_data -c $CFG --cluster my_cluster
+#   uv run nvflow run glm-5.3 -c $CFG --cluster my_cluster -e frontier_finance
+#   uv run nvflow run --all -c $CFG --cluster my_cluster
+#
+# Gym: no Gym release ships these benchmarks yet (the nemo-gym image is Gym
+# v0.7.0), so, unlike template-slurm.yaml's advice, the cluster config overlays
+# a NeMo-Gym main checkout (dd096373 or later) and installation_command below
+# reinstalls it into the image's venv. Add to the cluster config's mounts:
+#   - <PATH_TO_GYM_CHECKOUT>:/opt/nemo-gym
+#   - <DIR_WITH_UV_0.13.4_OR_LATER>:/opt/uv-override   # Gym main needs uv >= 0.13.4
+# Drop both once a Gym release includes these benchmarks.
+#
+# Forward these from the submitting shell (bare names in env_vars):
+#   NVIDIA_API_KEY        every judge
+#   SEC_API_KEY           edgar_search (frontier_finance, fabv2); live mode
+#                         fails at startup without it
+#   TAVILY_API_KEY        web_search
+#   TIINGO_API_KEY        price_history (frontier_finance, fabv2)
+#   SEC_EDGAR_USER_AGENT  bfb's EDGAR and fetch_url tools
+#   HF_TOKEN              frontier_finance's gated dataset; accept its terms on
+#                         Hugging Face first
+# ============================================================================
+_base_: base.yaml
+workflow:
+  name: "eval_agentic"
+  type: "evaluation"
+  description: "BFB, FrontierFinance and FAB v2.1 on NeMo-Gym main"
+data_root: /workspace/outputs/finance/eval/agentic
+# Public Gym main pins openai==2.45.0; the v0.7.0 image's venv has 2.44.0 and
+# nemo-gym metadata that still requires it, so both are refreshed from the checkout.
+installation_command: |-
+  export PATH=/opt/uv-override:/opt/nemo_gym_venv/bin:$PATH
+  uv pip install --quiet --python /opt/nemo_gym_venv/bin/python --no-deps --reinstall-package nemo-gym -e /opt/nemo-gym openai==2.45.0
+directories:
+  # The image's prebuilt component venvs match Gym v0.7.0, not the checkout.
+  # Point this at a new directory whenever the checkout changes.
+  gym-venvs: ${data_root}/gym-venvs
+# rollout.num_chunks applies to every benchmark: frontier_finance's 660
+# rollouts need four chunks, which split the two smaller benchmarks more finely
+# than they need. Follow-on jobs resume a chunk past the partition time limit.
+rollout:
+  num_chunks: 4
+  dependent_jobs: 3
+
+.judge_gpt55: &judge_gpt55
+  model_type: openai_model
+  model: switchyard/openai/gpt-5.5
+  base_url: https://inference-api.nvidia.com/v1
+  api_key_env: NVIDIA_API_KEY
+  deployment: external
+.judge_opus47: &judge_opus47
+  model_type: openai_model
+  model: aws/anthropic/bedrock-claude-opus-4-7
+  base_url: https://inference-api.nvidia.com/v1
+  api_key_env: NVIDIA_API_KEY
+  deployment: external
+.gym_venvs: &gym_venvs
+  uv_venv_dir: ${directories.gym-venvs}
+  skip_venv_if_present: true
+
+# bfb calls its tools live, as its harness does. frontier_finance and fabv2 keep
+# the tool cache: live, their price lookups exceed Tiingo's hourly limit.
+benchmarks:
+  bfb:
+    config_paths:
+      - benchmarks/big_finance/config.yaml
+    agent_name: big_finance_benchmark_agent
+    models:
+      # One of the two official BFB judges (the other is Gemini 3.1 Pro).
+      judge: *judge_opus47
+      policy:
+        gym_model:
+          vllm_serve_kwargs:
+            max_model_len: 262144
+    repeats: 3
+    num_samples_in_parallel: 32
+    input_data: ${eval_data_root}/bfb/eval.jsonl
+    # The harness's per-turn budget.
+    responses_create_params:
+      max_output_tokens: 65536
+    gym:
+      <<: *gym_venvs
+      model_endpoint_readiness_timeout_seconds: 3600
+      big_finance_web_search: true
+      big_finance_reward_mode: final_answer
+      big_finance_benchmark_resources_server:
+        resources_servers:
+          big_finance:
+            # No output budget: at Gym's 16384, long answers can exhaust the
+            # judge's budget on reasoning before it emits the grade.
+            judge_responses_create_params:
+              max_output_tokens: null
+            judge_call_timeout_s: 3600
+      big_finance_benchmark_agent:
+        responses_api_agents:
+          finance_agent:
+            # An hour per tool and model call (the harness's own per-tool
+            # timeouts still apply): a call that never returns would
+            # otherwise hold its rollout until the job's time limit.
+            tool_call_timeout: 3600
+            model_call_timeout: 3600
+
+  frontier_finance:
+    config_paths:
+      - benchmarks/frontier_finance/config.yaml
+    agent_name: frontier_finance_benchmark_agent
+    models:
+      policy:
+        gym_model:
+          vllm_serve_kwargs:
+            max_model_len: 262144
+    repeats: 3
+    num_samples_in_parallel: 16
+    input_data: ${eval_data_root}/frontier_finance/eval.jsonl
+    # The paper leaves max tokens at the API default; 32768 cut off about 9% of
+    # final answers.
+    responses_create_params:
+      max_output_tokens: 65536
+    gym:
+      <<: *gym_venvs
+      model_endpoint_readiness_timeout_seconds: 3600
+      edgar_search_mode: live
+      price_history_mode: live
+      frontier_finance_benchmark_resources_server:
+        resources_servers:
+          finance_agent_v2:
+            use_cache: true
+            cache_dir: ${directories.cache-finance-agent-v2}
+            # No output budget for retrieve_information, which runs on the
+            # policy with its thinking: at Gym's 8192, a reasoning model often
+            # spends the whole budget thinking and returns no answer.
+            retrieval_max_output_tokens: null
+            retrieval_responses_create_params:
+              input: []
+              temperature: 1.0
+              top_p: 0.95
+            # Gym's 300 s tool-time budget counts retrieve_information, which
+            # runs on the self-hosted policy, so nearly every rollout hit it.
+            # The 200-call limit stays.
+            max_tool_time_seconds: null
+            # An hour per judge call, not the grader's 600 s; the judges keep
+            # its 32000-token budget, which must be set.
+            frontier_finance_grader:
+              judge_call_timeout: 3600
+      frontier_finance_benchmark_agent:
+        responses_api_agents:
+          finance_agent:
+            # Without the tool budget, rollouts run as long as fabv2's.
+            max_time_seconds: 7200
+            # An hour per tool and model call: retrieve_information on a slow
+            # policy can exceed Gym's 300 s, and a call that never returns
+            # would otherwise hold its rollout until the job's time limit.
+            tool_call_timeout: 3600
+            model_call_timeout: 3600
+      frontier_finance_judge_base_url: https://inference-api.nvidia.com/v1
+      # Escaped so Gym reads the key inside the job instead of NVFlow writing
+      # it into the submitted script.
+      frontier_finance_judge_api_key: \${oc.env:NVIDIA_API_KEY,unset}
+      frontier_finance_judge_claude_model: azure/anthropic/claude-sonnet-4-6
+      frontier_finance_judge_gemini_model: gcp/google/gemini-3.1-pro-preview
+      frontier_finance_judge_gpt_model: openai/openai/gpt-5.4
+
+  # base.yaml's fabv2, moved to v2.1: the checkout's finance-agent-v2 pin
+  # carries the revised rubrics and system prompt.
+  fabv2:
+    models:
+      judge: *judge_gpt55
+      # base.yaml's 262144 outranks the model preset; serve GLM-5.3's full
+      # max_position_embeddings.
+      policy:
+        gym_model:
+          vllm_serve_kwargs:
+            max_model_len: 1048576
+    # All 27 questions x 3 repeats at once. With a cold tool cache, live price
+    # lookups at this rate exceed Tiingo's hourly limit (HTTP 429).
+    num_samples_in_parallel: 81
+    # Vals sets no cap for a custom endpoint; base.yaml's 32768 cuts off long
+    # turns.
+    responses_create_params:
+      max_output_tokens: 65536
+    gym:
+      <<: *gym_venvs
+      model_endpoint_readiness_timeout_seconds: 3600
+      finance_agent_v2_resources_server:
+        resources_servers:
+          finance_agent_v2:
+            edgar_search_mode: live
+            price_history_mode: live
+            # Vals builds retrieve_information's LLM from the agent's
+            # llm_config: no system message and the agent's sampling
+            # (glm_5_3's 1.0 / 0.95; restate it for a model that samples
+            # differently). No output budget: it runs on the policy with its
+            # thinking, and each reply gets what the model allows.
+            retrieval_max_output_tokens: null
+            retrieval_system_prompt_fpath: null
+            retrieval_responses_create_params:
+              input: []
+              temperature: 1.0
+              top_p: 0.95
+            max_rollout_time_seconds: null
+            # Gym's 8192 tokens and 60 s are tight for a high-effort judge
+            # on a long answer; a cut-off verdict is retried, and a criterion
+            # that never gets one drops the rollout. No output budget, and an
+            # hour per call.
+            judge_responses_create_params:
+              max_output_tokens: null
+            judge_call_timeout: 3600
+      finance_agent_v2:
+        responses_api_agents:
+          finance_agent:
+            # Vals v2.1 bounds a run by two hours, not by turns.
+            max_time_seconds: 7200
+            max_steps: 1000
+            # An hour per tool and model call: a call that never returns
+            # would otherwise hold its rollout until the job's time limit.
+            tool_call_timeout: 3600
+            model_call_timeout: 3600
+
+environments:
+  bfb: ${benchmarks.bfb}
+  frontier_finance: ${benchmarks.frontier_finance}
+  fabv2: ${benchmarks.fabv2}
+
+models:
+  glm-5.3:
+    dependencies: [eval_data]
+    model: ${model_presets.glm_5_3}
+
+stages:
+  eval_data:
+    # base.yaml binds the anchor of its own installation_command here.
+    installation_command: ${installation_command}
+    benchmarks:
+      - benchmark: big_finance
+        prepared_file: benchmarks/big_finance/data/big_finance_public_50.jsonl
+        prompt_config: null
+        output_file: bfb/eval.jsonl
+      # Gated Hugging Face dataset: needs HF_TOKEN.
+      - benchmark: frontier_finance
+        prepared_file: benchmarks/frontier_finance/data/frontier_finance_220q.jsonl
+        prompt_config: null
+        output_file: frontier_finance/eval.jsonl
+      - benchmark: finance_agent_v2
+        prepared_file: benchmarks/finance_agent_v2/data/vals_v2_public_27q.jsonl
+        prompt_config: null
+        output_file: fabv2/eval.jsonl
+
+pipeline_stages:
+  - eval_data
+  - glm-5.3
