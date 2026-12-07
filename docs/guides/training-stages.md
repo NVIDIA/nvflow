@@ -192,7 +192,9 @@ overrides:
 `report.json` counts each split's records, the ones dropped and why, the
 untrained turns, and the token lengths; `dropped.jsonl` lists each dropped
 record. The step fails when a split drops more than `max_dropped_share` of its
-records or leaves that share of its assistant turns untrained.
+records or leaves that share of its assistant turns untrained. A failed step's
+files stay for inspection and must not be trained on; the stage runs again on
+every launch and rewrites them.
 
 ## Evaluate checkpoints
 

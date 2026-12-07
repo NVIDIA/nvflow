@@ -136,6 +136,10 @@ if [ ! -d "$WEIGHTS_DIR" ]; then
     echo "ERROR: No Megatron checkpoint at $WEIGHTS_DIR" >&2
     exit 1
 fi
+if [ ! -f "$STEP_DIR/config.yaml" ]; then
+    echo "ERROR: No run config at $STEP_DIR/config.yaml" >&2
+    exit 1
+fi
 
 {megatron_preamble}
 cd /opt/nemo-rl

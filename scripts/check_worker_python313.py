@@ -46,7 +46,7 @@ WORKER_ENTRYPOINTS = (
     PROJECT_ROOT / "nvflow" / "integrations" / "nemo_gym" / "native_sharding.py",
     PROJECT_ROOT / "nvflow" / "integrations" / "nemo_gym" / "reward_profiles.py",
     PROJECT_ROOT / "nvflow" / "integrations" / "model_servers" / "serve.py",
-    PROJECT_ROOT / "nvflow" / "integrations" / "nemo_rl" / "checkpoint_converter.py",
+    PROJECT_ROOT / "nvflow" / "stages" / "nemo_rl" / "render_sft_data_worker.py",
     PROJECT_ROOT / "nvflow" / "stages" / "data" / "dataset_splitter.py",
     PROJECT_ROOT / "nvflow" / "stages" / "data" / "split_contract.py",
     *(
