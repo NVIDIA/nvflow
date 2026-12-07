@@ -56,6 +56,12 @@ if TYPE_CHECKING:
 # Training ends after this many failed judge health checks, two minutes apart: a
 # paired judge isn't requeued, so one that stops answering doesn't come back.
 JUDGE_MISSED_HEALTH_CHECKS = 5
+# A check that gets no answer in this many seconds fails, so a judge that accepts
+# connections but hangs is counted too.
+JUDGE_HEALTH_CHECK_SECONDS = 60
+_JUDGE_HEALTH = (
+    f'curl -sf --max-time {JUDGE_HEALTH_CHECK_SECONDS} "http://$JH/health" >/dev/null 2>&1'
+)
 
 
 def _training_judge_mode(endpoint: dict[str, Any]) -> str:
@@ -905,12 +911,12 @@ class GRPOStage(PlannedExecutionStage):
             f'JH=$(cat {host_file} 2>/dev/null || echo ""); '
             '[ -z "$JH" ] && return; '
             'echo "[nvflow] Judge host=$JH, waiting for /health..."; '
-            'while ! curl -sf "http://$JH/health" >/dev/null 2>&1; do sleep 15; done; '
+            f"while ! {_JUDGE_HEALTH}; do sleep 15; done; "
             'echo "[nvflow] Judge healthy, monitoring started"; '
             "F=0; "
             "while true; do "
             "  sleep 120; "
-            '  if ! curl -sf "http://$JH/health" >/dev/null 2>&1; then '
+            f"  if ! {_JUDGE_HEALTH}; then "
             "    F=$((F+1)); "
             f'    echo "[nvflow] Judge health check failed ($F/{JUDGE_MISSED_HEALTH_CHECKS})"; '
             f"    [ $F -ge {JUDGE_MISSED_HEALTH_CHECKS} ] && {{ "
@@ -954,14 +960,14 @@ class GRPOStage(PlannedExecutionStage):
             '[ -z "$JHS" ] && return; '
             'echo "[nvflow] Judge hosts=$JHS, waiting for /health..."; '
             "for JH in $JHS; do "
-            'while ! curl -sf "http://$JH/health" >/dev/null 2>&1; do sleep 15; done; '
+            f"while ! {_JUDGE_HEALTH}; do sleep 15; done; "
             "done; "
             'echo "[nvflow] Judges healthy, monitoring started"; '
             "F=0; "
             "while true; do "
             "  sleep 120; "
             "  UP=1; "
-            '  for JH in $JHS; do curl -sf "http://$JH/health" >/dev/null 2>&1 || UP=0; done; '
+            f"  for JH in $JHS; do {_JUDGE_HEALTH} || UP=0; done; "
             "  if [ $UP = 0 ]; then "
             "    F=$((F+1)); "
             f'    echo "[nvflow] Judge health check failed ($F/{JUDGE_MISSED_HEALTH_CHECKS})"; '

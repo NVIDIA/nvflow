@@ -383,6 +383,13 @@ under job-local diagnostics. `exclude`, `include`, and `error` are explicit
 alternatives. Omitting `dataset_selection` disables dataset publication;
 `mode: all` enables it without value-based filtering.
 
+`scored_rollouts_metric` names a rollout metric the environment sets true or
+positive on the rollouts it scored, such as those whose judge call succeeded.
+Only those rollouts then decide a task's reward statistics, pass rate and
+selection; a task with none has `n: 0`. Left unset, every rollout counts, and
+the selection's payload and fingerprint stay what they were before the key
+existed.
+
 Selected records come from the canonical materialized sample; a changed source
 row with the same UUID or task index is rejected. Before comparison, NVFlow
 applies the same shallow, top-level `responses_create_params` overrides that

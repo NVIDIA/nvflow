@@ -298,6 +298,9 @@ def test_training_ends_once_its_judge_misses_its_health_checks(tmp_path: Path) -
     train_command, _judge, _host = GRPOStage._judge_pair_commands(prepared, "train", 0, 0)
 
     assert "sleep 120; " in train_command
+    assert 'if ! curl -sf --max-time 60 "http://$JH/health" >/dev/null 2>&1; then' in (
+        train_command
+    )
     assert f"[ $F -ge {JUDGE_MISSED_HEALTH_CHECKS} ] && {{ " in train_command
     assert f"touch {tmp_path}/training-logs/ENDED" in train_command
 
@@ -364,8 +367,9 @@ def test_training_ends_once_any_of_its_judges_misses_its_health_checks(tmp_path:
 
     host_file = f"{tmp_path}/judge_host.txt"
     assert f"JHS=$(cat {host_file}.0 {host_file}.1 2>/dev/null" in train_command
-    assert 'for JH in $JHS; do curl -sf "http://$JH/health" >/dev/null 2>&1 || UP=0; done' in (
-        train_command
+    assert (
+        'for JH in $JHS; do curl -sf --max-time 60 "http://$JH/health" >/dev/null 2>&1'
+        " || UP=0; done" in train_command
     )
     assert f"[ $F -ge {JUDGE_MISSED_HEALTH_CHECKS} ] && {{ " in train_command
     assert f"touch {tmp_path}/training-logs/ENDED" in train_command
