@@ -118,6 +118,20 @@ stages:
             lr: 5.0e-6
             weight_decay: 0.01
 
+        # Linear warmup over 2,000 steps, then cosine decay; sft-base, like
+        # NeMo-RL's example, sets no FSDP schedule.
+        scheduler:
+          - name: "torch.optim.lr_scheduler.LinearLR"
+            kwargs:
+              start_factor: 0.033
+              end_factor: 1.0
+              total_iters: 2000
+          - name: "torch.optim.lr_scheduler.CosineAnnealingLR"
+            kwargs:
+              T_max: 100000
+              eta_min: 5.0e-7
+          - milestones: [0]
+
       data:
         max_input_seq_length: ${stages.training.overrides.policy.max_total_sequence_length}
 

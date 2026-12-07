@@ -1,13 +1,15 @@
 # Train with NVFlow's shared stages
 
-NVFlow ships NeMo-RL training stages and a dataset split stage that any project
-selects by catalog name. The project keeps its data preparation, its NeMo-RL
-presets, and its model choices.
+NVFlow ships NeMo-RL training stages, a stage that renders tool-calling SFT data
+for them, and a dataset split stage that any project selects by catalog name.
+The project keeps its data preparation, its NeMo-RL presets, and its model
+choices.
 
 | Stage type | What it does |
 |---|---|
 | `data.train_validation_split` | Splits one JSONL file into `train.jsonl`, `val.jsonl`, and `split.done` |
 | `nemo_gym.train_validation_split` | Runs that split for each selected NeMo Gym environment |
+| `nemo_rl.render_sft_data` | Renders tool-calling SFT records once with the model's chat template |
 | `nemo_rl.sft` | Supervised fine-tuning with NeMo-RL |
 | `nemo_rl.grpo` | GRPO training with NeMo-RL on NeMo Gym environments |
 
@@ -141,6 +143,56 @@ before it starts. A judge that NVFlow launches needs `vllm_container` or
 The Finance [SFT](../../projects/finance/workflows/sft/base.yaml) and
 [GRPO](../../projects/finance/workflows/grpo/base.yaml) workflows are complete
 examples.
+
+## Render tool-calling SFT data
+
+NeMo-RL renders a conversation one message at a time and joins the pieces. A
+chat template that renders earlier messages differently once later ones follow
+breaks that join without an error: one that puts back-to-back tool results in a
+single turn leaves a stray `<|im_end|>` in the training text. Until NeMo-RL
+renders each conversation once, `nemo_rl.render_sft_data` does, in a CPU job in
+the `nemo-rl` image:
+
+```yaml
+stages:
+  rendered_sft_data:
+    uses: nemo_rl.render_sft_data
+    contract_version: 1
+    train: ${directories.sft_data}/train.jsonl          # messages, optional tools
+    validation: ${directories.sft_data}/validation.jsonl
+    output_dir: ${directories.rendered_sft_data}
+    tokenizer: /hf_models/my-model
+    chat_template: /hf_models/my-model/chat_template.jinja  # optional
+    chat_template_kwargs:                                    # optional
+      enable_thinking: true
+    max_tokens: 262144        # the training's data.max_input_seq_length
+    max_records: null         # a number renders each split's first records only
+    max_dropped_share: 0.05   # the default; fail above this share dropped
+```
+
+Each assistant turn trains on what the model writes after its generation
+prompt. A turn that does not start with that prompt, such as one without
+reasoning under a thinking template, stays untrained context. Train on the
+output with these `nemo_rl.sft` overrides, since the turns already hold every
+special token:
+
+```yaml
+overrides:
+  data:
+    add_bos: false
+    add_eos: false
+    default:
+      dataset_name: openai_format
+      use_preserving_dataset: true
+  policy:
+    tokenizer:
+      chat_template: "{% for message in messages %}{{ message['content'] }}{% endfor %}"
+```
+
+`report.json` counts each split's records, the ones dropped and why, the
+untrained turns, and the token lengths; `dropped.jsonl` lists each dropped
+record. The step fails when a split drops more than `max_dropped_share` of its
+records or leaves that share of its assistant turns untrained.
 
 ## Evaluate checkpoints
 
