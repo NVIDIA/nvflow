@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from dataclasses import asdict
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -31,7 +30,7 @@ from .contracts import (
     RolloutConfig,
 )
 from .native_contract import NativeGymOutputLayout
-from .reward_profiles import parse_dataset_selection_spec
+from .reward_profiles import dataset_selection_payload, parse_dataset_selection_spec
 
 _MODEL_CONFIGS = {
     "vllm_model": "responses_api_models/vllm_model/configs/vllm_model.yaml",
@@ -444,7 +443,9 @@ def parse_rollout_config(
         "dataset_selection",
     )
     dataset_selection = (
-        asdict(parse_dataset_selection_spec(dataset_selection_raw)) if dataset_selection_raw else {}
+        dataset_selection_payload(parse_dataset_selection_spec(dataset_selection_raw))
+        if dataset_selection_raw
+        else {}
     )
     if num_repeats < 2 and dataset_selection:
         raise NativeRolloutConfigError("dataset selection requires 'rollout.num_repeats' >= 2")
@@ -611,7 +612,9 @@ def parse_reward_config(
             "'dataset_selection.source' requires an explicit selection policy"
         )
     dataset_selection = (
-        asdict(parse_dataset_selection_spec(dataset_selection_raw)) if dataset_selection_raw else {}
+        dataset_selection_payload(parse_dataset_selection_spec(dataset_selection_raw))
+        if dataset_selection_raw
+        else {}
     )
     if dataset_selection and dataset_source is None:
         raise NativeRolloutConfigError(

@@ -100,6 +100,14 @@ class DirectSlurmEngine(ExecutionEngine):
                 tasks,
                 cluster=context.target.binding.cluster,
             )
+            _clear_service_readiness(
+                tasks,
+                cluster=context.target.binding.cluster,
+            )
+            _prepare_log_dirs(
+                tasks,
+                cluster=context.target.binding.cluster,
+            )
             for task in tasks:
                 invocation = _generation_invocation(task)
                 if invocation is not None:
@@ -283,6 +291,119 @@ def _clean_stale_experiments(
         return
     for target in targets:
         shutil.rmtree(target, ignore_errors=True)
+
+
+def _clear_service_readiness(
+    tasks: tuple[TaskPlan, ...],
+    *,
+    cluster: str,
+) -> None:
+    """Remove the readiness files an earlier run's services left behind.
+
+    A service's consumer starts before the service and reads its file as soon as
+    the file exists, so a leftover one points the consumer at a server that is gone.
+    """
+    values = tuple(
+        dict.fromkeys(
+            value
+            for task in tasks
+            for service in task.services
+            if service.readiness.startswith("files:")
+            for value in service.readiness.removeprefix("files:").split(",")
+            if value
+        )
+    )
+    if not values:
+        return
+
+    from nemo_skills.pipeline.utils import get_unmounted_path
+
+    from nvflow.integrations.nemo_skills import launcher_is_remote, load_target_config
+
+    cluster_config = load_target_config(cluster)
+    paths = tuple(str(get_unmounted_path(cluster_config, value)) for value in values)
+    if launcher_is_remote(cluster_config):
+        from nemo_skills.pipeline.utils.cluster import get_tunnel
+
+        command = "rm -f -- " + " ".join(shlex.quote(path) for path in paths)
+        get_tunnel(cluster_config).run(command, hide=True)
+        return
+    for path in paths:
+        Path(path).unlink(missing_ok=True)
+
+
+def _task_log_dirs(task: TaskPlan) -> tuple[str, ...]:
+    """The folders a task's Slurm jobs write their logs to."""
+    parameters = task.parameters
+    scheduler = parameters.get("slurm") or {}
+    values = (
+        parameters.get("log_dir"),
+        scheduler.get("log_dir") if isinstance(scheduler, dict) else None,
+        *(parameters.get("group_log_dirs") or {}).values(),
+    )
+    return tuple(str(value) for value in values if value)
+
+
+def _prepare_log_dirs(
+    tasks: tuple[TaskPlan, ...],
+    *,
+    cluster: str,
+) -> None:
+    """Create every task's Slurm log folder before any job is submitted.
+
+    Slurm opens a job's log file before the job runs, and when the folder is
+    missing or cannot be written it fails the job with exit code 0:53 and no log.
+    A folder that cannot be created stops the submission here instead, by name.
+    """
+    values = tuple(dict.fromkeys(value for task in tasks for value in _task_log_dirs(task)))
+    if not values:
+        return
+
+    from nemo_skills.pipeline.utils import get_unmounted_path
+
+    from nvflow.integrations.nemo_skills import launcher_is_remote, load_target_config
+
+    cluster_config = load_target_config(cluster)
+    paths = tuple(dict.fromkeys(str(get_unmounted_path(cluster_config, value)) for value in values))
+    unwritable: list[str] = []
+    if launcher_is_remote(cluster_config):
+        from nemo_skills.pipeline.utils.cluster import get_tunnel
+
+        tunnel = get_tunnel(cluster_config)
+        batch_size = 40
+        for start in range(0, len(paths), batch_size):
+            group = paths[start : start + batch_size]
+            commands = []
+            for index, path in enumerate(group):
+                quoted = shlex.quote(path)
+                commands.append(
+                    f"mkdir -p -- {quoted} 2>/dev/null; "
+                    f'if [ -d {quoted} ] && [ -w {quoted} ]; then echo "{index}:Y"; '
+                    f'else echo "{index}:N"; fi'
+                )
+            output = tunnel.run("; ".join(commands), hide=True, warn=True).stdout
+            parsed: dict[int, bool] = {}
+            for raw_line in output.splitlines():
+                key, separator, value = raw_line.strip().partition(":")
+                if separator and key.isdigit() and value.strip() in {"Y", "N"}:
+                    parsed[int(key)] = value.strip() == "Y"
+            if set(parsed) != set(range(len(group))):
+                raise RuntimeError("Target filesystem returned an incomplete log folder check")
+            unwritable.extend(path for index, path in enumerate(group) if not parsed[index])
+    else:
+        for path in paths:
+            try:
+                Path(path).mkdir(parents=True, exist_ok=True)
+            except OSError:
+                unwritable.append(path)
+                continue
+            if not os.access(path, os.W_OK):
+                unwritable.append(path)
+    if unwritable:
+        raise RuntimeError(
+            "Slurm cannot write these log folders, so it would fail each job that logs "
+            "there before the job starts: " + ", ".join(unwritable)
+        )
 
 
 def _submit_task(
@@ -505,6 +626,17 @@ def _submit_nemo_rl(
             )
         run_exp(exp, cluster_config, sequential=False)
         launched = _launched_job_handles(exp)
+        no_requeue: list[str] = []
+        for task in tasks:
+            if task.task_id not in handles:
+                continue
+            if (task.parameters.get("slurm") or {}).get("requeue") is not False:
+                continue
+            slurm_job_id = _slurm_job_id_from_handle(launched.get(str(handles[task.task_id]), ""))
+            if slurm_job_id is not None:
+                no_requeue.append(slurm_job_id)
+        if no_requeue:
+            _disable_requeue(no_requeue, cluster_config)
         completion = set(completion_task_ids(tasks))
         for task_id, job_id in handles.items():
             if task_id not in completion and launched.get(str(job_id)):
@@ -515,6 +647,37 @@ def _submit_nemo_rl(
                 {task_id: launched.get(str(job_id), "") for task_id, job_id in handles.items()},
                 cluster_config,
             )
+
+
+def _disable_requeue(slurm_job_ids: list[str], cluster_config: dict[str, Any]) -> None:
+    """Turn off requeueing for submitted jobs that must not restart alone.
+
+    NeMo-Run submits with ``sbatch --requeue``, which overrides a script's
+    ``--no-requeue``, so requeueing is turned off once the jobs exist. The jobs
+    are already submitted, so one left requeueable is a warning, not an error.
+    """
+    from nvflow.core import console
+    from nvflow.integrations.nemo_skills import launcher_is_remote
+
+    remote = launcher_is_remote(cluster_config)
+    for job_id in slurm_job_ids:
+        command = ["scontrol", "update", f"JobId={job_id}", "Requeue=0"]
+        try:
+            if remote:
+                from nemo_skills.pipeline.utils.cluster import get_tunnel
+
+                result = get_tunnel(cluster_config).run(shlex.join(command), hide=True, warn=True)
+                exited = getattr(result, "exited", getattr(result, "return_code", 1))
+                error = str(getattr(result, "stderr", "")).strip()
+            else:
+                local = subprocess.run(
+                    command, capture_output=True, text=True, timeout=30, check=False
+                )
+                exited, error = local.returncode, local.stderr.strip()
+        except Exception as exc:
+            exited, error = 1, str(exc)
+        if exited != 0:
+            console.warning(f"Slurm job {job_id} stays requeueable: {error}")
 
 
 def _job_handle(job: Any) -> str:
@@ -1034,20 +1197,19 @@ def _grouped_task(group: list[TaskPlan]) -> TaskPlan:
 
 
 def _group_log_dir(group: list[TaskPlan]) -> str | None:
-    """Return the ``logs`` folder under the tasks' shared output folder."""
-    log_dirs = []
+    """Return the log folder of the group's first task that declares one.
+
+    A grouped job writes only where one of its tasks would on its own: a task
+    may reserve names in its output folder, as native Gym rollouts reserve
+    ``logs``.
+    """
     for task in group:
         log_dir = task.parameters.get("log_dir") or next(
             iter((task.parameters.get("group_log_dirs") or {}).values()), None
         )
         if log_dir:
-            log_dirs.append(str(log_dir))
-    if not log_dirs:
-        return None
-    common = os.path.commonpath(log_dirs)
-    if common in log_dirs:
-        return common
-    return log_dirs[0] if common == "/" else f"{common}/logs"
+            return str(log_dir)
+    return None
 
 
 def _grouped_handles(

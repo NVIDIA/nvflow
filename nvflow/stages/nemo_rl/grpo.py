@@ -53,6 +53,10 @@ from nvflow.integrations.nemo_gym.vllm_judge import (
 if TYPE_CHECKING:
     from nvflow.execution import PlanningContext, StagePlan
 
+# Training ends after this many failed judge health checks, two minutes apart: a
+# paired judge isn't requeued, so one that stops answering doesn't come back.
+JUDGE_MISSED_HEALTH_CHECKS = 5
+
 
 def _training_judge_mode(endpoint: dict[str, Any]) -> str:
     """Map the canonical endpoint owner/type to NeMo-RL's judge topology."""
@@ -94,6 +98,17 @@ def _training_judge_container(
 def _on_first_node(command: str) -> str:
     """Run *command* on a multi-node judge's first node only, the one that serves HTTP."""
     return f'if [ "${{SLURM_PROCID:-0}}" = 0 ]; then {command}; fi'
+
+
+def _judge_servers(config: dict[str, Any]) -> int:
+    """``judge_servers``: how many judges training starts, each on a node of its own.
+
+    Gym spreads the judge's calls across every judge's address.
+    """
+    servers = config.get("judge_servers", 1)
+    if isinstance(servers, bool) or not isinstance(servers, int) or servers < 1:
+        raise ValueError("'judge_servers' must be a positive integer")
+    return servers
 
 
 def _judge_model_fragment(endpoint: dict[str, Any], judge_mode: str) -> dict[str, Any]:
@@ -289,6 +304,12 @@ class GRPOStage(PlannedExecutionStage):
         Validates that world_size is divisible by the parallelism product.
         Handles both dense and MoE (Mixture of Experts) models.
 
+        world_size counts the training GPUs. Generation on GPUs of its own
+        leaves them as NeMo-RL does: its nodes when the job spans several,
+        its GPUs when the job has one node. Its nodes count at the GPUs per
+        node it declares: NeMo-RL requires those to match the target's, and a
+        static plan only guesses the target's.
+
         Parallelism rules:
         - Dense models: world_size % (TP x PP x CP) == 0
         - MoE models:
@@ -299,6 +320,20 @@ class GRPOStage(PlannedExecutionStage):
         """
         world_size = num_nodes * num_gpus
         policy = nemo_rl_config.get("policy", {})
+        colocated = (policy.get("generation") or {}).get("colocated") or {}
+        if colocated.get("enabled") is False:
+            resources = colocated.get("resources") or {}
+            if num_nodes > 1:
+                world_size -= (resources.get("num_nodes") or 0) * (
+                    resources.get("gpus_per_node") or num_gpus
+                )
+            else:
+                world_size -= resources.get("gpus_per_node") or 0
+            if world_size <= 0:
+                raise ValueError(
+                    f"Generation's own GPUs take all {num_nodes * num_gpus} of the job's "
+                    "GPUs, leaving none for training"
+                )
         parallel = self._get_parallelism_config(policy, backend)
 
         tp, pp, cp, ep = parallel["tp"], parallel["pp"], parallel["cp"], parallel["ep"]
@@ -473,6 +508,11 @@ class GRPOStage(PlannedExecutionStage):
         gym_model = judge_endpoint.get("gym_model") or {}
         serve_kwargs = gym_model.get("vllm_serve_kwargs") or {}
         judge_mode = _training_judge_mode(judge_endpoint)
+        servers = _judge_servers(config)
+        if servers > 1 and judge_mode != "local_vllm":
+            raise ValueError(
+                "'judge_servers' needs a judge NVFlow starts: deployment gym or nvflow"
+            )
         nemo_gym_cfg = nemo_rl_config.setdefault("env", {}).setdefault("nemo_gym", {})
         judge_fragment = _judge_model_fragment(judge_endpoint, judge_mode)
         if judge_fragment:
@@ -489,6 +529,10 @@ class GRPOStage(PlannedExecutionStage):
         if judge_mode == "local_vllm":
             num_gpus = judge_endpoint.get("num_gpus", 4)
             num_nodes = judge_endpoint.get("server_nodes", 1)
+            if servers > 1 and num_nodes > 1:
+                raise ValueError(
+                    "'judge_servers' runs each judge on one node; models.judge.server_nodes must be 1"
+                )
             overrides = vllm_serve_overrides(serve_kwargs)
             server_args = build_vllm_server_args(overrides)
             if num_nodes > 1 and overrides.get("distributed_executor_backend") == "mp":
@@ -531,7 +575,9 @@ class GRPOStage(PlannedExecutionStage):
             publish_host = (
                 f'printf "%s:%s\\n" "$SERVER_HOST" "$JUDGE_PORT" > {shlex.quote(host_file)}'
             )
-            if num_nodes > 1:
+            if servers > 1:
+                publish_host += '."${SLURM_PROCID:-0}"'
+            elif num_nodes > 1:
                 publish_host = _on_first_node(publish_host)
             wrapped_cmd = (
                 f"{port_setup}"
@@ -551,7 +597,8 @@ class GRPOStage(PlannedExecutionStage):
                 "server_cmd": wrapped_cmd,
                 "port": judge_port,
                 "num_gpus": num_gpus,
-                "num_nodes": num_nodes,
+                "num_nodes": num_nodes * servers,
+                "servers": servers,
                 "container": cluster_config["containers"].get(
                     container_reference,
                     container_reference,
@@ -836,6 +883,10 @@ class GRPOStage(PlannedExecutionStage):
             else base_host_file
         )
         raw_judge_cmd = judge["server_cmd"].replace(base_host_file, host_file)
+        if judge.get("servers", 1) > 1:
+            return GRPOStage._judge_servers_pair_commands(
+                train_cmd, raw_judge_cmd, host_file, judge["servers"], log_dir
+            )
         remove_host = f"rm -f {host_file}"
         if judge["num_nodes"] > 1:
             remove_host = _on_first_node(remove_host)
@@ -861,8 +912,8 @@ class GRPOStage(PlannedExecutionStage):
             "  sleep 120; "
             '  if ! curl -sf "http://$JH/health" >/dev/null 2>&1; then '
             "    F=$((F+1)); "
-            '    echo "[nvflow] Judge health check failed ($F/30)"; '
-            "    [ $F -ge 30 ] && { "
+            f'    echo "[nvflow] Judge health check failed ($F/{JUDGE_MISSED_HEALTH_CHECKS})"; '
+            f"    [ $F -ge {JUDGE_MISSED_HEALTH_CHECKS} ] && {{ "
             '      echo "[nvflow] Judge unreachable, triggering shutdown..."; '
             f"      touch {log_dir}/ENDED; "
             "      return; }; "
@@ -874,6 +925,60 @@ class GRPOStage(PlannedExecutionStage):
             f"{judge_health_check}{train_cmd} {judge_url_override}",
             judge_cmd,
             host_file,
+        )
+
+    @staticmethod
+    def _judge_servers_pair_commands(
+        train_cmd: str,
+        judge_cmd: str,
+        host_file: str,
+        servers: int,
+        log_dir: str,
+    ) -> tuple[str, str, str]:
+        """Pair training with ``servers`` judges; the one on node ``rank`` publishes to ``{host_file}.{rank}``."""
+        host_files = [f"{host_file}.{rank}" for rank in range(servers)]
+        missing = " || ".join(f"[ ! -f {path} ]" for path in host_files)
+        # The shell expands the addresses in order, so the first waits for every judge's file.
+        wait = f"n=0; while {{ {missing}; }} && [ $n -lt 300 ]; do sleep 2; n=$((n+1)); done; "
+        urls = ",".join(
+            f"http://$({wait if rank == 0 else ''}cat {path})/v1"
+            for rank, path in enumerate(host_files)
+        )
+        judge_url_override = (
+            f'"++env.nemo_gym.judge_model.responses_api_models.vllm_model.base_url=[{urls}]"'
+        )
+        judge_health_check = (
+            "{ _nvflow_jhc() { "
+            f"while {missing}; do sleep 10; done; "
+            f'JHS=$(cat {" ".join(host_files)} 2>/dev/null || echo ""); '
+            '[ -z "$JHS" ] && return; '
+            'echo "[nvflow] Judge hosts=$JHS, waiting for /health..."; '
+            "for JH in $JHS; do "
+            'while ! curl -sf "http://$JH/health" >/dev/null 2>&1; do sleep 15; done; '
+            "done; "
+            'echo "[nvflow] Judges healthy, monitoring started"; '
+            "F=0; "
+            "while true; do "
+            "  sleep 120; "
+            "  UP=1; "
+            '  for JH in $JHS; do curl -sf "http://$JH/health" >/dev/null 2>&1 || UP=0; done; '
+            "  if [ $UP = 0 ]; then "
+            "    F=$((F+1)); "
+            f'    echo "[nvflow] Judge health check failed ($F/{JUDGE_MISSED_HEALTH_CHECKS})"; '
+            f"    [ $F -ge {JUDGE_MISSED_HEALTH_CHECKS} ] && {{ "
+            '      echo "[nvflow] Judge unreachable, triggering shutdown..."; '
+            f"      touch {log_dir}/ENDED; "
+            "      return; }; "
+            "  else F=0; fi; "
+            "done; "
+            "}; _nvflow_jhc & } && "
+        )
+        # Each node removes only its own address: the others may have published theirs.
+        remove_host = f'rm -f {host_file}."${{SLURM_PROCID:-0}}"'
+        return (
+            f"{judge_health_check}{train_cmd} {judge_url_override}",
+            f"{remove_host} && {judge_cmd}",
+            ",".join(host_files),
         )
 
     @staticmethod
@@ -1001,6 +1106,10 @@ class GRPOStage(PlannedExecutionStage):
                 ),
                 judge_port=None,
             )
+            if context.engine == "ray" and _judge_servers(run_config) > 1:
+                raise ValueError(
+                    "'judge_servers' starts a judge on each Slurm node; the ray engine starts one"
+                )
             config_snippet, config_path = self._config_shell_snippet(prepared)
             train_cmd = self._build_train_cmd(
                 prepared,
@@ -1043,7 +1152,7 @@ class GRPOStage(PlannedExecutionStage):
                     train_command = train_cmd
                     display_train_command = display_cmd
                 else:
-                    train_command, judge_command, judge_host_file = self._judge_pair_commands(
+                    train_command, judge_command, judge_host_files = self._judge_pair_commands(
                         prepared,
                         train_cmd,
                         job_id,
@@ -1069,7 +1178,7 @@ class GRPOStage(PlannedExecutionStage):
                                     runtime_role=prepared.judge_job_info["container_role"],
                                     role="judge",
                                     kind="service",
-                                    readiness=f"files:{judge_host_file}",
+                                    readiness=f"files:{judge_host_files}",
                                 ),
                             ),
                             resources=(
@@ -1085,14 +1194,19 @@ class GRPOStage(PlannedExecutionStage):
                                 ServicePlan(
                                     name=f"judge-{job_id}",
                                     task_id=judge_id,
-                                    readiness=f"files:{judge_host_file}",
+                                    readiness=f"files:{judge_host_files}",
                                     consumer_task_id=train_id,
                                 ),
                             ),
                             parameters={
                                 "experiment_name": prepared.expname,
                                 "nemo_rl_group": True,
-                                "slurm": {"log_dir": f"{prepared.output_dir}/training-logs"},
+                                "slurm": {
+                                    "log_dir": f"{prepared.output_dir}/training-logs",
+                                    # Requeued alone, the judge would come back at an
+                                    # address its training never reads.
+                                    "requeue": False,
+                                },
                             },
                         )
                     )
@@ -1136,6 +1250,14 @@ class GRPOStage(PlannedExecutionStage):
                                     "",
                                 ),
                                 "log_dir": f"{prepared.output_dir}/training-logs",
+                                # Requeued alone, training would outlive the judge
+                                # started beside it; the next job in the chain starts a
+                                # fresh pair instead.
+                                **(
+                                    {"requeue": False}
+                                    if prepared.judge_job_info is not None
+                                    else {}
+                                ),
                             },
                         },
                     )
@@ -1186,6 +1308,7 @@ class GRPOStage(PlannedExecutionStage):
             endpoint = models.get("judge") if isinstance(models, dict) else None
             if isinstance(endpoint, dict) and endpoint.get("deployment") in {"gym", "nvflow"}:
                 _training_judge_container(config, endpoint)
+        _judge_servers(config)
 
         preset_name = config.get("preset")
         if not preset_name or not config.get("presets_file"):

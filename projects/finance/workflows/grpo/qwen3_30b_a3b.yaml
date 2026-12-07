@@ -235,20 +235,22 @@ stages:
       grpo:
         num_prompts_per_step: 128
         num_generations_per_prompt: 8
-        max_num_epochs: 1
         val_period: 4
         use_dynamic_sampling: true
         batch_multiplier: 2
-        dynamic_sampling_max_gen_batches: 10
       # GSPO loss formulation for MoE stability
       # (ref: RL/examples/nemo_gym/grpo_qwen3_30ba3b_instruct.yaml)
       # sequence_level_importance_ratios: one ratio per sequence (not per token),
       # smoothing MoE routing-induced logprob variance across tokens.
+      # The reference has no importance-sampling correction or on-policy KL
+      # approximation, which grpo-base turns on.
       loss_fn:
         sequence_level_importance_ratios: true
         token_level_loss: false
         ratio_clip_min: 3.0e-4
         ratio_clip_max: 3.0e-4
+        use_importance_sampling_correction: false
+        use_on_policy_kl_approximation: false
       checkpointing:
         # Eval reads step_20 after training, so every save_period checkpoint is
         # kept; crash-recovery saves cap work-loss and keep only the newest.
@@ -286,10 +288,7 @@ stages:
           context_parallel_size: 8
           expert_model_parallel_size: 8
           expert_tensor_parallel_size: 1
-          sequence_parallel: true
-          activation_checkpointing: true
           empty_unused_memory_level: 2
-          moe_token_dispatcher_type: alltoall
           env_vars:
             PYTORCH_ALLOC_CONF: "expandable_segments:False"
           # LR for GSPO on 30B MoE (ref: grpo_qwen3_30ba3b_instruct.yaml)
@@ -301,12 +300,9 @@ stages:
           scheduler:
             lr_warmup_iters: 0
             lr_warmup_init: 2.0e-6
-        # Sequence packing (required for CP > 1)
         sequence_packing:
-          enabled: true
           train_mb_tokens: 131072
           logprob_mb_tokens: 131072
-        logprob_chunk_size: 2048
         make_sequence_length_divisible_by: 32 # TP(4) * CP(8)
       # Logger
       logger:

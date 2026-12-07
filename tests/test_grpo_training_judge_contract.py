@@ -205,7 +205,9 @@ Path(os.environ["CAPTURED_JUDGE_PORT"]).write_text(port, encoding="utf-8")
     assert captured_port.read_text(encoding="utf-8") == port
 
 
-def _managed_judge(tmp_path: Path, nodes: int, serve_kwargs: dict[str, Any]) -> dict[str, Any]:
+def _managed_judge(
+    tmp_path: Path, nodes: int, serve_kwargs: dict[str, Any], servers: Any = 1
+) -> dict[str, Any]:
     judge = {
         "deployment": "nvflow",
         "model": "/models/judge",
@@ -215,6 +217,7 @@ def _managed_judge(tmp_path: Path, nodes: int, serve_kwargs: dict[str, Any]) -> 
     }
     config = {
         "vllm_container": "vllm",
+        "judge_servers": servers,
         "environments": {
             "finance": {
                 "config_paths": ["resources_servers/finance/configs/finance.yaml"],
@@ -275,6 +278,133 @@ def test_only_a_judges_first_node_publishes_its_address(tmp_path: Path, nodes: i
         f'{first_node}printf "%s:%s\\n" "$SERVER_HOST" "$JUDGE_PORT" > {host_file}; fi'
         in judge_command
     ) is (nodes > 1)
+
+
+def test_training_ends_once_its_judge_misses_its_health_checks(tmp_path: Path) -> None:
+    from nvflow.stages.nemo_rl.grpo import JUDGE_MISSED_HEALTH_CHECKS
+
+    prepared = PreparedGRPOConfig(
+        nemo_rl_config={},
+        run_name="run",
+        output_dir=str(tmp_path),
+        expname="exp",
+        hf_model_name="model",
+        num_nodes=1,
+        num_gpus=4,
+        backend="megatron",
+        judge_job_info=_managed_judge(tmp_path, 1, {}),
+    )
+
+    train_command, _judge, _host = GRPOStage._judge_pair_commands(prepared, "train", 0, 0)
+
+    assert "sleep 120; " in train_command
+    assert f"[ $F -ge {JUDGE_MISSED_HEALTH_CHECKS} ] && {{ " in train_command
+    assert f"touch {tmp_path}/training-logs/ENDED" in train_command
+
+
+def _prepared(tmp_path: Path, job: dict[str, Any]) -> PreparedGRPOConfig:
+    return PreparedGRPOConfig(
+        nemo_rl_config={},
+        run_name="run",
+        output_dir=str(tmp_path),
+        expname="exp",
+        hf_model_name="model",
+        num_nodes=1,
+        num_gpus=4,
+        backend="megatron",
+        judge_job_info=job,
+    )
+
+
+def test_each_of_several_judges_takes_a_node_and_publishes_its_own_address(
+    tmp_path: Path,
+) -> None:
+    job = _managed_judge(tmp_path, 1, {}, servers=2)
+
+    _train, judge_command, host_files = GRPOStage._judge_pair_commands(
+        _prepared(tmp_path, job), "train", 1, 2
+    )
+
+    host_file = f"{tmp_path}/judge_host_1.txt"
+    assert (job["num_nodes"], job["servers"]) == (2, 2)
+    assert "--num_nodes 1" in job["server_cmd"]
+    assert host_files == f"{host_file}.0,{host_file}.1"
+    assert judge_command.startswith(f'rm -f {host_file}."${{SLURM_PROCID:-0}}" && ')
+    assert f'"$JUDGE_PORT" > {host_file}."${{SLURM_PROCID:-0}}" && ' in judge_command
+    assert 'if [ "${SLURM_PROCID:-0}" = 0 ]' not in judge_command
+
+
+def test_training_gives_gym_every_judges_address(tmp_path: Path) -> None:
+    overrides_parser = pytest.importorskip("hydra.core.override_parser.overrides_parser")
+    prepared = _prepared(tmp_path, _managed_judge(tmp_path, 1, {}, servers=2))
+    train_command, _judge, host_files = GRPOStage._judge_pair_commands(
+        prepared, "printf '%s\\n'", 0, 0
+    )
+    for rank, path in enumerate(host_files.split(",")):
+        Path(path).write_text(f"node{rank}:{8000 + rank}\n", encoding="utf-8")
+
+    print_override = train_command.split("_nvflow_jhc & } && ", 1)[1]
+    override = subprocess.run(
+        ["bash", "-c", print_override], check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+    parsed = overrides_parser.OverridesParser.create().parse_override(override)
+    assert (
+        parsed.key_or_group == "env.nemo_gym.judge_model.responses_api_models.vllm_model.base_url"
+    )
+    assert parsed.value() == ["http://node0:8000/v1", "http://node1:8001/v1"]
+
+
+def test_training_ends_once_any_of_its_judges_misses_its_health_checks(tmp_path: Path) -> None:
+    from nvflow.stages.nemo_rl.grpo import JUDGE_MISSED_HEALTH_CHECKS
+
+    prepared = _prepared(tmp_path, _managed_judge(tmp_path, 1, {}, servers=2))
+
+    train_command, _judge, _hosts = GRPOStage._judge_pair_commands(prepared, "train", 0, 0)
+
+    host_file = f"{tmp_path}/judge_host.txt"
+    assert f"JHS=$(cat {host_file}.0 {host_file}.1 2>/dev/null" in train_command
+    assert 'for JH in $JHS; do curl -sf "http://$JH/health" >/dev/null 2>&1 || UP=0; done' in (
+        train_command
+    )
+    assert f"[ $F -ge {JUDGE_MISSED_HEALTH_CHECKS} ] && {{ " in train_command
+    assert f"touch {tmp_path}/training-logs/ENDED" in train_command
+
+
+@pytest.mark.parametrize(
+    ("nodes", "servers", "message"),
+    [
+        (1, 0, "positive integer"),
+        (1, True, "positive integer"),
+        (2, 2, "server_nodes must be 1"),
+    ],
+)
+def test_judge_servers_fail_closed(tmp_path: Path, nodes: int, servers: Any, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        _managed_judge(tmp_path, nodes, {}, servers=servers)
+
+
+def test_judge_servers_need_a_judge_nvflow_starts() -> None:
+    config = {
+        "judge_servers": 2,
+        "environments": {
+            "finance": {
+                "models": {
+                    "judge": {
+                        "deployment": "external",
+                        "model_type": "openai_model",
+                        "model": "provider/judge",
+                        "base_url": "https://judge.example/v1",
+                    }
+                }
+            }
+        },
+    }
+
+    with pytest.raises(ValueError, match="needs a judge NVFlow starts"):
+        GRPOStage()._inject_judge_config(
+            config, {"env": {"nemo_gym": {}}}, "/outputs/training", {"containers": {}}
+        )
 
 
 def test_external_judge_maps_without_scheduling_a_service() -> None:
