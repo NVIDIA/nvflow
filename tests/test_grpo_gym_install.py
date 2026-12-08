@@ -60,12 +60,20 @@ def test_gym_image_bakes_required_finance_environments() -> None:
     assert dockerfile.index('"ray[default]==2.58.0"') < dockerfile.index(
         "local_component=responses_api_models/local_vllm_model"
     )
-    ray_check = "for python in /opt/nemo_gym_venv/bin/python /opt/nemo-gym/*/*/.venv/bin/python; do"
+    ray_check = "components=(/opt/nemo-gym/*/*/.venv/bin/python)"
     assert ray_check in dockerfile
+    assert 'test -x "${components[0]}"' in dockerfile
     assert 'test -z "${ray}" || test "${ray}" = 2.58.0' in dockerfile
     assert dockerfile.index(ray_check) > dockerfile.index(
         "prefetch /opt/nvflow/configs/sdg_format_verification.yaml"
     )
+    for wheel_sha256 in (
+        "09d48617fc2be9c6cdcd5db480651ab0d84817b257204f2cc2e3ecbb70bbb635",
+        "e6b0dfc2b6fd307315e9b34b73cd2bfe7b6b08958eda721828e61732bba426b0",
+    ):
+        assert wheel_sha256 in dockerfile
+    assert dockerfile.index("sha256sum -c -") < dockerfile.index("UV_OVERRIDE=/tmp/gym-vllm.txt")
+    assert "printf 'vllm @ file://%s\\n'" in dockerfile
     assert '(torch.version.cuda or "").startswith("13.")' in dockerfile
     assert '"nemotron_v3" in ReasoningParserManager.list_registered()' in dockerfile
     assert dockerfile.index("local_component=responses_api_models/local_vllm_model") < (

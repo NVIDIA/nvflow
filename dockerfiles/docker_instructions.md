@@ -288,7 +288,7 @@ docker run --rm --entrypoint bash nemo-rl-base:candidate -c '
 
 docker run --rm --entrypoint bash nemo-gym-base:candidate -c '
   set -e
-  /opt/nemo_gym_venv/bin/python -c "import platform, tomllib; from packaging.requirements import Requirement; assert platform.python_version() == \"3.13.14\"; extra = tomllib.load(open(\"/opt/nemo-gym/pyproject.toml\", \"rb\"))[\"project\"][\"optional-dependencies\"][\"ray\"]; ray = next(Requirement(d) for d in extra if Requirement(d).name == \"ray\"); assert ray.specifier.contains(\"2.58.0\"), ray"
+  /opt/nemo_gym_venv/bin/python -c "import platform, tomllib; from packaging.requirements import Requirement; assert platform.python_version() == \"3.13.14\"; project = tomllib.load(open(\"/opt/nemo-gym/pyproject.toml\", \"rb\"))[\"project\"]; listed = [*project.get(\"dependencies\", []), *(d for extra in project.get(\"optional-dependencies\", {}).values() for d in extra)]; rays = [r for r in map(Requirement, listed) if r.name == \"ray\"]; assert rays and all(r.specifier.contains(\"2.58.0\") for r in rays), rays"
   for command in run aggregate profile health-check reverify compare; do
     gym eval "$command" --help >/dev/null
   done

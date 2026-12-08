@@ -41,19 +41,25 @@ EOF
 # Gym's local vLLM server, in its own layer because it is the largest. Gym pins
 # vllm==0.29.0 and lets uv pick torch for the build host's GPU driver, which a
 # GPU-less build resolves to CPU torch; as NeMo-RL's Dockerfile does for Gym,
-# install vLLM's prebuilt CUDA 13 wheel with CUDA 13 torch. Removing any
-# inherited tree keeps Gym's setup guard from accepting an incomplete one.
+# install vLLM's prebuilt CUDA 13 wheel, checked against its SHA-256, with CUDA
+# 13 torch. Removing any inherited tree keeps Gym's setup guard from accepting
+# an incomplete one.
 RUN <<'EOF' bash -eux -o pipefail
 unset UV_OFFLINE
-case "${TARGETARCH}" in arm64) wheel_arch=aarch64 ;; *) wheel_arch=x86_64 ;; esac
-printf 'vllm @ https://wheels.vllm.ai/98dff2a81d747d1dba01a47f939f48c3526d4206/vllm-0.29.0-cp38-abi3-manylinux_2_28_%s.whl\n' \
-  "${wheel_arch}" > /tmp/gym-vllm.txt
+case "${TARGETARCH}" in
+  arm64) wheel_arch=aarch64 sha256=e6b0dfc2b6fd307315e9b34b73cd2bfe7b6b08958eda721828e61732bba426b0 ;;
+  *) wheel_arch=x86_64 sha256=09d48617fc2be9c6cdcd5db480651ab0d84817b257204f2cc2e3ecbb70bbb635 ;;
+esac
+wheel="/tmp/vllm-0.29.0-cp38-abi3-manylinux_2_28_${wheel_arch}.whl"
+curl -fsSL -o "${wheel}" "https://wheels.vllm.ai/98dff2a81d747d1dba01a47f939f48c3526d4206/${wheel##*/}"
+echo "${sha256}  ${wheel}" | sha256sum -c -
+printf 'vllm @ file://%s\n' "${wheel}" > /tmp/gym-vllm.txt
 local_component=responses_api_models/local_vllm_model
 rm -rf "$local_component/.venv"
 UV_TORCH_BACKEND=cu130 UV_OVERRIDE=/tmp/gym-vllm.txt gym env prefetch \
   --config responses_api_models/local_vllm_model/configs/local_vllm_model.yaml \
   +policy_model_name=unused
-rm /tmp/gym-vllm.txt
+rm /tmp/gym-vllm.txt "${wheel}"
 
 "$local_component/.venv/bin/python" - <<'PY'
 import platform
@@ -114,7 +120,10 @@ EOF
 RUN <<'EOF' bash -eux -o pipefail
 # Ray refuses to join a cluster on a different Ray version, so Gym's environment
 # and every component environment that has Ray must have the one pinned above.
-for python in /opt/nemo_gym_venv/bin/python /opt/nemo-gym/*/*/.venv/bin/python; do
+test "$(/opt/nemo_gym_venv/bin/python -c 'import ray; print(ray.__version__)')" = 2.58.0
+components=(/opt/nemo-gym/*/*/.venv/bin/python)
+test -x "${components[0]}"
+for python in "${components[@]}"; do
   ray=$("${python}" -c "import ray; print(ray.__version__)" 2>/dev/null || true)
   test -z "${ray}" || test "${ray}" = 2.58.0
 done
