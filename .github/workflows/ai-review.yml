@@ -320,9 +320,11 @@ jobs:
       (needs.authorize.outputs.run == 'true' || needs.authorize.outputs.skip_reason != '')
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # Reacting to a comment needs issues: write; pull-requests: write does not cover it.
+    # Reacting to a comment on a pull request with only issues: write, the permission GitHub's
+    # docs list, returns HTTP 403; it also needs pull-requests: write.
     permissions:
       issues: write
+      pull-requests: write
     steps:
       - name: React to the command, or reply with why it can't run
         env:

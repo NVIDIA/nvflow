@@ -87,7 +87,7 @@ def test_ai_review_model_only_reads_and_a_separate_job_posts() -> None:
         "github.event_name == 'issue_comment' && (needs.authorize.outputs.run == 'true' || "
         "needs.authorize.outputs.skip_reason != '')"
     )
-    assert acknowledge["permissions"] == {"issues": "write"}
+    assert acknowledge["permissions"] == {"issues": "write", "pull-requests": "write"}
     assert all("uses" not in step for step in acknowledge["steps"])
 
     [checkout] = [step for step in review["steps"] if "actions/checkout@" in step.get("uses", "")]
