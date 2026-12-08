@@ -23,7 +23,6 @@ from pathlib import PurePosixPath
 from typing import Final
 
 NATIVE_GYM_SOURCE_ROOT: Final[str] = "/opt/nemo-gym"
-GYM_DEFAULT_ROLLOUT_ATTEMPTS: Final[int] = 3
 
 _PathLike = str | os.PathLike[str]
 
@@ -42,6 +41,15 @@ def failures_path_for(output_jsonl: _PathLike) -> PurePosixPath:
     """Return Gym's failed-rollout sidecar for a rollout output."""
     output = _output_path(output_jsonl)
     return output.with_name(f"{output.stem}_failures.jsonl")
+
+
+def run_manifest_path_for(output_jsonl: _PathLike) -> PurePosixPath:
+    """Return Gym's run manifest for a rollout output.
+
+    A Gym that writes it checks a resumed run's settings against it.
+    """
+    output = _output_path(output_jsonl)
+    return output.with_name(f"{output.stem}_manifest.json")
 
 
 def aggregate_metrics_path_for(output_jsonl: _PathLike) -> PurePosixPath:
@@ -76,11 +84,6 @@ def quality_summary_path_for(output_jsonl: _PathLike) -> PurePosixPath:
 def rollout_verdicts_path_for(output_jsonl: _PathLike) -> PurePosixPath:
     """Return Gym's run-scoped per-rollout verdict artifact."""
     return _output_path(output_jsonl).parent / "rollout_verdicts.jsonl"
-
-
-def rollout_attempt_limit(dependent_jobs: int) -> int:
-    """Preserve Gym's retry floor while covering every configured resume job."""
-    return max(GYM_DEFAULT_ROLLOUT_ATTEMPTS, dependent_jobs + 1)
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,6 +242,7 @@ class NativeGymOutputLayout:
             "failures": artifacts.failures,
             "quality_summary": artifacts.quality_summary,
             "rollout_verdicts": artifacts.rollout_verdicts,
+            "nvflow_metrics": self.nvflow_metrics,
         }
         if include_aggregate:
             result["aggregate_metrics"] = artifacts.aggregate_metrics
@@ -274,6 +278,7 @@ class NativeGymOutputLayout:
             "repeat_metrics": artifacts.repeat_level_metrics,
             "quality_summary": artifacts.quality_summary,
             "rollout_verdicts": artifacts.rollout_verdicts,
+            "nvflow_metrics": self.nvflow_metrics,
             "evaluation_analysis": self.evaluation_analysis_dir,
             "blade_analysis": self.blade_dir,
             "compare_json": self.compare_analysis_dir / "compare_report.json",
@@ -293,6 +298,11 @@ class NativeGymOutputLayout:
     @property
     def blade_dir(self) -> PurePosixPath:
         return self.analyze_analysis_dir / "blade"
+
+    @property
+    def nvflow_metrics(self) -> PurePosixPath:
+        """Gym's aggregate metrics with the few NVFlow adds; see ``workers.nvflow_metrics``."""
+        return self.analyze_analysis_dir / "nvflow_metrics.json"
 
     @property
     def evaluation_analysis_dir(self) -> PurePosixPath:
@@ -351,7 +361,6 @@ class NativeGymOutputLayout:
 
 
 __all__ = [
-    "GYM_DEFAULT_ROLLOUT_ATTEMPTS",
     "NATIVE_GYM_SOURCE_ROOT",
     "NativeGymArtifactPaths",
     "NativeGymOutputLayout",
@@ -363,6 +372,5 @@ __all__ = [
     "quality_summary_path_for",
     "reward_profiling_path_for",
     "repeat_level_metrics_path_for",
-    "rollout_attempt_limit",
     "rollout_verdicts_path_for",
 ]

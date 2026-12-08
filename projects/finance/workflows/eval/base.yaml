@@ -33,9 +33,8 @@ cluster: my_cluster
 # Rollout output tree. Pinned by the runnable sibling so campaigns never share
 # a tree (results resume via task-local content-validated completion records).
 data_root: ???
-# Gym container: the nemo-gym image's Gym source and CLI.
-# Which Gym build runs is set by the image path in the cluster config.
-# The gated fabv1 set needs a different image and overrides this.
+# Gym container: the nemo-gym image's Gym source and CLI. Which Gym build runs
+# is set by the cluster config: its image, and any Gym source it mounts over it.
 container: nemo-gym
 # Policy and judge servers use the shared external `vllm` image.
 vllm_container: vllm
@@ -58,11 +57,7 @@ eval_data_root: ${data_root}/step-1-eval-data
 installation_command: &gym_install |-
   export PATH=/opt/nemo_gym_venv/bin:$PATH
 directories:
-  # SEC filing-metadata cache, written by finance:download/sp500's prefetch_cache.
-  # Fixed path outside ${data_root} so every campaign shares it; must match the
-  # cache_dir the finance_sec_search server reads.
-  cache-finance-sec-search: /workspace/outputs/finance/sp500/workflow-2-download-sec/cache/finance_sec_search
-  # Raw Tiingo / sec-api.io / sec.gov tool responses. Also fixed outside
+  # Raw Tiingo / sec-api.io / sec.gov tool responses. Fixed outside
   # ${data_root} so campaigns share it. Leaving it unset is not a no-op: Gym
   # keeps use_cache on and falls back to a container-local path that is
   # discarded when the job ends, so every run re-fetches.
@@ -103,33 +98,11 @@ rollout:
     # tool-calling flags (enable_auto_tool_choice / tool_call_parser) are NOT set
     # globally -- the parser is model-specific and only agentic benchmarks use
     # tools. Declared per model+benchmark in benchmark_models profiles.
-# ----------------------------------------------------------------------------
-# fabv1 tool sets (public 50-question set)
-# ----------------------------------------------------------------------------
-# The SEC tool is always sec_filing_search, so web search is the only choice.
-# One runs per invocation, and each campaign config picks its own by declaring
-# `fabv1_variant` -- the value below is only a fallback for a config that
-# doesn't. web_search needs TAVILY_API_KEY, without which it reports itself
-# unavailable to the model rather than failing the run.
-#
-# The choice is baked into the prepared data, and it names both the dataset
-# directory and the output subtree, so the two never share results.
-fabv1_variant: noweb
-fabv1_variants:
-  noweb:
-    name: fabv1_noweb
-    benchmark: finance_sec_search/config_no_web_search
-    prepared_file: benchmarks/finance_sec_search/data/finance_sec_search_benchmark.jsonl
-  web:
-    name: fabv1_web
-    benchmark: finance_sec_search/config_web_search
-    prepared_file: benchmarks/finance_sec_search/data/finance_sec_search_benchmark_web_search.jsonl
 # ============================================================================
 # Benchmark Catalog
 # ============================================================================
 # Keys are nvflow names: they select benchmarks with `-e` and name the output
-# subtree, unless `output_name` overrides the latter -- which is how a benchmark
-# with more than one tool set keeps its results apart. The catalog is a menu, not
+# subtree, unless `output_name` overrides the latter. The catalog is a menu, not
 # a scope: each campaign lists the subset it runs under `environments`, so entries
 # added here change nothing on their own.
 # The Gym-side config paths and agent instance names must match what the
@@ -141,9 +114,12 @@ fabv1_variants:
 # 5 in a campaign config when the extra precision is worth the spend.
 benchmarks:
   # --- Agentic: Vals AI finance-agent v1.1 (multi-turn SEC tool use) ---------
-  # The public 50-question set, which ships in the image.
+  # The public 50-question set, with web search beside the SEC tools as the
+  # benchmark specifies. Gym's finance_sec_search environment runs as its own
+  # config sets it: grading, tools, turn limit, time budget and prompts all come
+  # from the Gym build the cluster provides. NVFlow only binds the models, the
+  # tool keys and the prepared questions.
   fabv1:
-    output_name: ${fabv1_variants.${fabv1_variant}.name}
     config_paths:
       - resources_servers/finance_sec_search/configs/finance_sec_search.yaml
     agent_name: finance_agent
@@ -158,34 +134,38 @@ benchmarks:
             max_model_len: 131072
     repeats: 3
     gym:
+      # finance_sec_search reads both as top-level keys. Escaped so Gym resolves
+      # them in the job, from the target's environment; a missing key leaves its
+      # tool reporting itself unavailable instead of failing the run.
+      sec_api_key: \${oc.env:SEC_API_KEY,null}
+      tavily_api_key: \${oc.env:TAVILY_API_KEY,null}
+      # Gym's own fabv1 benchmark configs set this overlay of tickers SEC has
+      # retired, so sec_filing_search still resolves them. Builds that don't
+      # read it ignore it.
+      supplementary_tickers_fpath: ${gym_path}/benchmarks/finance_sec_search/data/supplementary_tickers.json
+      # No output budget for the judge or for retrieve_information, which runs
+      # on the policy with its thinking: each reply gets what its model allows.
       finance_sec_search_resources_server:
         resources_servers:
           finance_sec_search:
-            max_rollout_time_seconds: 1800
-            reward_mode: binary
-            use_cache: true
-            sec_api_key: ${oc.env:SEC_API_KEY,null}
-            tavily_api_key: ${oc.env:TAVILY_API_KEY,null}
-            judge_prompt_template_fpath: project://prompts/finance_sec_search_judge.yaml
-            retrieval_system_prompt_fpath: project://prompts/finance_sec_search_retrieval.yaml
-            cache_dir: ${directories.cache-finance-sec-search}
             judge_responses_create_params:
               input: []
-              max_output_tokens: 8192
+              max_output_tokens: null
               reasoning:
                 effort: high
-            retrieval_responses_create_params:
-              input: []
-              temperature: 0.0
-              top_p: 1.0
+            retrieval_max_output_tokens: null
+            # Large rather than unlimited: a stalled connection to the hosted
+            # judge would otherwise hold its rollout forever.
+            judge_call_timeout: 3600
       finance_agent:
         responses_api_agents:
           finance_agent:
-            max_steps: 50
-    num_samples_in_parallel: 16
-    input_data: ${eval_data_root}/${fabv1_variants.${fabv1_variant}.name}/eval.jsonl
-    responses_create_params:
-      max_output_tokens: 32768 # cap multi-turn tool-calling generation
+            # Large rather than unlimited: a tool or model call that never
+            # returns would otherwise hold its answer, and the run, forever.
+            tool_call_timeout: 3600
+            model_call_timeout: 3600
+    num_samples_in_parallel: 32
+    input_data: ${eval_data_root}/fabv1/eval.jsonl
   # --- Agentic: Vals AI finance-agent v2 (27-question public set) ------------
   fabv2:
     config_paths:
@@ -289,10 +269,10 @@ stages:
         output_file: secque/eval.jsonl
       - benchmark: financebench
         output_file: financebench/eval.jsonl
-      - benchmark: ${fabv1_variants.${fabv1_variant}.benchmark}
-        prepared_file: ${fabv1_variants.${fabv1_variant}.prepared_file}
+      - benchmark: finance_sec_search/config_web_search
+        prepared_file: benchmarks/finance_sec_search/data/finance_sec_search_benchmark_web_search.jsonl
         prompt_config: null # prompt + tool schemas are baked in at prepare time
-        output_file: ${fabv1_variants.${fabv1_variant}.name}/eval.jsonl
+        output_file: fabv1/eval.jsonl
       - benchmark: finance_agent_v2
         prepared_file: benchmarks/finance_agent_v2/data/vals_v2_public_27q.jsonl
         prompt_config: null
@@ -322,10 +302,6 @@ stages:
       dependent_jobs: 0
       models:
         judge: *judge_gpt52
-    extensions:
-      report:
-        contract_version: 1
-        module: nvfinance.utils.rl.eval_aggregate
   # Optional native comparison over two compatible completed rollout bundles.
   # A child config supplies concrete paths and invokes this stage explicitly.
   compare:

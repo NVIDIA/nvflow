@@ -631,6 +631,15 @@ def _string_value(value: object) -> str:
     return str(getattr(value, "value", value))
 
 
+def with_installation_command(command: str, installation_command: object) -> str:
+    """Return *command* after *installation_command*, under ``set -e``."""
+    if not installation_command:
+        return command
+    if not isinstance(installation_command, str):
+        raise ValueError("installation_command must be a string")
+    return f"set -e\n{installation_command}\n{command}"
+
+
 def task_from_invocation(
     context: PlanningContext,
     *,
@@ -684,11 +693,9 @@ def task_from_invocation(
         or stage_kwargs.get("container")
         or "nemo-skills"
     )
-    setup_command = keyword.get("installation_command")
-    if setup_command:
-        if not isinstance(setup_command, str):
-            raise ValueError("installation_command must be a string")
-        rendered_arguments = f"set -e\n{setup_command}\n{rendered_arguments}"
+    rendered_arguments = with_installation_command(
+        rendered_arguments, keyword.get("installation_command")
+    )
     return TaskPlan(
         task_id=f"{context.stage}.{index}",
         stage=context.stage,

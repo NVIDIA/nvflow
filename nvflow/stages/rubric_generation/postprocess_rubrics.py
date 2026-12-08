@@ -23,7 +23,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from .contracts import METHODS, read_jsonl
+from .contracts import GENERATION_KEY, METHODS, read_jsonl
 from .criteria_dedup import dedup_criteria
 from .parsing import RUBRIC_SCHEMA_VERSION, normalize_rubric, parse_json_object
 
@@ -33,7 +33,6 @@ def postprocess_rubrics(
     input_file: str | Path,
     output_file: str | Path,
     method: str,
-    generation_key: str = "rubric_generation",
     prompt_id: str = "default",
     model_id: str = "unknown",
     dedup_criteria_enabled: bool = True,
@@ -66,10 +65,10 @@ def postprocess_rubrics(
     ):
         for line_number, record in read_jsonl(input_file):
             stats["total"] += 1
-            raw_generation = record.get(generation_key)
+            raw_generation = record.get(GENERATION_KEY)
             try:
                 if not isinstance(raw_generation, str):
-                    raise ValueError(f"missing string field {generation_key}")
+                    raise ValueError(f"missing string field {GENERATION_KEY}")
                 rubric = normalize_rubric(parse_json_object(raw_generation))
                 if dedup_criteria_enabled:
                     rubric, relations = dedup_criteria(rubric)
@@ -139,7 +138,6 @@ def main() -> None:
     parser.add_argument("--input-file", "--input_file", required=True)
     parser.add_argument("--output-file", "--output_file", required=True)
     parser.add_argument("--method", choices=sorted(METHODS), required=True)
-    parser.add_argument("--generation-key", "--generation_key", default="rubric_generation")
     parser.add_argument("--prompt-id", "--prompt_id", default="default")
     parser.add_argument("--model-id", "--model_id", default="unknown")
     parser.add_argument(
@@ -153,7 +151,6 @@ def main() -> None:
         input_file=args.input_file,
         output_file=args.output_file,
         method=args.method,
-        generation_key=args.generation_key,
         prompt_id=args.prompt_id,
         model_id=args.model_id,
         dedup_criteria_enabled=not args.no_dedup_criteria,

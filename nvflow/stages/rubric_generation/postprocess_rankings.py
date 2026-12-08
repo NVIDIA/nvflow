@@ -22,8 +22,13 @@ import json
 from pathlib import Path
 from typing import Any
 
-from .contracts import read_jsonl
+from .contracts import GENERATION_KEY, read_jsonl
 from .parsing import parse_json_object
+
+# The fields the contrastive generation prompts render; a generation prompt that
+# renders more needs them here. Two accepted pairs alike in all of them would render
+# one prompt, whose reply Gym couldn't give to both.
+_PAIR_FIELDS = ("question", "context", "preferred_answer", "rejected_answer")
 
 
 def _write(stream: Any, record: dict[str, Any]) -> None:
@@ -36,9 +41,8 @@ def postprocess_rankings(
     output_file: str | Path,
     rankings_file: str | Path,
     audit_file: str | Path,
-    generation_key: str = "ranking_generation",
 ) -> dict[str, Any]:
-    """Emit only materially contrastive pairs with a valid preferred candidate."""
+    """Emit only materially contrastive pairs with a valid preferred candidate, each once."""
 
     output_path = Path(output_file)
     rankings_path = Path(rankings_file)
@@ -52,9 +56,11 @@ def postprocess_rankings(
         "no_material_contrast": 0,
         "invalid": 0,
         "preferred_ranked_last": 0,
+        "duplicate_pair": 0,
         "synthetic_negative": 0,
         "synthetic_fallback": 0,
     }
+    pairs: dict[str, Any] = {}
     with (
         output_path.open("w", encoding="utf-8") as output_stream,
         rankings_path.open("w", encoding="utf-8") as rankings_stream,
@@ -64,9 +70,9 @@ def postprocess_rankings(
             stats["total"] += 1
             result = dict(record)
             try:
-                raw = record.get(generation_key)
+                raw = record.get(GENERATION_KEY)
                 if not isinstance(raw, str):
-                    raise ValueError(f"missing string field {generation_key}")
+                    raise ValueError(f"missing string field {GENERATION_KEY}")
                 payload = parse_json_object(raw)
                 candidates = record.get("candidate_answers")
                 preferred_index = record.get("preferred_index")
@@ -174,6 +180,17 @@ def postprocess_rankings(
                             ),
                         }
                     )
+                    pair = json.dumps(
+                        [prepared[key] for key in _PAIR_FIELDS], ensure_ascii=False, sort_keys=True
+                    )
+                    if pair in pairs:
+                        result["ranking_status"] = "duplicate_pair"
+                        result["duplicate_of"] = pairs[pair]
+                        stats["duplicate_pair"] += 1
+                        _write(rejected_stream, result)
+                        _write(rankings_stream, result)
+                        continue
+                    pairs[pair] = prepared["id"]
                     _write(output_stream, prepared)
                     stats["accepted"] += 1
                     if requires_synthetic:
@@ -206,14 +223,12 @@ def main() -> None:
     parser.add_argument("--output-file", "--output_file", required=True)
     parser.add_argument("--rankings-file", "--rankings_file", required=True)
     parser.add_argument("--audit-file", "--audit_file", required=True)
-    parser.add_argument("--generation-key", "--generation_key", default="ranking_generation")
     args = parser.parse_args()
     stats = postprocess_rankings(
         input_file=args.input_file,
         output_file=args.output_file,
         rankings_file=args.rankings_file,
         audit_file=args.audit_file,
-        generation_key=args.generation_key,
     )
     print(json.dumps(stats, sort_keys=True))
 

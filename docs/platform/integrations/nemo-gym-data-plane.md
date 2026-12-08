@@ -104,7 +104,9 @@ extensions:
 The module travels with packaged project worker code and executes inside the
 selected container; it is not an arbitrary platform callback. An optional
 `options` mapping reaches the module as `--options` JSON and is part of the
-analysis identity, so changing it reruns the report.
+analysis identity, so changing it reruns the report. A report worker produces
+derived files, such as the pass/fail split below, not metrics: those belong in the
+benchmark's Gym environment (see [`nvflow_metrics.json`](#nvflow_metricsjson)).
 
 ## Deployment ownership
 
@@ -314,6 +316,17 @@ a server's GPUs and nodes, the vLLM settings that size and schedule it
 and chunked prefill, autotuning, and logging), `vllm_serve_env_vars`, and
 `model_endpoint_readiness_timeout_seconds`. A rejudge follows the same rule.
 
+A change to Gym's own settings alone, the environment's `gym:` overrides, is Gym's
+to judge when the Gym that wrote a chunk's rollouts checks settings on resume:
+such a Gym leaves its run manifest, `rollouts_manifest.json`, beside them. NVFlow
+then lets the unfinished chunk resume, and Gym resumes it after an operational
+change, such as a timeout, or refuses a change that alters answers, naming the
+setting. A finished chunk runs once more: its servers start, Gym finds nothing
+left to answer, and NVFlow records the new settings. Without that run manifest,
+as with Gym 0.7.0, a change to Gym settings is refused, as is any change to the
+settings NVFlow owns. A rejudge keeps the strict rule, since
+`gym eval reverify --resume` does not check settings.
+
 A run recorded by an earlier NVFlow version resumes while its settings are
 unchanged. If it is resized later, its finished chunks start their servers once
 more before Gym finds nothing left to answer. An earlier version treats a
@@ -322,7 +335,10 @@ rejudge that this version resumed as stale and starts it over.
 NVFlow defaults an omitted Slurm dependency type to `afterok`. When
 `dependent_jobs > 0`, it overrides only continuation attempts and their
 analyze job to `afterany`, allowing resume after a timeout while keeping the
-first attempt fail-closed against prior stages.
+first attempt fail-closed against prior stages. The analyze job also uses
+`afterany` when a chunk's job has more than one group, such as a judge served
+beside the policy: such a job ends CANCELLED even when it succeeds, and the
+analyze job checks each chunk's completion itself.
 
 ### Job 1: analyze rollouts
 
@@ -333,6 +349,7 @@ After every chunk succeeds, one CPU task:
   sidecars;
 - runs native aggregate on the joined rollouts for metrics only
   (`merge_shards=false`), then profile and health-check;
+- writes `analysis/nvflow_metrics.json` (below);
 - runs an optional project-packaged report worker;
 - runs optional BLADE analysis under the same job;
 - validates all analyzed artifacts and writes task-local `completion.json`.
@@ -345,6 +362,32 @@ The pinned Gym profiler still reads the canonical run files in one process.
 NVFlow's chunking, completion validation, shuffle, and dataset-selection joins
 are disk-backed or bounded, but campaigns must size a single environment output
 for the profiler's available CPU memory until Gym provides streaming profiling.
+
+### `nvflow_metrics.json`
+
+Gym is the source of truth for metrics. `outputs/rollouts_aggregate_metrics.json`
+holds every metric Gym or the environment computes, and its keys vary with the
+environment and the run. `analysis/nvflow_metrics.json` copies each of its entries
+as Gym wrote it, except the per-task `group_level_metrics`, which stay in Gym's
+file, and records that file's path and SHA-256. Under each entry's `nvflow` key it
+adds only what Gym records for each rollout but does not aggregate:
+
+- `mean/tool_calls` and `mean/tool_calls/<tool>`: function calls per rollout, by
+  tool. A name outside the tools the response lists counts as
+  `invalid_tool_call`; a response that lists none keeps every call's name.
+- `mean/steps`: the agent loop's steps, from `response.metadata`.
+- `stop_reason/<reason>/count` and `stop_reason/<reason>/share`: why the agent
+  loop ended, from `response.metadata`.
+
+With two or more repeats, each `mean/` key also gets `std_across_repeats/`.
+Masked rollouts are left out, as in Gym's means. NVFlow computes no metric that
+Gym or the environment provides; when Gym starts aggregating one of these, it
+comes out of NVFlow. A rejudge's analyze job writes the same file.
+
+Computing a metric in NVFlow is a stopgap, not a pattern to follow. A benchmark's
+metrics belong in its Gym environment, through Gym's `compute_metrics`,
+`compute_repeat_metrics` and `get_key_metrics` hooks, so eval-factory and every
+other reader of Gym's file get them too.
 
 ### Optional BLADE analysis
 
@@ -500,10 +543,11 @@ train/validation split.
 
 ## Resume and completion
 
-Gym owns row-level resume. `gym eval run --resume` skips completed
-`(_ng_task_index, _ng_rollout_index)` pairs and retries missing or failed rows.
-NVFlow preserves Gym's three-attempt floor and raises it only when a longer
-`dependent_jobs` continuation chain requires more attempts.
+Gym owns row-level resume and retries. `gym eval run --resume` skips completed
+`(_ng_task_index, _ng_rollout_index)` pairs and retries missing or failed rows
+up to the retry cap Gym saves when a run starts (three attempts by default).
+`dependent_jobs` only adds chained jobs and never changes that cap, so it may
+change between launches of a resumed run.
 
 NVFlow owns scheduler-level resume:
 

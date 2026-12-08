@@ -35,7 +35,10 @@ from nvflow.integrations.nemo_gym.job_scripts import (  # noqa: E402
     _build_port_read_preamble,
     _wrap_server_with_dynamic_port,
 )
-from nvflow.integrations.nemo_gym.native_contract import NativeGymOutputLayout  # noqa: E402
+from nvflow.integrations.nemo_gym.native_contract import (  # noqa: E402
+    NativeGymOutputLayout,
+    run_manifest_path_for,
+)
 from nvflow.integrations.nemo_gym.native_rollout import (  # noqa: E402
     NativeRolloutConfigError,
     build_rollout_jobs,
@@ -120,6 +123,78 @@ def test_sdg_outer_chunks_are_independent_of_gym_repeats() -> None:
     assert config["rollout"]["num_repeats"] == 5
 
 
+def _generation_config(**overrides: Any) -> dict[str, Any]:
+    return build_rollout_config(
+        input_file="/data/input.jsonl",
+        output_dir="/data/output",
+        gym_config_paths=["environment.yaml"],
+        gym_agent_name="agent",
+        container="nemo-gym",
+        vllm_container="vllm",
+        installation_command=None,
+        **overrides,
+    )
+
+
+def test_sdg_generation_still_builds_its_policy_from_model_settings() -> None:
+    config = _generation_config(
+        model_path="/models/policy",
+        num_gpus=4,
+        vllm_extra={"max_model_len": 4096, "num_samples_in_parallel": 8},
+    )
+
+    assert config["rollout"]["models"]["policy"] == {
+        "deployment": "nvflow",
+        "model": "/models/policy",
+        "num_gpus": 4,
+        "server_nodes": 1,
+        "gym_model": {"vllm_serve_kwargs": {"max_model_len": 4096}},
+    }
+    assert config["rollout"]["num_samples_in_parallel"] == 8
+
+
+def test_a_rollout_block_replaces_the_model_settings() -> None:
+    policy = {
+        "model": "/models/policy",
+        "container": "vllm",
+        "num_gpus": 4,
+        "deployment": "nvflow",
+        "gym_model": {
+            "uses_reasoning_parser": True,
+            "chat_template_kwargs": {"enable_thinking": True},
+            "vllm_serve_kwargs": {"max_model_len": 131072},
+        },
+    }
+
+    rollout = {
+        "models": {"policy": policy},
+        "num_chunks": 3,
+        "num_samples_in_parallel": 16,
+        "responses_create_params": {"max_output_tokens": 1024},
+    }
+
+    config = _generation_config(rollout=rollout)
+
+    assert config["rollout"] == {
+        **rollout,
+        "num_repeats": 1,
+        "input_data": "/data/input.jsonl",
+    }
+    assert config["rollout"]["models"]["policy"] is not policy
+    assert parse_rollout_config(config).policy.gym_model["chat_template_kwargs"] == {
+        "enable_thinking": True
+    }
+    with pytest.raises(ValueError, match="rollout.models.policy.model"):
+        parse_rollout_config(_generation_config(model_path=None, num_gpus=4))
+    for setting, value in (
+        ("vllm_extra", {"max_model_len": 4096}),
+        ("model_path", "/models/other"),
+        ("inference_params", {"temperature": 0.0}),
+    ):
+        with pytest.raises(ValueError, match=f"leave out {setting}"):
+            _generation_config(rollout=rollout, **{setting: value})
+
+
 def _groups(job: dict[str, Any]) -> list[Any]:
     return list(job.get("groups") or [job["group"]])
 
@@ -131,6 +206,57 @@ def _rendered_commands(job: dict[str, Any]) -> list[str]:
             inline = command.script.inline
             rendered.append(inline() if callable(inline) else str(inline))
     return rendered
+
+
+@pytest.mark.parametrize("dependent_jobs", [0, 3])
+def test_dependent_jobs_leaves_the_retry_cap_to_gym(dependent_jobs: int) -> None:
+    params = parse_rollout_config(_config(dependent_jobs=dependent_jobs))
+    first = "\n".join(_rendered_commands(build_rollout_jobs(params, {}, "native")[0]))
+
+    assert "NEMO_GYM_MAX_ROLLOUT_ATTEMPTS" not in first
+
+
+def test_without_chained_attempts_a_one_group_chunks_analysis_waits_for_success() -> None:
+    jobs = build_rollout_jobs(parse_rollout_config(_config(dependent_jobs=0)), {}, "native")
+    collect = jobs[0]
+    [analysis] = [job for job in jobs if job["role"] == "analyze-rollouts"]
+
+    assert len(_groups(collect)) == 1
+    assert _groups(analysis)[0].hardware.sbatch_kwargs is None
+
+
+def test_a_chunk_of_more_than_one_group_is_analyzed_after_any_end(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        native_rollout,
+        "make_server_script",
+        lambda config, cluster, *, role, **kwargs: _FakeServer(role),
+    )
+    policy = {
+        "deployment": "nvflow",
+        "model": "/models/policy",
+        "num_gpus": 4,
+        "gym_model": {"vllm_serve_kwargs": {"tensor_parallel_size": 4}},
+    }
+    judge = {
+        "deployment": "nvflow",
+        "model": "/models/judge",
+        "num_gpus": 4,
+        "gym_model": {
+            "return_token_id_information": False,
+            "vllm_serve_kwargs": {"tensor_parallel_size": 4},
+        },
+    }
+    params = parse_rollout_config(
+        _config(models={"policy": policy, "judge": judge}, dependent_jobs=0)
+    )
+    jobs = build_rollout_jobs(params, {}, "profile")
+    collect = jobs[0]
+    [analysis] = [job for job in jobs if job["role"] == "analyze-rollouts"]
+
+    assert len(_groups(collect)) == 2
+    assert _groups(analysis)[0].hardware.sbatch_kwargs == {"dependency_type": "afterany"}
 
 
 def test_topology_keeps_repeats_inside_each_chunk_and_chains_attempts() -> None:
@@ -162,7 +288,6 @@ def test_topology_keeps_repeats_inside_each_chunk_and_chains_attempts() -> None:
     assert "gym eval run" in first
     assert "--num-repeats 3" in first
     assert "--resume" in first
-    assert "NEMO_GYM_MAX_ROLLOUT_ATTEMPTS=3" in first
     assert "+num_repeats_add_seed=true" in first
     assert "+route_failures_to_sidecar=true" in first
     assert "NVFLOW_ROLLOUT_HEAD_PORT=$(find_free_port)" in first
@@ -289,6 +414,17 @@ def test_analyze_job_validates_every_shard_and_uses_native_analysis_commands() -
     assert "merge_shards" not in environment
     assert "gym eval profile" in analyze
     assert "gym eval health-check" in analyze
+    metrics = "python3 -m nvflow.integrations.nemo_gym.workers.nvflow_metrics"
+    [metrics_line] = [line for line in analyze.splitlines() if metrics in line]
+    assert f"--gym-metrics {root.removesuffix('.jsonl')}_aggregate_metrics.json" in metrics_line
+    assert f"--rollouts {root}" in metrics_line
+    assert (
+        "--output /outputs/collect/finance/jobs/job-1-analyze-rollouts/analysis/nvflow_metrics.json"
+        in (metrics_line)
+    )
+    assert analyze.index("gym eval health-check") < analyze.index(metrics)
+    assert analyze.index(metrics) < analyze.index("python3 -m finance.report")
+    assert "--artifact nvflow_metrics=" in analyze
     assert "python3 -m finance.report" in analyze
     assert "/jobs/job-1-analyze-rollouts/analysis/evaluation" in analyze
     assert "/jobs/job-1-analyze-rollouts/completion.json" in analyze
@@ -1478,6 +1614,50 @@ def test_a_resumed_rollout_may_resize_or_reschedule_without_changing_its_fingerp
     assert fingerprint(resampled) != base
 
 
+def _with_gym_overrides(config: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:
+    config["environments"]["finance"]["gym"] = overrides
+    return config
+
+
+def test_the_nvflow_settings_fingerprint_leaves_out_only_gym_overrides() -> None:
+    def fingerprints(config: dict[str, Any]) -> tuple[str, str]:
+        params = parse_rollout_config(config)
+        return (
+            native_rollout._rollout_config_sha256(params),
+            native_rollout._nvflow_settings_sha256(params),
+        )
+
+    timeout = {
+        "finance_agent": {"responses_api_agents": {"finance_agent": {"tool_call_timeout": 300}}}
+    }
+    longer = deepcopy(timeout)
+    longer["finance_agent"]["responses_api_agents"]["finance_agent"]["tool_call_timeout"] = 3600
+    full, settings = fingerprints(_with_gym_overrides(_config(), timeout))
+
+    gym_full, gym_settings = fingerprints(_with_gym_overrides(_config(), longer))
+    assert (gym_full != full, gym_settings == settings) == (True, True)
+    for changed in (
+        _config(num_repeats=5),
+        _config(responses_create_params={"temperature": 1.0}),
+        _config(input_data="/data/other.jsonl"),
+    ):
+        changed_full, changed_settings = fingerprints(_with_gym_overrides(changed, timeout))
+        assert (changed_full != full, changed_settings != settings) == (True, True)
+    rescheduled = _with_gym_overrides(
+        _config(num_samples_in_parallel=128, dependent_jobs=3), timeout
+    )
+    assert fingerprints(rescheduled) == (full, settings)
+
+
+def test_prepare_passes_the_nvflow_settings_and_the_chunks_gym_run_manifest() -> None:
+    params = parse_rollout_config(_config())
+    collect = "\n".join(_rendered_commands(build_rollout_jobs(params, {}, "native")[0]))
+    run_manifest = run_manifest_path_for(native_rollout._shard_artifacts(params, 0).rollouts)
+
+    assert f"--nvflow-settings-sha256 {native_rollout._nvflow_settings_sha256(params)}" in collect
+    assert f"--gym-run-manifest {run_manifest}" in collect
+
+
 def test_runs_recorded_under_the_legacy_fingerprint_keep_resuming() -> None:
     params = parse_rollout_config(_config())
     legacy = native_rollout._legacy_rollout_config_sha256(params)
@@ -1604,66 +1784,7 @@ def test_rollout_fingerprint_hashes_only_effective_vllm_container(
     assert (first != second) is container_affects_fingerprint
 
 
-def test_generated_leaf_command_executes_and_resumes_with_fake_gym(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    source = tmp_path / "source.jsonl"
-    source.write_text('{"uuid":"a"}\n{"uuid":"b"}\n', encoding="utf-8")
-    output_dir = tmp_path / "run"
-    config = _config(
-        input_data=str(source),
-        num_repeats=2,
-        num_chunks=1,
-        dependent_jobs=1,
-        max_num_samples=None,
-    )
-    config["output_dir"] = str(output_dir)
-    params = parse_rollout_config(config)
-    monkeypatch.setattr(native_rollout, "CONTAINER_CODE_DIR", str(Path.cwd()))
-
-    def fake_runtime_binding(**kwargs: Any) -> str:
-        output = Path(kwargs["output_config"])
-        content = (
-            "finance_agent:\n"
-            "  responses_api_agents:\n"
-            "    finance_agent:\n"
-            "      datasets:\n"
-            "        - name: nvflow\n"
-            "          type: train\n"
-            "          jsonl_fpath: generated\n"
-        )
-        return (
-            f"mkdir -p {shlex.quote(str(output.parent))} && "
-            f"printf %s {shlex.quote(content)} > {shlex.quote(str(output))}"
-        )
-
-    monkeypatch.setattr(
-        native_rollout,
-        "render_runtime_binding_command",
-        fake_runtime_binding,
-    )
-
-    layout = NativeGymOutputLayout.collection(output_dir)
-    partial = Path(layout.chunk_artifacts(0).rollouts)
-    partial.parent.mkdir(parents=True)
-    prepare_input_shard(
-        source,
-        partial.with_suffix("") / "preprocessed_datasets" / "train.jsonl",
-        Path(layout.chunk_manifest(0)),
-        chunk_index=0,
-        num_chunks=1,
-        num_repeats=2,
-        rollout_config_sha256=native_rollout._rollout_config_sha256(params),
-    )
-    partial.write_text(
-        '{"_ng_task_index":0,"_ng_rollout_index":0,"reward":0.25}\n',
-        encoding="utf-8",
-    )
-
-    fake_gym = tmp_path / "fake_gym.py"
-    fake_gym.write_text(
-        """\
+_FAKE_GYM = """\
 import json
 import os
 import sys
@@ -1697,9 +1818,38 @@ for row in expanded:
 output.write_text("".join(json.dumps(row) + "\\n" for row in existing.values()))
 with open(os.environ["FAKE_GYM_LOG"], "a") as log:
     log.write("run\\n")
-""",
-        encoding="utf-8",
+"""
+
+
+def _bind_fake_runtime(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(native_rollout, "CONTAINER_CODE_DIR", str(Path.cwd()))
+
+    def fake_runtime_binding(**kwargs: Any) -> str:
+        output = Path(kwargs["output_config"])
+        content = (
+            "finance_agent:\n"
+            "  responses_api_agents:\n"
+            "    finance_agent:\n"
+            "      datasets:\n"
+            "        - name: nvflow\n"
+            "          type: train\n"
+            "          jsonl_fpath: generated\n"
+        )
+        return (
+            f"mkdir -p {shlex.quote(str(output.parent))} && "
+            f"printf %s {shlex.quote(content)} > {shlex.quote(str(output))}"
+        )
+
+    monkeypatch.setattr(
+        native_rollout,
+        "render_runtime_binding_command",
+        fake_runtime_binding,
     )
+
+
+def _run_fake_collection(tmp_path: Path, params: Any) -> subprocess.CompletedProcess[str]:
+    fake_gym = tmp_path / "fake_gym.py"
+    fake_gym.write_text(_FAKE_GYM, encoding="utf-8")
     script = native_rollout._collection_script(
         params,
         0,
@@ -1707,21 +1857,81 @@ with open(os.environ["FAKE_GYM_LOG"], "a") as log:
         None,
         port_preamble="",
     )
-    log = tmp_path / "gym.log"
     shell = (
         f'gym() {{ python3 {fake_gym} "$@"; }}\n'
         'cd() { command cd "$NVFLOW_TEST_CWD"; }\n' + script
     )
     environment = {
         **os.environ,
-        "FAKE_GYM_LOG": str(log),
+        "FAKE_GYM_LOG": str(tmp_path / "gym.log"),
         "NVFLOW_TEST_CWD": str(Path.cwd()),
     }
+    return subprocess.run(
+        ["bash", "-c", shell], env=environment, capture_output=True, text=True, check=False
+    )
 
-    subprocess.run(["bash", "-c", shell], check=True, env=environment)
-    subprocess.run(["bash", "-c", shell], check=True, env=environment)
 
-    rollouts = Path(layout.chunk_artifacts(0).rollouts)
+def _single_chunk_params(tmp_path: Path, source: Path, gym: dict[str, Any] | None = None) -> Any:
+    config = _config(
+        input_data=str(source),
+        num_repeats=2,
+        num_chunks=1,
+        dependent_jobs=1,
+        max_num_samples=None,
+    )
+    config["output_dir"] = str(tmp_path / "run")
+    if gym is not None:
+        config["environments"]["finance"]["gym"] = gym
+    return parse_rollout_config(config)
+
+
+def _tool_timeout(seconds: int) -> dict[str, Any]:
+    return {
+        "finance_agent": {"responses_api_agents": {"finance_agent": {"tool_call_timeout": seconds}}}
+    }
+
+
+def _partial_chunk(
+    tmp_path: Path,
+    source: Path,
+    params: Any,
+    nvflow_settings_sha256: str | None = None,
+) -> Path:
+    layout = NativeGymOutputLayout.collection(tmp_path / "run")
+    partial = Path(layout.chunk_artifacts(0).rollouts)
+    partial.parent.mkdir(parents=True)
+    prepare_input_shard(
+        source,
+        partial.with_suffix("") / "preprocessed_datasets" / "train.jsonl",
+        Path(layout.chunk_manifest(0)),
+        chunk_index=0,
+        num_chunks=1,
+        num_repeats=2,
+        rollout_config_sha256=native_rollout._rollout_config_sha256(params),
+        nvflow_settings_sha256=nvflow_settings_sha256,
+    )
+    partial.write_text(
+        '{"_ng_task_index":0,"_ng_rollout_index":0,"reward":0.25}\n',
+        encoding="utf-8",
+    )
+    return partial
+
+
+def test_generated_leaf_command_executes_and_resumes_with_fake_gym(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = tmp_path / "source.jsonl"
+    source.write_text('{"uuid":"a"}\n{"uuid":"b"}\n', encoding="utf-8")
+    params = _single_chunk_params(tmp_path, source)
+    _bind_fake_runtime(monkeypatch)
+    layout = NativeGymOutputLayout.collection(tmp_path / "run")
+    rollouts = _partial_chunk(tmp_path, source, params)
+
+    for _ in range(2):
+        result = _run_fake_collection(tmp_path, params)
+        assert result.returncode == 0, result.stderr
+
     dataset_config = (Path(layout.chunk_outputs_dir(0)) / "dataset_config.yaml").read_text()
     assert "finance_agent:" in dataset_config
     assert "responses_api_agents:" in dataset_config
@@ -1729,7 +1939,63 @@ with open(os.environ["FAKE_GYM_LOG"], "a") as log:
     assert len(rollouts.read_text().splitlines()) == 4
     assert '"reward": 0.25' in rollouts.read_text()
     assert Path(layout.chunk_artifacts(0).completion).is_file()
-    assert log.read_text().splitlines() == ["run"]
+    assert (tmp_path / "gym.log").read_text().splitlines() == ["run"]
+
+
+@pytest.mark.parametrize("gym_checks_settings", [True, False])
+def test_a_partial_chunk_resumes_after_a_gym_only_change_when_its_gym_checks_settings(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    gym_checks_settings: bool,
+) -> None:
+    source = tmp_path / "source.jsonl"
+    source.write_text('{"uuid":"a"}\n{"uuid":"b"}\n', encoding="utf-8")
+    original = _single_chunk_params(tmp_path, source, _tool_timeout(300))
+    changed = _single_chunk_params(tmp_path, source, _tool_timeout(3600))
+    _bind_fake_runtime(monkeypatch)
+    rollouts = _partial_chunk(
+        tmp_path,
+        source,
+        original,
+        nvflow_settings_sha256=native_rollout._nvflow_settings_sha256(original),
+    )
+    partial = rollouts.read_text()
+    if gym_checks_settings:
+        Path(run_manifest_path_for(rollouts)).write_text("{}", encoding="utf-8")
+
+    result = _run_fake_collection(tmp_path, changed)
+
+    if gym_checks_settings:
+        assert result.returncode == 0, result.stderr
+        assert len(rollouts.read_text().splitlines()) == 4
+        assert '"reward": 0.25' in rollouts.read_text()
+    else:
+        assert result.returncode != 0
+        assert "only Gym settings changed" in result.stderr
+        assert rollouts.read_text() == partial
+
+
+def test_a_finished_chunk_rechecks_once_after_a_gym_only_change(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = tmp_path / "source.jsonl"
+    source.write_text('{"uuid":"a"}\n{"uuid":"b"}\n', encoding="utf-8")
+    original = _single_chunk_params(tmp_path, source, _tool_timeout(300))
+    changed = _single_chunk_params(tmp_path, source, _tool_timeout(3600))
+    _bind_fake_runtime(monkeypatch)
+    log = tmp_path / "gym.log"
+    rollouts = Path(NativeGymOutputLayout.collection(tmp_path / "run").chunk_artifacts(0).rollouts)
+
+    assert _run_fake_collection(tmp_path, original).returncode == 0
+    Path(run_manifest_path_for(rollouts)).write_text("{}", encoding="utf-8")
+    finished = rollouts.read_text()
+    for _ in range(2):
+        result = _run_fake_collection(tmp_path, changed)
+        assert result.returncode == 0, result.stderr
+
+    assert log.read_text().splitlines() == ["run", "run"]
+    assert rollouts.read_text() == finished
 
 
 def _run_with_startup_retry(tmp_path: Path, then: str) -> tuple[int, int, str]:

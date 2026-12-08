@@ -22,9 +22,6 @@ workflow:
   type: "evaluation"
   description: "Evaluate baseline models on finance benchmarks"
 data_root: /workspace/outputs/finance/baselines
-# Tool set offered on fabv1: `noweb` or `web` (web_search needs TAVILY_API_KEY).
-# Results land in a directory named after the choice, so the two never mix.
-fabv1_variant: noweb
 # The evaluated benchmarks; models that can't tool-call narrow this below.
 # eval_data also prepares fabv2's questions, which VALS 1.1 decontaminates
 # against; they are not evaluated.
@@ -36,9 +33,6 @@ environments:
 #   The agentic benchmark needs a tool_call_parser that vLLM ships for the
 #   model's tool format. A model whose preset declares one runs everything; a
 #   model without one is given `environments: *qa_only` here and skips fabv1.
-#
-#   fabv1 reads the SEC filing-metadata cache that finance:download/sp500's
-#   prefetch_cache writes. Run that once before an agentic campaign.
 .qa_only: &qa_only
   secque: ${benchmarks.secque}
   financebench: ${benchmarks.financebench}

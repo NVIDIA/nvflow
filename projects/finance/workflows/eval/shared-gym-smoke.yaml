@@ -5,9 +5,6 @@
 # datasets with two repeats. Both benchmarks use the hosted judge configured in
 # eval/base.yaml; policy serving comes from the normal qwen3_4b eval preset.
 #
-# The agentic fabv1 benchmark reads the SEC filing-metadata cache written by
-# finance:download/sp500's prefetch_cache. Run that workflow once first.
-#
 # Run:
 #   uv run nvflow run --all \
 #     --config projects/finance/workflows/eval/shared-gym-smoke.yaml \
@@ -21,7 +18,6 @@ workflow:
   description: "Full SecQue + FABv1 two-repeat shared Gym acceptance eval"
 
 data_root: /workspace/outputs/finance/shared-gym-suite-smoke
-fabv1_variant: noweb
 
 benchmarks:
   fabv1:
@@ -51,10 +47,10 @@ stages:
       - benchmark: secque
         prompt_config: project://workflows/eval/prompts/secque.yaml
         output_file: secque/eval.jsonl
-      - benchmark: ${fabv1_variants.${fabv1_variant}.benchmark}
-        prepared_file: ${fabv1_variants.${fabv1_variant}.prepared_file}
+      - benchmark: finance_sec_search/config_web_search
+        prepared_file: benchmarks/finance_sec_search/data/finance_sec_search_benchmark_web_search.jsonl
         prompt_config: null
-        output_file: ${fabv1_variants.${fabv1_variant}.name}/eval.jsonl
+        output_file: fabv1/eval.jsonl
 
 pipeline_stages:
   - eval_data
