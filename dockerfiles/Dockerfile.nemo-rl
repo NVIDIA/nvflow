@@ -31,6 +31,9 @@ ARG GYM_VENV=/opt/ray_venvs/nemo_rl.environments.nemo_gym.NemoGym
 # NeMo-RL installs that copy editable, so only its source changes.
 RUN rm -rf "${GYM_SRC}"
 ADD --keep-git-dir=true https://github.com/NVIDIA-NeMo/Gym.git#${NEMO_GYM_COMMIT} ${GYM_SRC}
+# The actor venv was built for NeMo-RL's own copy, so check that it still runs
+# this one.
+RUN "${GYM_VENV}/bin/python" -c "import nemo_gym" && "${GYM_VENV}/bin/gym" --version
 
 # One venv per Gym server, in NEMO_GYM_VENV_DIR where NeMo-RL looks for them.
 # Running Gym from the NemoGym actor venv pins each server to that interpreter's

@@ -60,6 +60,12 @@ def test_gym_image_bakes_required_finance_environments() -> None:
     assert dockerfile.index('"ray[default]==2.58.0"') < dockerfile.index(
         "local_component=responses_api_models/local_vllm_model"
     )
+    ray_check = "for python in /opt/nemo_gym_venv/bin/python /opt/nemo-gym/*/*/.venv/bin/python; do"
+    assert ray_check in dockerfile
+    assert 'test -z "${ray}" || test "${ray}" = 2.58.0' in dockerfile
+    assert dockerfile.index(ray_check) > dockerfile.index(
+        "prefetch /opt/nvflow/configs/sdg_format_verification.yaml"
+    )
     assert '(torch.version.cuda or "").startswith("13.")' in dockerfile
     assert '"nemotron_v3" in ReasoningParserManager.list_registered()' in dockerfile
     assert dockerfile.index("local_component=responses_api_models/local_vllm_model") < (

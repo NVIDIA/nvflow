@@ -205,9 +205,15 @@ def test_projects_are_not_root_workspace_members() -> None:
         'LABEL org.opencontainers.image.base.name="https://github.com/NVIDIA-NeMo/RL@${NEMO_RL_COMMIT}"'
         in rl_dockerfile
     )
+    gym_swap = "ADD --keep-git-dir=true https://github.com/NVIDIA-NeMo/Gym.git#${NEMO_GYM_COMMIT} ${GYM_SRC}"
+    gym_smoke = (
+        'RUN "${GYM_VENV}/bin/python" -c "import nemo_gym" && "${GYM_VENV}/bin/gym" --version'
+    )
+    assert gym_swap in rl_dockerfile
     assert (
-        "ADD --keep-git-dir=true https://github.com/NVIDIA-NeMo/Gym.git#${NEMO_GYM_COMMIT} ${GYM_SRC}"
-        in rl_dockerfile
+        rl_dockerfile.index(gym_swap)
+        < rl_dockerfile.index(gym_smoke)
+        < rl_dockerfile.index('"${GYM_VENV}/bin/gym" env prefetch')
     )
     assert "apt-get upgrade" not in rl_dockerfile
     assert "ray_dist.jar" not in rl_dockerfile

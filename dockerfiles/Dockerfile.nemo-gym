@@ -112,6 +112,13 @@ done
 EOF
 
 RUN <<'EOF' bash -eux -o pipefail
+# Ray refuses to join a cluster on a different Ray version, so Gym's environment
+# and every component environment that has Ray must have the one pinned above.
+for python in /opt/nemo_gym_venv/bin/python /opt/nemo-gym/*/*/.venv/bin/python; do
+  ray=$("${python}" -c "import ray; print(ray.__version__)" 2>/dev/null || true)
+  test -z "${ray}" || test "${ray}" = 2.58.0
+done
+
 # Gym requires uvicorn's worker-health timeout argument.
 python -c "import inspect,uvicorn; assert 'timeout_worker_healthcheck' in inspect.signature(uvicorn.run).parameters"
 
