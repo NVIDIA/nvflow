@@ -61,7 +61,7 @@ ls -l <PATH_TO_CONTAINERS>/*.sqsh
 ```
 
 Each role needs the image built for this release: `nvflow-nemo-skills:v1.2.0`,
-`nvflow-vllm:v0.29.0`, `nvflow-nemo-rl:v0.8.0`, `nvflow-nemo-gym:v0.7.0`, and
+`nvflow-vllm:v0.32.0`, `nvflow-nemo-rl:e96fe9e`, `nvflow-nemo-gym:12dc756`, and
 `nvflow-sglang:v0.5.17-ray2.58.0` for workflows that select SGLang. To build
 and stage them, see [`dockerfiles/docker_instructions.md`](../../../dockerfiles/docker_instructions.md).
 
@@ -135,13 +135,13 @@ component the image does not include.
 
 **Solution:**
 1. Confirm `containers.nemo-rl` points at the `.sqsh` staged from
-   `nvflow-nemo-rl:v0.8.0`.
+   `nvflow-nemo-rl:e96fe9e`.
 2. Remove any Gym or NeMo-RL source mount from the `mounts:` block.
 3. For a Gym component the image does not include, add it to the components
    `dockerfiles/Dockerfile.nemo-rl` builds in, and rebuild the image.
 
 The Gym stages (`collect_rollouts`, `rejudge`, `prefetch_cache`,
-`prepare_data`, and evaluation) run on `nvflow-nemo-gym:v0.7.0`. If `gym` is
+`prepare_data`, and evaluation) run on `nvflow-nemo-gym:12dc756`. If `gym` is
 missing, verify the image path and `/opt/nemo_gym_venv/bin` in the
 [container maintainer guide](../../../docs/maintainers/containers.md).
 
@@ -193,7 +193,7 @@ env_vars:
 
 Verify the cache exists inside the image:
 ```bash
-docker run --rm --entrypoint ls nvflow-vllm:v0.29.0 /opt/tiktoken_cache
+docker run --rm --entrypoint ls nvflow-vllm:v0.32.0 /opt/tiktoken_cache
 # Expect: cl100k_base.tiktoken  o200k_base.tiktoken
 ```
 

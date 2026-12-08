@@ -284,9 +284,9 @@ Maps container names to their `.sqsh` file paths.
 containers:
   # The same images serve Slurm and Ray targets.
   nemo-skills: /path/to/containers/v1.2.0/nemo-skills-v1.2.0.sqsh
-  vllm: /path/to/containers/v1.2.0/vllm-v0.29.0.sqsh
-  nemo-rl: /path/to/containers/v1.2.0/nemo-rl-v0.8.0.sqsh
-  nemo-gym: /path/to/containers/v1.2.0/nemo-gym-v0.7.0.sqsh
+  vllm: /path/to/containers/v1.2.0/vllm-v0.32.0.sqsh
+  nemo-rl: /path/to/containers/v1.2.0/nemo-rl-e96fe9e.sqsh
+  nemo-gym: /path/to/containers/v1.2.0/nemo-gym-12dc756.sqsh
   # Only for workflows whose model profiles select SGLang.
   sglang: /path/to/containers/v1.2.0/sglang-v0.5.17-ray2.58.0.sqsh
 ```
@@ -336,10 +336,10 @@ mounts:
 
 ### NeMo-RL / NeMo-Gym: trainer image and Gym source
 
-SFT and GRPO training run on `nvflow-nemo-rl:v0.8.0`, built on NeMo-RL 0.8.0.
-Evaluation, DG-SDG, GRPO preparation, rollout collection, and reward
-recomputation run on `nvflow-nemo-gym:v0.7.0`, built on NeMo-Gym 0.7.0. Both
-images build in the Gym component environments NVFlow's workflows use and set
+SFT and GRPO training run on `nvflow-nemo-rl:e96fe9e`, built on NeMo-RL main
+at `e96fe9e` and running NeMo-Gym `12dc756`. Evaluation, DG-SDG, GRPO
+preparation, rollout collection, and reward recomputation run on
+`nvflow-nemo-gym:12dc756`, built on the same NeMo-Gym. Both images build in the Gym component environments NVFlow's workflows use and set
 `UV_OFFLINE`, so jobs install nothing at runtime.
 
 The quickstart keeps policy and judge on NVFlow-managed vLLM services;
@@ -477,8 +477,8 @@ mounted. On their own they do not let workflows run without network access.
 
 #### NeMo-RL / GRPO training venv
 
-Training runs on `nvflow-nemo-rl:v0.8.0`, and Gym stages run on
-`nvflow-nemo-gym:v0.7.0`. Both images build in the Gym component environments
+Training runs on `nvflow-nemo-rl:e96fe9e`, and Gym stages run on
+`nvflow-nemo-gym:12dc756`. Both images build in the Gym component environments
 NVFlow's workflows use and set `UV_OFFLINE`, so jobs install nothing at
 runtime. Do not bind-mount Gym or NeMo-RL source over the images: that changes
 source without rebuilding those environments.

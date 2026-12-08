@@ -198,62 +198,85 @@ def test_projects_are_not_root_workspace_members() -> None:
         assert obsolete_override not in skills_dockerfile
 
     rl_dockerfile = (repo_root / "dockerfiles" / "Dockerfile.nemo-rl").read_text()
-    assert "ARG NEMO_RL_IMAGE=nvcr.io/nvidia/nemo-rl:v0.8.0" in rl_dockerfile
-    assert "FROM ${NEMO_RL_IMAGE}" in rl_dockerfile
-    assert 'LABEL org.opencontainers.image.base.name="${NEMO_RL_IMAGE}"' in rl_dockerfile
+    assert "ARG NEMO_RL_COMMIT=e96fe9e4eac6f58497b75c3657aa35cbe64c9cbb" in rl_dockerfile
+    assert "ARG NEMO_GYM_COMMIT=12dc7562cd7476772ca73b5bbe555e5f701f2146" in rl_dockerfile
+    assert "\nFROM nemo-rl-base\n" in rl_dockerfile
+    assert (
+        'LABEL org.opencontainers.image.base.name="https://github.com/NVIDIA-NeMo/RL@${NEMO_RL_COMMIT}"'
+        in rl_dockerfile
+    )
+    assert (
+        "ADD --keep-git-dir=true https://github.com/NVIDIA-NeMo/Gym.git#${NEMO_GYM_COMMIT} ${GYM_SRC}"
+        in rl_dockerfile
+    )
     assert "apt-get upgrade" not in rl_dockerfile
     assert "ray_dist.jar" not in rl_dockerfile
 
     container_matrix = (repo_root / "cluster_configs" / "containers.yaml").read_text()
-    assert "<YOUR_REGISTRY>/nvflow-nemo-rl:v0.8.0" in container_matrix
-    assert "<YOUR_REGISTRY>/nvflow-nemo-gym:v0.7.0" in container_matrix
+    assert "<YOUR_REGISTRY>/nvflow-nemo-rl:e96fe9e" in container_matrix
+    assert "<YOUR_REGISTRY>/nvflow-nemo-gym:12dc756" in container_matrix
     assert "nvcr.io/nvidia/nemo-rl" not in container_matrix
     assert "nvcr.io/nvidia/nemo-gym" not in container_matrix
     assert "nvflow-nemo-skills:v1.2.0" in container_matrix
-    assert "nvflow-vllm:v0.29.0" in container_matrix
+    assert "nvflow-vllm:v0.32.0" in container_matrix
     assert "nvflow-sglang:v0.5.17-ray2.58.0" in container_matrix
 
     slurm_template = (repo_root / "cluster_configs" / "template-slurm.yaml").read_text()
     ray_template = (repo_root / "cluster_configs" / "template-ray.yaml").read_text()
     for image_identity in (
-        "v0.8.0",
-        "v0.7.0",
-        "v0.29.0",
+        "e96fe9e",
+        "12dc756",
+        "v0.32.0",
         "v0.5.17-ray2.58.0",
     ):
         assert image_identity in slurm_template
         assert image_identity in ray_template
     assert "nemo-skills-v1.2.0.sqsh" in slurm_template
     assert "nvflow-nemo-skills:v1.2.0" in ray_template
-    assert "nvflow-nemo-rl:v0.8.0" in ray_template
-    assert "nvflow-nemo-gym:v0.7.0" in ray_template
+    assert "nvflow-nemo-rl:e96fe9e" in ray_template
+    assert "nvflow-nemo-gym:12dc756" in ray_template
     for template in (slurm_template, ray_template):
         assert any(line.strip().startswith("sglang:") for line in template.splitlines())
 
     scan_images = (repo_root / "ci" / "trivy-images.txt").read_text()
-    assert "nvflow-nemo-rl:v0.8.0" in scan_images
-    assert "nvflow-nemo-gym:v0.7.0" in scan_images
+    assert "nvflow-nemo-rl:e96fe9e" in scan_images
+    assert "nvflow-nemo-gym:12dc756" in scan_images
     assert "nvcr.io/nvidia/" not in scan_images
     assert "nvflow-nemo-skills:v1.2.0" in scan_images
-    assert "nvflow-vllm:v0.29.0" in scan_images
+    assert "nvflow-vllm:v0.32.0" in scan_images
     assert "nvflow-sglang:v0.5.17-ray2.58.0" in scan_images
 
     build_guide = (repo_root / "dockerfiles" / "docker_instructions.md").read_text()
     assert "-f dockerfiles/Dockerfile.nemo-rl" not in build_guide
     assert "-f dockerfiles/Dockerfile.nemo-gym" not in build_guide
-    assert "scripts/build_images.sh nemo-skills nemo-rl nemo-gym vllm-0-29-0" in build_guide
+    assert "scripts/build_images.sh nemo-skills nemo-rl nemo-gym vllm-0-32-0" in build_guide
     assert "-airgap" not in build_guide
 
     bake = (repo_root / "docker-bake.hcl").read_text()
     assert "-airgap" not in bake
     gym = bake.split('target "nemo-gym" {', 1)[1].split("\n}", 1)[0]
     assert 'dockerfile = "dockerfiles/Dockerfile.nemo-gym"' in gym
-    assert "NEMO_GYM_IMAGE = NEMO_GYM_IMAGE" in gym
-    assert '"${REGISTRY}/nvflow-nemo-gym:v0.7.0"' in gym
+    assert 'nemo-gym-base = "target:nemo-gym-base"' in gym
+    assert '"${REGISTRY}/nvflow-nemo-gym:${substr(NEMO_GYM_COMMIT, 0, 7)}"' in gym
     rl = bake.split('target "nemo-rl" {', 1)[1].split("\n}", 1)[0]
     assert 'dockerfile = "dockerfiles/Dockerfile.nemo-rl"' in rl
-    assert "NEMO_RL_IMAGE = NEMO_RL_IMAGE" in rl
-    assert '"${REGISTRY}/nvflow-nemo-rl:v0.8.0"' in rl
+    assert 'nemo-rl-base = "target:nemo-rl-base"' in rl
+    assert "NEMO_GYM_COMMIT = NEMO_GYM_COMMIT" in rl
+    assert '"${REGISTRY}/nvflow-nemo-rl:${substr(NEMO_RL_COMMIT, 0, 7)}"' in rl
+    for base, repository, ref_arg in (
+        ("nemo-gym-base", "Gym", "GYM_GIT_REF = NEMO_GYM_COMMIT"),
+        ("nemo-rl-base", "RL", "NRL_GIT_REF = NEMO_RL_COMMIT"),
+    ):
+        upstream = " ".join(bake.split(f'target "{base}" {{', 1)[1].split("\n}", 1)[0].split())
+        commit = "NEMO_GYM_COMMIT" if repository == "Gym" else "NEMO_RL_COMMIT"
+        assert (
+            f'context = "https://github.com/NVIDIA-NeMo/{repository}.git#${{{commit}}}"' in upstream
+        )
+        assert 'dockerfile = "docker/Dockerfile"' in upstream
+        assert 'target = "release"' in upstream
+        assert ref_arg in upstream
+    assert 'default = "e96fe9e4eac6f58497b75c3657aa35cbe64c9cbb"' in bake
+    assert 'default = "12dc7562cd7476772ca73b5bbe555e5f701f2146"' in bake
     groups = bake.split('target "_multiarch"', 1)[0]
     for group in ('group "v1_2"', 'group "workers"'):
         targets = groups.split(group, 1)[1].split("}", 1)[0]
@@ -275,7 +298,7 @@ def test_projects_are_not_root_workspace_members() -> None:
     vllm_dockerfile = (repo_root / "dockerfiles" / "Dockerfile.vllm").read_text()
     for pin in (
         "ARG CUDA_IMAGE=nvidia/cuda:13.0.3-base-ubuntu24.04@sha256:",
-        "ARG VLLM_VERSION=0.29.0",
+        "ARG VLLM_VERSION=0.32.0",
         "ARG PYTHON_VERSION=3.13.14",
         "ARG RAY_VERSION=2.58.0",
         "ARG CUPY_VERSION=14.0.1",
@@ -340,7 +363,7 @@ def test_projects_are_not_root_workspace_members() -> None:
 
     requirements = repo_root / "dockerfiles" / "requirements"
     for version, commit, target_suffix, flashinfer in (
-        ("0.29.0", "98dff2a81d747d1dba01a47f939f48c3526d4206", "0-29-0", "0.6.18"),
+        ("0.32.0", "5df63a7203cdb9328d824a27b682e77c7b9928be", "0-32-0", "0.7.0.post1"),
     ):
         assert commit in bake
         assert f'"${{REGISTRY}}/nvflow-vllm:v{version}"' in bake

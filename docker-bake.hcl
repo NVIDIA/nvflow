@@ -5,8 +5,19 @@ variable "NVFLOW_TAG" {
   default = "v1.2.0"
 }
 
-variable "VLLM_0290_COMMIT" {
-  default = "98dff2a81d747d1dba01a47f939f48c3526d4206"
+variable "VLLM_0320_COMMIT" {
+  default = "5df63a7203cdb9328d824a27b682e77c7b9928be"
+}
+
+# NeMo-RL and NeMo-Gym publish no images for these main commits, so
+# nemo-rl-base and nemo-gym-base build them from GitHub with each project's
+# own Dockerfile.
+variable "NEMO_RL_COMMIT" {
+  default = "e96fe9e4eac6f58497b75c3657aa35cbe64c9cbb"
+}
+
+variable "NEMO_GYM_COMMIT" {
+  default = "12dc7562cd7476772ca73b5bbe555e5f701f2146"
 }
 
 variable "PYTHON_VERSION" {
@@ -21,24 +32,16 @@ variable "CUPY_VERSION" {
   default = "14.0.1"
 }
 
-variable "NEMO_GYM_IMAGE" {
-  default = "nvcr.io/nvidia/nemo-gym:v0.7.0"
-}
-
-variable "NEMO_RL_IMAGE" {
-  default = "nvcr.io/nvidia/nemo-rl:v0.8.0"
-}
-
 group "v1_2" {
-  targets = ["nemo-skills", "nemo-rl", "nemo-gym", "sglang-0-5-17", "vllm-0-29-0", "nvflow-client"]
+  targets = ["nemo-skills", "nemo-rl", "nemo-gym", "sglang-0-5-17", "vllm-0-32-0", "nvflow-client"]
 }
 
 group "workers" {
-  targets = ["nemo-skills", "nemo-rl", "nemo-gym", "sglang-0-5-17", "vllm-0-29-0"]
+  targets = ["nemo-skills", "nemo-rl", "nemo-gym", "sglang-0-5-17", "vllm-0-32-0"]
 }
 
 group "vllm" {
-  targets = ["vllm-0-29-0"]
+  targets = ["vllm-0-32-0"]
 }
 
 target "_multiarch" {
@@ -55,21 +58,21 @@ target "nemo-skills" {
 
 # The vLLM target installs vLLM's CUDA 13 wheel for the pinned commit; the
 # SHA-256 values are for https://wheels.vllm.ai/<commit>/vllm-<version>-cp38-abi3-manylinux_2_28_<arch>.whl.
-target "vllm-0-29-0" {
+target "vllm-0-32-0" {
   inherits   = ["_multiarch"]
   context    = "."
   dockerfile = "dockerfiles/Dockerfile.vllm"
   args = {
-    VLLM_VERSION            = "0.29.0"
-    VLLM_COMMIT             = VLLM_0290_COMMIT
-    VLLM_WHEEL_SHA256_AMD64 = "09d48617fc2be9c6cdcd5db480651ab0d84817b257204f2cc2e3ecbb70bbb635"
-    VLLM_WHEEL_SHA256_ARM64 = "e6b0dfc2b6fd307315e9b34b73cd2bfe7b6b08958eda721828e61732bba426b0"
-    FLASHINFER_VERSION      = "0.6.18"
+    VLLM_VERSION            = "0.32.0"
+    VLLM_COMMIT             = VLLM_0320_COMMIT
+    VLLM_WHEEL_SHA256_AMD64 = "5e2ecdc5b0baf72921c288486417ca82778456a448e4fe60b62ee43c0dfc8611"
+    VLLM_WHEEL_SHA256_ARM64 = "d0620dbdf99528bcfebe551a8906347a229921fb1602f887bd1286a920da2d44"
+    FLASHINFER_VERSION      = "0.7.0.post1"
     PYTHON_VERSION          = PYTHON_VERSION
     RAY_VERSION             = RAY_VERSION
     CUPY_VERSION            = CUPY_VERSION
   }
-  tags = ["${REGISTRY}/nvflow-vllm:v0.29.0"]
+  tags = ["${REGISTRY}/nvflow-vllm:v0.32.0"]
 }
 
 target "sglang-0-5-17" {
@@ -84,28 +87,61 @@ target "sglang-0-5-17" {
   tags = ["${REGISTRY}/nvflow-sglang:v0.5.17-ray2.58.0"]
 }
 
-# NeMo-Gym 0.7.0 with the Gym component environments NVFlow's workflows use
-# built in, so Gym jobs install nothing at runtime.
+# NeMo-Gym's release image at NEMO_GYM_COMMIT, as NeMo-Gym's docker/Dockerfile
+# builds it.
+target "nemo-gym-base" {
+  inherits   = ["_multiarch"]
+  context    = "https://github.com/NVIDIA-NeMo/Gym.git#${NEMO_GYM_COMMIT}"
+  dockerfile = "docker/Dockerfile"
+  target     = "release"
+  args = {
+    GYM_GIT_REF     = NEMO_GYM_COMMIT
+    NEMO_GYM_COMMIT = NEMO_GYM_COMMIT
+  }
+}
+
+# NeMo-RL's release image at NEMO_RL_COMMIT, as NeMo-RL's docker/Dockerfile
+# builds it.
+target "nemo-rl-base" {
+  inherits   = ["_multiarch"]
+  context    = "https://github.com/NVIDIA-NeMo/RL.git#${NEMO_RL_COMMIT}"
+  dockerfile = "docker/Dockerfile"
+  target     = "release"
+  args = {
+    NRL_GIT_REF = NEMO_RL_COMMIT
+  }
+}
+
+# NeMo-Gym at NEMO_GYM_COMMIT with the Gym component environments NVFlow's
+# workflows use built in, so Gym jobs install nothing at runtime.
 target "nemo-gym" {
   inherits   = ["_multiarch"]
   context    = "."
   dockerfile = "dockerfiles/Dockerfile.nemo-gym"
-  args = {
-    NEMO_GYM_IMAGE = NEMO_GYM_IMAGE
+  contexts = {
+    nemo-gym-base = "target:nemo-gym-base"
   }
-  tags = ["${REGISTRY}/nvflow-nemo-gym:v0.7.0"]
+  args = {
+    NEMO_GYM_COMMIT = NEMO_GYM_COMMIT
+  }
+  tags = ["${REGISTRY}/nvflow-nemo-gym:${substr(NEMO_GYM_COMMIT, 0, 7)}"]
 }
 
-# NeMo-RL 0.8.0 with the Gym component environments NVFlow's GRPO workflows
-# train with built in, so training installs nothing at runtime.
+# NeMo-RL at NEMO_RL_COMMIT, running the NeMo-Gym the nemo-gym image builds,
+# with the Gym component environments NVFlow's GRPO workflows train with built
+# in, so training installs nothing at runtime.
 target "nemo-rl" {
   inherits   = ["_multiarch"]
   context    = "."
   dockerfile = "dockerfiles/Dockerfile.nemo-rl"
-  args = {
-    NEMO_RL_IMAGE = NEMO_RL_IMAGE
+  contexts = {
+    nemo-rl-base = "target:nemo-rl-base"
   }
-  tags = ["${REGISTRY}/nvflow-nemo-rl:v0.8.0"]
+  args = {
+    NEMO_RL_COMMIT  = NEMO_RL_COMMIT
+    NEMO_GYM_COMMIT = NEMO_GYM_COMMIT
+  }
+  tags = ["${REGISTRY}/nvflow-nemo-rl:${substr(NEMO_RL_COMMIT, 0, 7)}"]
 }
 
 target "nvflow-client" {

@@ -25,18 +25,21 @@ DOWNLOAD_BASE = ROOT / "projects/finance/workflows/download/base.yaml"
 TRIVY_IMAGES = ROOT / "ci/trivy-images.txt"
 
 
-def test_gym_image_builds_on_the_nemo_gym_release() -> None:
+def test_gym_image_builds_on_nemo_gym_at_the_pinned_commit() -> None:
     dockerfile = DOCKERFILE.read_text()
 
-    assert "ARG NEMO_GYM_IMAGE=nvcr.io/nvidia/nemo-gym:v0.7.0" in dockerfile
-    assert "FROM ${NEMO_GYM_IMAGE}" in dockerfile
-    assert 'LABEL org.opencontainers.image.base.name="${NEMO_GYM_IMAGE}"' in dockerfile
+    assert "ARG NEMO_GYM_COMMIT=12dc7562cd7476772ca73b5bbe555e5f701f2146" in dockerfile
+    assert "\nFROM nemo-gym-base\n" in dockerfile
+    assert (
+        'LABEL org.opencontainers.image.base.name="https://github.com/NVIDIA-NeMo/Gym@${NEMO_GYM_COMMIT}"'
+        in dockerfile
+    )
     assert "git clone" not in dockerfile
     assert "python:" not in dockerfile
     assert "ENTRYPOINT []" in dockerfile
     assert "nvidian" not in dockerfile
     trivy_images = TRIVY_IMAGES.read_text()
-    assert "nvflow-nemo-gym:v0.7.0" in trivy_images
+    assert "nvflow-nemo-gym:12dc756" in trivy_images
 
 
 def test_gym_image_bakes_required_finance_environments() -> None:
@@ -47,15 +50,22 @@ def test_gym_image_bakes_required_finance_environments() -> None:
     assert "local_vllm_model/configs/local_vllm_model.yaml" in dockerfile
     assert 'rm -rf "$local_component/.venv"' in dockerfile
     assert "UV_TORCH_BACKEND=cu130 UV_OVERRIDE=/tmp/gym-vllm.txt gym env prefetch" in dockerfile
-    assert '"vllm": "0.25.1"' in dockerfile
+    assert '"vllm": "0.29.0"' in dockerfile
     assert '"ray": "2.58.0"' in dockerfile
-    assert '"openai": "2.44.0"' in dockerfile
+    assert '"openai": "2.45.0"' in dockerfile
+    assert (
+        'uv pip install --python /opt/nemo_gym_venv/bin/python --no-cache "ray[default]==2.58.0"'
+        in dockerfile
+    )
+    assert dockerfile.index('"ray[default]==2.58.0"') < dockerfile.index(
+        "local_component=responses_api_models/local_vllm_model"
+    )
     assert '(torch.version.cuda or "").startswith("13.")' in dockerfile
     assert '"nemotron_v3" in ReasoningParserManager.list_registered()' in dockerfile
     assert dockerfile.index("local_component=responses_api_models/local_vllm_model") < (
         dockerfile.index("COPY nvflow/integrations/nemo_gym/configs/format_verification.yaml")
     )
-    assert dockerfile.count("unset UV_OFFLINE") == 2
+    assert dockerfile.count("unset UV_OFFLINE") == 3
     assert "export UV_OFFLINE=false" not in dockerfile
     for component in (
         "responses_api_models/vllm_model",

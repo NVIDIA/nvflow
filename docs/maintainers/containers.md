@@ -21,10 +21,10 @@ image builds from public sources, so building needs no NGC account.
 
 | Container | Source | Tested Version | Action |
 |-----------|--------|----------------|--------|
-| `nvflow-nemo-rl:v0.8.0` | [`dockerfiles/Dockerfile.nemo-rl`](../../dockerfiles/Dockerfile.nemo-rl) | NeMo-RL 0.8.0 + the Gym environments GRPO trains with | **Build** |
-| `nvflow-nemo-gym:v0.7.0` | [`dockerfiles/Dockerfile.nemo-gym`](../../dockerfiles/Dockerfile.nemo-gym) | NeMo-Gym 0.7.0 + the Gym environments NVFlow's workflows use | **Build** |
+| `nvflow-nemo-rl:e96fe9e` | [`dockerfiles/Dockerfile.nemo-rl`](../../dockerfiles/Dockerfile.nemo-rl) | NeMo-RL main @ `e96fe9e`, running NeMo-Gym @ `12dc756`, + the Gym environments GRPO trains with | **Build** |
+| `nvflow-nemo-gym:12dc756` | [`dockerfiles/Dockerfile.nemo-gym`](../../dockerfiles/Dockerfile.nemo-gym) | NeMo-Gym main @ `12dc756` + the Gym environments NVFlow's workflows use | **Build** |
 | `nvflow-nemo-skills:v1.2.0` | [`dockerfiles/Dockerfile.nemo-skills`](../../dockerfiles/Dockerfile.nemo-skills) | NeMo-Skills @ `bcf059af`, Python 3.13.14, Ray 2.58.0 | **Build** |
-| `nvflow-vllm:v0.29.0` | official CUDA 13 wheel + [`dockerfiles/Dockerfile.vllm`](../../dockerfiles/Dockerfile.vllm) | Python 3.13.14, Ray 2.58.0 | **Build** (policy/judge serving) |
+| `nvflow-vllm:v0.32.0` | official CUDA 13 wheel + [`dockerfiles/Dockerfile.vllm`](../../dockerfiles/Dockerfile.vllm) | Python 3.13.14, Ray 2.58.0 | **Build** (policy/judge serving) |
 | `nvflow-sglang:v0.5.17-ray2.58.0` | official wheels + [`dockerfiles/Dockerfile.sglang`](../../dockerfiles/Dockerfile.sglang) | Python 3.13.14, Ray 2.58.0 | **Build** (only for workflows that select SGLang) |
 
 SGLang's own Dockerfile hard-codes Python 3.12, so `nvflow-sglang` installs the
@@ -33,10 +33,12 @@ the [SGLang image](../../dockerfiles/docker_instructions.md#sglang-image).
 NeMo-RL's own SGLang pin (`0.5.17.dev30+g3003d70f6`) stays inside the NeMo-RL
 image.
 
-`scripts/build_images.sh nemo-gym` builds `nvflow-nemo-gym:v0.7.0`: the
-NeMo-Gym release with the Gym component environments NVFlow's workflows use.
-`scripts/build_images.sh nemo-rl` builds `nvflow-nemo-rl:v0.8.0`, with the
-environments NVFlow's GRPO workflows train with.
+`scripts/build_images.sh nemo-gym` builds `nvflow-nemo-gym:12dc756`: NeMo-Gym
+at that main commit, built from NeMo-Gym's own Dockerfile, with the Gym
+component environments NVFlow's workflows use. `scripts/build_images.sh nemo-rl`
+builds `nvflow-nemo-rl:e96fe9e`: NeMo-RL at that main commit, built from
+NeMo-RL's own Dockerfile and running the same NeMo-Gym, with the environments
+NVFlow's GRPO workflows train with.
 
 **Optional containers** (not currently used by any NVFlow projects):
 
@@ -49,7 +51,7 @@ environments NVFlow's GRPO workflows train with.
 
 ### Native Gym data plane
 
-Gym stages run on `nvflow-nemo-gym:v0.7.0`. It contains Python 3.13.14,
+Gym stages run on `nvflow-nemo-gym:12dc756`. It contains Python 3.13.14,
 Ray 2.58.0, vLLM 0.29.0, Enroot, Gym at `/opt/nemo-gym`, and the environment of
 every Gym component NVFlow's workflows use, so Gym jobs install nothing at
 runtime.
@@ -85,9 +87,8 @@ pinned commits. These checks read local Git objects; they do not fetch source
 or build images:
 
 ```bash
-git -C ../nemo-rl cat-file -e 'v0.8.0^{commit}'
-test "$(git -C ../nemo-gym rev-parse 'v0.7.0^{commit}')" = \
-  1f8afc71d45fac14872d86fe300374afa2001e7a
+git -C ../nemo-rl cat-file -e 'e96fe9e4eac6f58497b75c3657aa35cbe64c9cbb^{commit}'
+git -C ../nemo-gym cat-file -e '12dc7562cd7476772ca73b5bbe555e5f701f2146^{commit}'
 git -C ../nemo-skills cat-file -e 'bcf059af55c20a89f797724598f9908d126153e6^{commit}'
 ```
 
@@ -224,10 +225,10 @@ Slurm and Ray:
 
 ```yaml
 containers:
-  nemo-rl:     your-registry/nvflow-nemo-rl:v0.8.0
+  nemo-rl:     your-registry/nvflow-nemo-rl:e96fe9e
   nemo-skills: your-registry/nvflow-nemo-skills:v1.2.0
-  nemo-gym:    your-registry/nvflow-nemo-gym:v0.7.0   # eval, DG-SDG, GRPO prepare_data, SEC metadata prefetch
-  vllm:        your-registry/nvflow-vllm:v0.29.0      # shared policy/judge server
+  nemo-gym:    your-registry/nvflow-nemo-gym:12dc756  # eval, DG-SDG, GRPO prepare_data, SEC metadata prefetch
+  vllm:        your-registry/nvflow-vllm:v0.32.0      # shared policy/judge server
   sglang:      your-registry/nvflow-sglang:v0.5.17-ray2.58.0    # workflows that select SGLang
 ```
 
@@ -286,8 +287,8 @@ Repeat for `vllm`, `nemo-gym`, `nemo-rl`, and, for workflows that select SGLang,
 
 - **Separate the registry host with `#`.** `enroot` reads `docker://<host>/<path>` as a Docker Hub path, so a registry host must be followed by `#`, not `/`. `scripts/setup_containers.sh` does this for you; manual imports need it:
   ```bash
-  enroot import --output vllm-v0.29.0.sqsh \
-    "docker://<registry-host>#<namespace>/nvflow-vllm:v0.29.0"
+  enroot import --output vllm-v0.32.0.sqsh \
+    "docker://<registry-host>#<namespace>/nvflow-vllm:v0.32.0"
   ```
 - **Filename colon.** `enroot` writes the Docker tag separator (`:`) literally into the output filename. Either pass `--output` with a shell-safe name (as above) or rename after import:
   ```bash

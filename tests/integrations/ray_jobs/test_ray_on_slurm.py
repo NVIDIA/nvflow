@@ -47,7 +47,7 @@ ray:
       jobs_url: ${{oc.env:RAY_VLLM_JOBS_URL}}
       controller_jobs_url: ${{oc.env:RAY_VLLM_CONTROLLER_JOBS_URL}}
       allow_insecure: true
-      expected_image: nvflow-vllm:v0.29.0
+      expected_image: nvflow-vllm:v0.32.0
       expected_ray: "2.58.0"
       gpus_per_node: 8
   routes:
