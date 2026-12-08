@@ -17,14 +17,16 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
 from nvflow.execution import PlannedExecutionStage
 from nvflow.integrations.nemo_gym.contracts import require_contract_version
 from nvflow.integrations.nemo_gym.native_contract import NativeGymOutputLayout
 from nvflow.integrations.nemo_gym.postprocess import build_dataset_selection_cmd
-from nvflow.integrations.nemo_gym.reward_profiles import parse_dataset_selection_spec
+from nvflow.integrations.nemo_gym.reward_profiles import (
+    dataset_selection_payload,
+    parse_dataset_selection_spec,
+)
 
 from ._common import dataset_selection_paths
 
@@ -51,7 +53,7 @@ def build_training_dataset_command(config: dict[str, Any]) -> str:
     """Render the shared worker command from a validated stage config."""
     raw_spec = _selection_config(config)
     spec = parse_dataset_selection_spec(raw_spec)
-    serialized = asdict(spec)
+    serialized = dataset_selection_payload(spec)
     layout = NativeGymOutputLayout.collection(str(config["output_dir"]))
     return build_dataset_selection_cmd(
         source=str(config["source"]),

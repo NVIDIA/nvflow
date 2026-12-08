@@ -138,6 +138,16 @@ holds each environment's `train.jsonl` and `val.jsonl` from the split. With
 before it starts. A judge that NVFlow launches needs `vllm_container` or
 `models.judge.container`.
 
+`judge_servers: N` starts N such judges beside the training job, each on a node
+of its own, and Gym spreads the judge's calls across their addresses. It needs
+the Slurm engine and a judge that fits on one node
+(`models.judge.server_nodes: 1`); the default is one judge. Training ends once
+a judge fails five health checks in a row, two minutes apart, where a check
+that gets no answer in 60 seconds fails. With several judges, each round checks
+every judge in turn, so a round can run up to a minute longer per judge.
+Neither training nor its judges are requeued: a node failure ends that job, and
+the next job of a `dependent_jobs` chain, if any, starts a fresh pair.
+
 The Finance [SFT](../../projects/finance/workflows/sft/base.yaml) and
 [GRPO](../../projects/finance/workflows/grpo/base.yaml) workflows are complete
 examples.

@@ -183,3 +183,52 @@ def test_managed_training_judge_requires_explicit_container_config(
 
     config["vllm_container"] = "vllm"
     GRPOStage().validate_config(config)
+
+
+def _layout(megatron: dict[str, int], *, own_gpus: int | None = None, own_nodes: int | None = None):
+    colocated: dict[str, Any] = {"enabled": True}
+    if own_gpus is not None:
+        colocated = {
+            "enabled": False,
+            "resources": {"gpus_per_node": own_gpus, "num_nodes": own_nodes},
+        }
+    return {"policy": {"megatron_cfg": megatron, "generation": {"colocated": colocated}}}
+
+
+SUPER_LAYOUT = {
+    "tensor_model_parallel_size": 2,
+    "context_parallel_size": 16,
+    "expert_model_parallel_size": 16,
+    "expert_tensor_parallel_size": 2,
+}
+
+
+def test_generation_on_nodes_of_its_own_leaves_the_training_world_size() -> None:
+    from nvflow.stages.nemo_rl.grpo import GRPOStage
+
+    stage = GRPOStage()
+    twelve_nodes = _layout(SUPER_LAYOUT, own_gpus=4, own_nodes=12)
+    stage._validate_parallelism_config(twelve_nodes, "megatron", 20, 4)
+    # A static plan's guess of 8 GPUs per node for the same 80 GPUs.
+    stage._validate_parallelism_config(twelve_nodes, "megatron", 10, 8)
+    with pytest.raises(ValueError, match=r"world_size \(80\) must be divisible"):
+        stage._validate_parallelism_config(_layout(SUPER_LAYOUT), "megatron", 20, 4)
+
+
+def test_generation_on_gpus_of_a_one_node_jobs_own_leaves_the_rest_for_training() -> None:
+    from nvflow.stages.nemo_rl.grpo import GRPOStage
+
+    stage = GRPOStage()
+    tp8 = {"tensor_model_parallel_size": 8}
+    stage._validate_parallelism_config(_layout(tp8), "megatron", 1, 8)
+    with pytest.raises(ValueError, match=r"world_size \(4\) must be divisible"):
+        stage._validate_parallelism_config(_layout(tp8, own_gpus=4), "megatron", 1, 8)
+
+
+def test_generation_taking_every_gpu_leaves_none_for_training() -> None:
+    from nvflow.stages.nemo_rl.grpo import GRPOStage
+
+    with pytest.raises(ValueError, match="leaving none for training"):
+        GRPOStage()._validate_parallelism_config(
+            _layout(SUPER_LAYOUT, own_gpus=4, own_nodes=8), "megatron", 8, 4
+        )

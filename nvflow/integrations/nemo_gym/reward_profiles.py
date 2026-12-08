@@ -60,6 +60,9 @@ class DatasetSelectionSpec:
     agent: str | None = None
     success_threshold: float | None = None
     success_comparator: SuccessComparator = "ge"
+    # A rollout metric the environment sets positive on the rollouts it scored. When given,
+    # only those rollouts' rewards describe a task's difficulty and decide its selection.
+    scored_rollouts_metric: str | None = None
     provenance: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -93,6 +96,10 @@ class DatasetSelectionSpec:
             raise RewardProfileError("success_threshold must be a finite number")
         if self.success_comparator not in {"ge", "gt", "le", "lt", "eq"}:
             raise RewardProfileError(f"unsupported success comparator: {self.success_comparator!r}")
+        if self.scored_rollouts_metric is not None and (
+            not isinstance(self.scored_rollouts_metric, str) or not self.scored_rollouts_metric
+        ):
+            raise RewardProfileError("scored_rollouts_metric must be null or a non-empty string")
         if not isinstance(self.provenance, dict):
             raise RewardProfileError("provenance must be a mapping")
         try:
@@ -119,11 +126,31 @@ def parse_dataset_selection_spec(value: Mapping[str, Any]) -> DatasetSelectionSp
     return DatasetSelectionSpec(**dict(value))
 
 
+def dataset_selection_payload(spec: DatasetSelectionSpec) -> dict[str, Any]:
+    """``spec`` as JSON data, without ``scored_rollouts_metric`` when it is unset.
+
+    Specs that don't set it keep the payload, and so the fingerprint, they had before
+    the field existed, which published selections are checked against.
+    """
+    payload = asdict(spec)
+    if payload["scored_rollouts_metric"] is None:
+        del payload["scored_rollouts_metric"]
+    return payload
+
+
 def dataset_selection_sha256(
     spec: DatasetSelectionSpec | Mapping[str, Any],
     responses_create_params_overrides: Mapping[str, Any] | None = None,
 ) -> str:
-    spec_payload = asdict(spec) if isinstance(spec, DatasetSelectionSpec) else dict(spec)
+    if isinstance(spec, DatasetSelectionSpec):
+        spec_payload = dataset_selection_payload(spec)
+    else:
+        spec_payload = dict(spec)
+        if (
+            "scored_rollouts_metric" in spec_payload
+            and spec_payload["scored_rollouts_metric"] is None
+        ):
+            del spec_payload["scored_rollouts_metric"]
     payload = {
         "dataset_selection": spec_payload,
         "responses_create_params_overrides": dict(responses_create_params_overrides or {}),
@@ -314,6 +341,27 @@ def _metric_values(profile: _Profile, metric: str) -> list[float]:
     if not math.isclose(native_std, expected_std, rel_tol=1e-9, abs_tol=1e-9):
         raise RewardProfileError(f"native std/{metric} does not match rollout values")
     return values
+
+
+def _scored_rewards(
+    profile: _Profile,
+    rewards: list[float],
+    spec: DatasetSelectionSpec,
+) -> list[float]:
+    """The rewards that describe a task's difficulty, in rollout order."""
+    metric = spec.scored_rollouts_metric
+    if metric is None:
+        return rewards
+    scored = []
+    for info, reward in zip(profile.rollout_infos, rewards, strict=True):
+        value = info.get(metric)
+        if isinstance(value, bool):
+            positive = value
+        else:
+            positive = value is not None and _finite_number(value, f"rollout_info.{metric}") > 0
+        if positive:
+            scored.append(reward)
+    return scored
 
 
 def _token_values(profile: _Profile, token: str) -> list[int | None]:
@@ -527,27 +575,31 @@ def _normalize_profile(
         record[f"{token}/max"] = max(observed) if observed else None
         record[f"{token}/min"] = min(observed) if observed else None
 
+    scored = _scored_rewards(profile, reward_values, spec)
     difficulty = {
-        "n": len(reward_values),
-        "avg_reward": statistics.fmean(reward_values),
-        "reward_std": statistics.stdev(reward_values) if len(reward_values) > 1 else 0.0,
-        "reward_min": min(reward_values),
-        "reward_max": max(reward_values),
+        "n": len(scored),
+        "avg_reward": statistics.fmean(scored) if scored else 0.0,
+        "reward_std": statistics.stdev(scored) if len(scored) > 1 else 0.0,
+        "reward_min": min(scored, default=0.0),
+        "reward_max": max(scored, default=0.0),
         "std_convention": "sample",
         "token_std_convention": "population",
         "selection_metric": "reward",
         "provenance": dict(spec.provenance),
         "token_coverage": token_coverage,
     }
+    if spec.scored_rollouts_metric is not None:
+        difficulty["scored_rollouts_metric"] = spec.scored_rollouts_metric
     if spec.success_threshold is not None:
-        successes = sum(_success_predicate(spec)(value) for value in reward_values)
+        successes = sum(_success_predicate(spec)(value) for value in scored)
+        pass_rate = successes / len(scored) if scored else 0.0
         record["pass_rate_passed"] = successes
-        record["pass_rate_total"] = len(reward_values)
-        record["pass_rate"] = successes / len(reward_values)
+        record["pass_rate_total"] = len(scored)
+        record["pass_rate"] = pass_rate
         difficulty.update(
             {
                 "c": successes,
-                "pass@1": successes / len(reward_values),
+                "pass@1": pass_rate,
                 "successes": successes,
                 "success_threshold": spec.success_threshold,
                 "success_comparator": spec.success_comparator,
@@ -1218,7 +1270,7 @@ def build_training_dataset(
         if rollout_completion and rollout_completion_sha256 != _sha256_file(rollout_completion):
             raise RewardProfileError("completion record changed during dataset publication")
 
-        spec_payload = asdict(spec)
+        spec_payload = dataset_selection_payload(spec)
         selection_sha256 = dataset_selection_sha256(
             spec,
             responses_create_params_overrides,
@@ -1324,6 +1376,7 @@ __all__ = [
     "SuccessComparator",
     "UnprofiledSamplesPolicy",
     "build_training_dataset",
+    "dataset_selection_payload",
     "parse_dataset_selection_spec",
     "validate_dataset_completion",
 ]

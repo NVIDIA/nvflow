@@ -941,6 +941,100 @@ def test_worker_accepts_long_inline_json_spec_without_treating_it_as_a_path() ->
     assert _load_spec(value).provenance["description"] == "x" * 512
 
 
+def _scored_profile(uuid: str, rewards: list[float], scored: list[Any], task_index: int) -> dict:
+    row = _profile(uuid, rewards, task_index=task_index)
+    for info, value in zip(row["rollout_infos"], scored, strict=True):
+        if value is not None:
+            info["graded_weight"] = value
+    return row
+
+
+def test_only_scored_rollouts_decide_a_tasks_selection(tmp_path: Path) -> None:
+    source = tmp_path / "source.jsonl"
+    profile = tmp_path / "profile.jsonl"
+    _write(source, [{"uuid": "same"}, {"uuid": "mixed"}, {"uuid": "unscored"}])
+    _write(
+        profile,
+        [
+            _scored_profile("same", [0.8, 0.8, 0.0, 0.0], [2.0, 2.0, None, 0.0], 0),
+            _scored_profile("mixed", [0.9, 0.5, 0.0, 0.0], [2.0, True, None, False], 1),
+            _scored_profile("unscored", [0.0, 0.0, 0.0, 0.0], [None, None, 0.0, None], 2),
+        ],
+    )
+    spec = DatasetSelectionSpec(
+        mode="scalar_variance",
+        min_std=1e-6,
+        success_threshold=0.9,
+        scored_rollouts_metric="graded_weight",
+    )
+
+    report = _publish(source, profile, tmp_path / "scored", spec)
+    unscoped = _publish(
+        source,
+        profile,
+        tmp_path / "all",
+        DatasetSelectionSpec(mode="scalar_variance", min_std=1e-6, success_threshold=0.9),
+    )
+
+    rows = {
+        row["uuid"]: row
+        for row in (
+            json.loads(line)
+            for line in (tmp_path / "scored" / "profiled.jsonl").read_text().splitlines()
+        )
+    }
+    train = (tmp_path / "scored" / "train.jsonl").read_text().splitlines()
+    assert [json.loads(line)["uuid"] for line in train] == ["mixed"]
+    assert (report["selected"], unscoped["selected"]) == (1, 2)
+    assert report["selection"]["scored_rollouts_metric"] == "graded_weight"
+    mixed = rows["mixed"]["difficulty_profile"]
+    assert (mixed["n"], mixed["avg_reward"], mixed["scored_rollouts_metric"]) == (
+        2,
+        pytest.approx(0.7),
+        "graded_weight",
+    )
+    assert (rows["mixed"]["pass_rate_total"], rows["mixed"]["pass_rate"]) == (2, 0.5)
+    assert len(rows["mixed"]["raw_rewards_and_lengths"]) == 4
+    unscored = rows["unscored"]["difficulty_profile"]
+    assert (unscored["n"], unscored["avg_reward"], unscored["reward_std"]) == (0, 0.0, 0.0)
+    assert rows["unscored"]["pass_rate"] == 0.0
+
+
+def test_an_unset_scored_rollouts_metric_keeps_published_fingerprints() -> None:
+    spec = DatasetSelectionSpec(mode="scalar_variance", min_std=1e-6, provenance={"run": "a"})
+    payload = reward_profiles.dataset_selection_payload(spec)
+
+    assert "scored_rollouts_metric" not in payload
+    assert reward_profiles.dataset_selection_sha256(spec) == (
+        reward_profiles.dataset_selection_sha256({**payload, "scored_rollouts_metric": None})
+    )
+    assert reward_profiles.dataset_selection_sha256(
+        spec
+    ) != reward_profiles.dataset_selection_sha256(
+        DatasetSelectionSpec(
+            mode="scalar_variance",
+            min_std=1e-6,
+            provenance={"run": "a"},
+            scored_rollouts_metric="graded_weight",
+        )
+    )
+
+
+def test_a_non_numeric_scored_rollouts_metric_fails_closed(tmp_path: Path) -> None:
+    source = tmp_path / "source.jsonl"
+    profile = tmp_path / "profile.jsonl"
+    _write(source, [{"uuid": "a"}])
+    _write(profile, [_scored_profile("a", [1.0, 0.0], ["yes", 1.0], 0)])
+
+    with pytest.raises(RewardProfileError, match="rollout_info.graded_weight must be a finite"):
+        _publish(
+            source,
+            profile,
+            tmp_path / "output",
+            DatasetSelectionSpec(mode="all", scored_rollouts_metric="graded_weight"),
+        )
+
+
 @pytest.mark.parametrize(
     "kwargs",
     [
@@ -948,6 +1042,8 @@ def test_worker_accepts_long_inline_json_spec_without_treating_it_as_a_path() ->
         {"min_std": True},
         {"success_threshold": False},
         {"provenance": []},
+        {"scored_rollouts_metric": ""},
+        {"scored_rollouts_metric": 5},
     ],
 )
 def test_selection_policy_rejects_ambiguous_values(kwargs: dict[str, Any]) -> None:
