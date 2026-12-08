@@ -26,7 +26,7 @@ DEFAULT_TARGETS = [
     "nemo-skills",
     "nemo-rl",
     "nemo-gym",
-    "vllm-0-29-0",
+    "vllm-0-32-0",
     "sglang-0-5-17",
     "nvflow-client",
 ]
@@ -128,13 +128,13 @@ def test_builds_targets_in_order_and_verifies_both_platforms(tmp_path: Path) -> 
 
 
 def test_serial_builds_one_platform_at_a_time_then_joins_them(tmp_path: Path) -> None:
-    result, calls = _run(tmp_path, "--serial", "vllm-0-29-0")
+    result, calls = _run(tmp_path, "--serial", "vllm-0-32-0")
 
     assert result.returncode == 0, result.stderr
-    image = "registry.invalid/ns/vllm-0-29-0:tag"
+    image = "registry.invalid/ns/vllm-0-32-0:tag"
     amd64, arm64 = _builds(calls)
-    assert f"--set *.platform=linux/amd64 --set vllm-0-29-0.tags={image}-amd64" in amd64
-    assert f"--set *.platform=linux/arm64 --set vllm-0-29-0.tags={image}-arm64" in arm64
+    assert f"--set *.platform=linux/amd64 --set vllm-0-32-0.tags={image}-amd64" in amd64
+    assert f"--set *.platform=linux/arm64 --set vllm-0-32-0.tags={image}-arm64" in arm64
     assert [call for call in calls if call.startswith("buildx imagetools")] == [
         f"buildx imagetools create --builder nvflow-multiarch --tag {image} "
         f"{image}-amd64 {image}-arm64",

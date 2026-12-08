@@ -30,7 +30,7 @@ managed-environment files and NeMo-Skills worker-image pin with:
 uv run python scripts/check_project_environment_policy.py --write
 ```
 
-Custom multi-architecture image builds, including the routed vLLM v0.29.0 image,
+Custom multi-architecture image builds, including the routed vLLM v0.32.0 image,
 are declared in [`../docker-bake.hcl`](../docker-bake.hcl).
 
 The Python workflow entry stays in the caller's interpreter for debugger use:

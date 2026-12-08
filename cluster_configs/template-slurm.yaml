@@ -7,9 +7,9 @@
 #
 # Container versions tested with this release (shared with executor: ray):
 #   nemo-skills: nvflow-nemo-skills (NeMo-Skills @ bcf059af, Ray 2.58.0)
-#   vllm:        nvflow-vllm (vLLM 0.29.0, policy/judge serving)
-#   nemo-rl:     nvflow-nemo-rl (NeMo-RL 0.8.0, SFT/GRPO training)
-#   nemo-gym:    nvflow-nemo-gym (NeMo-Gym 0.7.0, evaluation and rollouts)
+#   vllm:        nvflow-vllm (vLLM 0.32.0, policy/judge serving)
+#   nemo-rl:     nvflow-nemo-rl (NeMo-RL main @ e96fe9e, SFT/GRPO training)
+#   nemo-gym:    nvflow-nemo-gym (NeMo-Gym main @ 12dc756, evaluation and rollouts)
 #   sglang:      nvflow-sglang (SGLang 0.5.17, workflows that select SGLang)
 #
 # Reference: https://github.com/NVIDIA-NeMo/Skills
@@ -83,9 +83,9 @@ containers:
   # Required containers. Slurm and supplied Ray use these same role images.
   # setup_containers.sh names each file <yaml-key>-<tag>.sqsh.
   nemo-skills: <PATH_TO_CONTAINERS>/nemo-skills-v1.2.0.sqsh   # Orchestration client (eval, SDG, data prep)
-  vllm: <PATH_TO_CONTAINERS>/vllm-v0.29.0.sqsh                # Shared vLLM policy/judge serving
-  nemo-rl: <PATH_TO_CONTAINERS>/nemo-rl-v0.8.0.sqsh
-  nemo-gym: <PATH_TO_CONTAINERS>/nemo-gym-v0.7.0.sqsh
+  vllm: <PATH_TO_CONTAINERS>/vllm-v0.32.0.sqsh                # Shared vLLM policy/judge serving
+  nemo-rl: <PATH_TO_CONTAINERS>/nemo-rl-e96fe9e.sqsh
+  nemo-gym: <PATH_TO_CONTAINERS>/nemo-gym-12dc756.sqsh
   # Required only by workflows whose model profiles select SGLang.
   sglang: <PATH_TO_CONTAINERS>/sglang-v0.5.17-ray2.58.0.sqsh
   # Optional containers (not currently used by NVFlow recipes)

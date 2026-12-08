@@ -22,10 +22,10 @@
 #   - Nested object: Platform-specific tags (amd64/arm64 keys)
 #
 # Built from dockerfiles/:
-#   nemo-rl     -> dockerfiles/Dockerfile.nemo-rl     (NeMo-RL v0.8.0 + the Gym environments GRPO trains with)
-#   nemo-gym    -> dockerfiles/Dockerfile.nemo-gym    (NeMo-Gym v0.7.0 + the Gym environments NVFlow's workflows use)
+#   nemo-rl     -> dockerfiles/Dockerfile.nemo-rl     (NeMo-RL main @ e96fe9e with NeMo-Gym @ 12dc756 + the Gym environments GRPO trains with)
+#   nemo-gym    -> dockerfiles/Dockerfile.nemo-gym    (NeMo-Gym main @ 12dc756 + the Gym environments NVFlow's workflows use)
 #   nemo-skills -> dockerfiles/Dockerfile.nemo-skills (base: ubuntu:22.04, NeMo-Skills @ bcf059af)
-#   vllm        -> official vLLM v0.29.0 CUDA 13 wheel + dockerfiles/Dockerfile.vllm
+#   vllm        -> official vLLM v0.32.0 CUDA 13 wheel + dockerfiles/Dockerfile.vllm
 #   sglang      -> official SGLang 0.5.17 wheels + dockerfiles/Dockerfile.sglang
 #
 # Optional launcher image for airgapped users (airgap-only; NOT a worker -- see
@@ -37,19 +37,19 @@ containers:
   # Required: images built from dockerfiles/ (see INSTALL.md, Worker Images).
   # Their environments are built in, so jobs install nothing at runtime.
   # ---------------------------------------------------------------------------
-  # Tested: nvflow-nemo-rl:v0.8.0 (SFT/GRPO trainer; multi-arch amd64 + arm64).
-  nemo-rl: <YOUR_REGISTRY>/nvflow-nemo-rl:v0.8.0
+  # nvflow-nemo-rl:e96fe9e (SFT/GRPO trainer; multi-arch amd64 + arm64).
+  nemo-rl: <YOUR_REGISTRY>/nvflow-nemo-rl:e96fe9e
 
-  # Tested: nvflow-nemo-gym:v0.7.0 (native Gym data plane; multi-arch amd64 + arm64).
-  nemo-gym: <YOUR_REGISTRY>/nvflow-nemo-gym:v0.7.0
+  # nvflow-nemo-gym:12dc756 (native Gym data plane; multi-arch amd64 + arm64).
+  nemo-gym: <YOUR_REGISTRY>/nvflow-nemo-gym:12dc756
 
   # Tested: nvflow-nemo-skills:v1.2.0 (NeMo-Skills at the commit NVFlow pins,
   # on Ray 2.58.0)
   nemo-skills: <YOUR_REGISTRY>/nvflow-nemo-skills:v1.2.0
 
-  # Tested: nvflow-vllm:v0.29.0 (matches NeMo-RL 0.8.0's generation;
-  # pre-cached tiktoken + openai_harmony; multi-arch amd64 + arm64).
-  vllm: <YOUR_REGISTRY>/nvflow-vllm:v0.29.0
+  # nvflow-vllm:v0.32.0 (pre-cached tiktoken + openai_harmony; multi-arch
+  # amd64 + arm64).
+  vllm: <YOUR_REGISTRY>/nvflow-vllm:v0.32.0
 
   # nvflow-sglang:v0.5.17-ray2.58.0 (Python 3.13.14 and Ray 2.58.0; multi-arch),
   # required only by workflows whose model profiles select SGLang.

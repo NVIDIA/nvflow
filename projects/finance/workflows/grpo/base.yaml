@@ -24,9 +24,9 @@
 #   every environment declared here is trained jointly.
 #
 # NeMo-RL / NeMo-Gym versions:
-#   NVFlow's nemo-rl image, built on NeMo-RL v0.8.0:
-#     - Image: nvflow-nemo-rl:v0.8.0
-#     - Embedded NeMo-Gym: v0.7.0 (1f8afc71d45fac14872d86fe300374afa2001e7a)
+#   NVFlow's nemo-rl image, built on NeMo-RL main at e96fe9e:
+#     - Image: nvflow-nemo-rl:e96fe9e
+#     - NeMo-Gym: main at 12dc7562cd7476772ca73b5bbe555e5f701f2146, as in nvflow-nemo-gym
 #   Do NOT bind-mount host clones over /opt/nemo-rl or
 #   /opt/nemo-rl/3rdparty/Gym-workspace/Gym; the image's locked actor
 #   environments must match its source.

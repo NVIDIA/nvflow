@@ -5,9 +5,10 @@ engine.
 
 ## Accepted facts
 
-- The release runtime profile follows NeMo-RL 0.8.0 and NeMo-Gym 0.7.0:
-  Python `>=3.13.14,<3.14` with reference interpreter `3.13.14`, and Ray
-  `2.58.0` exactly on the launcher client and every supplied cluster.
+- The release images, NeMo-RL main at `e96fe9e` and NeMo-Gym main at
+  `12dc756`, share one runtime profile: Python `>=3.13.14,<3.14` with
+  reference interpreter `3.13.14`, and Ray `2.58.0` exactly on the launcher
+  client and every supplied cluster.
 - Ray and Slurm are different layers. `executor: slurm` directly submits the
   existing Slurm workload. `executor: ray` submits to operator-supplied Ray Jobs
   endpoints and contains no Slurm provisioning behavior.

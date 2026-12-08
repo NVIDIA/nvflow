@@ -355,8 +355,8 @@ Nemotron-3-Nano-30B is a **Mixture-of-Experts (MoE) Hybrid** model with a unique
 
 #### NeMo-RL runtime
 
-NVFlow's `nemo-rl` image, `nvflow-nemo-rl:v0.8.0`, builds on NeMo-RL 0.8.0,
-which contains Nemotron-3-Nano MoE support, so no NeMo-RL clone, source
+NVFlow's `nemo-rl` image, `nvflow-nemo-rl:e96fe9e`, builds on NeMo-RL main at
+`e96fe9e`, which contains Nemotron-3-Nano MoE support, so no NeMo-RL clone, source
 overlay, or `my_cluster_nemotron` target is required.
 
 Do not mount a host checkout over `/opt/nemo-rl`; that would change the source

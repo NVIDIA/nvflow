@@ -123,7 +123,7 @@ ray:
       jobs_url: ${oc.env:RAY_GYM_JOBS_URL}
       # controller_jobs_url: ${oc.env:RAY_GYM_CONTROLLER_JOBS_URL}
       credential_env: RAY_GYM_TOKEN
-      expected_image: nvflow-nemo-gym:v0.7.0
+      expected_image: nvflow-nemo-gym:12dc756
       expected_python: "3.13.14"
       expected_ray: "2.58.0"
       # resources:
@@ -133,7 +133,7 @@ ray:
       jobs_url: ${oc.env:RAY_TRAINING_JOBS_URL}
       # controller_jobs_url: ${oc.env:RAY_TRAINING_CONTROLLER_JOBS_URL}
       credential_env: RAY_TRAINING_TOKEN
-      expected_image: nvflow-nemo-rl:v0.8.0
+      expected_image: nvflow-nemo-rl:e96fe9e
       expected_python: "3.13.14"
       expected_ray: "2.58.0"
       # Required when training uses portable total_gpus.
@@ -148,7 +148,7 @@ ray:
       jobs_url: ${oc.env:RAY_VLLM_JOBS_URL}
       # controller_jobs_url: ${oc.env:RAY_VLLM_CONTROLLER_JOBS_URL}
       credential_env: RAY_VLLM_TOKEN
-      expected_image: nvflow-vllm:v0.29.0
+      expected_image: nvflow-vllm:v0.32.0
       expected_python: "3.13.14"
       expected_ray: "2.58.0"
       gpus_per_node: 8

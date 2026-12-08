@@ -69,7 +69,7 @@ script refuses a dirty tree or a linked worktree. Run it inside `tmux` or
 scripts/build_images.sh
 ```
 
-The script builds `nemo-skills`, `nemo-rl`, `nemo-gym`, `vllm-0-29-0`,
+The script builds `nemo-skills`, `nemo-rl`, `nemo-gym`, `vllm-0-32-0`,
 `sglang-0-5-17`, and `nvflow-client` one at a time, each for `linux/amd64` and
 `linux/arm64`. It
 pushes each with `--provenance=false --sbom=false`, so registries that do not
@@ -79,16 +79,16 @@ that target's log. Full logs and pushed digests go to
 `~/nvflow-build-logs/<timestamp>/`. It publishes:
 
 - `nvflow-nemo-skills:v1.2.0`
-- `nvflow-nemo-rl:v0.8.0`
-- `nvflow-nemo-gym:v0.7.0`
-- `nvflow-vllm:v0.29.0`
+- `nvflow-nemo-rl:e96fe9e`
+- `nvflow-nemo-gym:12dc756`
+- `nvflow-vllm:v0.32.0`
 - `nvflow-sglang:v0.5.17-ray2.58.0`
 - `nvflow-client:v1.2.0`
 
 Options:
 
 - Name targets to build only those, in that order:
-  `scripts/build_images.sh nemo-skills nemo-rl nemo-gym vllm-0-29-0`. Only
+  `scripts/build_images.sh nemo-skills nemo-rl nemo-gym vllm-0-32-0`. Only
   workflows that select SGLang need `sglang-0-5-17`.
 - `--log-dir DIR` writes the logs to `DIR`, which must be outside the clone.
 - `--serial` builds one platform at a time and then joins them into the
@@ -101,7 +101,7 @@ Options:
 
 Run one copy of the script per builder at a time. If an image fails, rerun it
 and the images after it, for example
-`scripts/build_images.sh vllm-0-29-0 sglang-0-5-17 nvflow-client`; completed steps come from
+`scripts/build_images.sh vllm-0-32-0 sglang-0-5-17 nvflow-client`; completed steps come from
 the build cache, except in `nemo-skills`, which always rebuilds from scratch.
 Two arm64 failures come from emulation rather than from the image:
 
@@ -127,7 +127,7 @@ The tokenizer files load without network access:
 docker run --rm --network=none --entrypoint python3 \
   "$REGISTRY/nvflow-nemo-skills:v1.2.0" \
   -c 'import tiktoken; tiktoken.get_encoding("cl100k_base"); print("OK")'
-for image in nvflow-vllm:v0.29.0 nvflow-sglang:v0.5.17-ray2.58.0; do
+for image in nvflow-vllm:v0.32.0 nvflow-sglang:v0.5.17-ray2.58.0; do
   docker run --rm --network=none --entrypoint python3 "$REGISTRY/$image" -c '
 from openai_harmony import load_harmony_encoding, HarmonyEncodingName
 load_harmony_encoding(HarmonyEncodingName.HARMONY_GPT_OSS)
@@ -194,8 +194,8 @@ then copy the `.sqsh` file to the cluster.
   as a Docker Hub path. `scripts/setup_containers.sh` does this for you.
 
   ```bash
-  enroot import --output vllm-v0.29.0.sqsh \
-    "docker://<registry-host>#<namespace>/nvflow-vllm:v0.29.0"
+  enroot import --output vllm-v0.32.0.sqsh \
+    "docker://<registry-host>#<namespace>/nvflow-vllm:v0.32.0"
   ```
 
 - Pass `--output`: otherwise `enroot` writes the tag's `:` into the file name.
@@ -256,20 +256,29 @@ Each image then runs `pip check`, ignoring known reports: NVIDIA's arm64
 which `pip check` calls unsupported, and in the vLLM image, vLLM's NCCL
 override replaces torch's exact NCCL pin.
 
-### A new NeMo-RL or NeMo-Gym base image
+### A new NeMo-RL or NeMo-Gym commit
 
-This is a maintainer check of a candidate base image. The stock
-`nvcr.io/nvidia/nemo-rl` and `nvcr.io/nvidia/nemo-gym` images are only the
-build bases of `nvflow-nemo-rl` and `nvflow-nemo-gym`, not worker images. Every
-image that joins a Ray cluster must have NVFlow's Python and Ray versions
-(`nvflow/execution/runtime_profile.py`), so check a candidate before building
-on it. These commands pull the candidates, about 45 GB for NeMo-RL and 14 GB
-for NeMo-Gym:
+`nvflow-nemo-rl` and `nvflow-nemo-gym` build on `nemo-rl-base` and
+`nemo-gym-base`, which `docker-bake.hcl` builds from NeMo-RL's and NeMo-Gym's
+GitHub repositories with each project's own `docker/Dockerfile` at
+`NEMO_RL_COMMIT` and `NEMO_GYM_COMMIT`. They are build bases, not worker
+images. Every image that joins a Ray cluster must have NVFlow's Python and Ray
+versions (`nvflow/execution/runtime_profile.py`), so check a new commit's base
+before building on it. NeMo-RL's build takes hours; its `docs/docker.md`
+describes its build arguments, which `--set nemo-rl-base.args.<NAME>=<value>`
+passes.
 
 ```bash
-docker run --rm --entrypoint bash nvcr.io/nvidia/nemo-rl:<candidate-tag> -c '
+NEMO_RL_COMMIT=<commit> NEMO_GYM_COMMIT=<commit> docker buildx bake --load \
+  --set '*.platform=linux/amd64' \
+  --set nemo-rl-base.tags=nemo-rl-base:candidate \
+  --set nemo-gym-base.tags=nemo-gym-base:candidate \
+  nemo-rl-base nemo-gym-base
+
+docker run --rm --entrypoint bash nemo-rl-base:candidate -c '
   set -e
   /opt/nemo_rl_venv/bin/python -c "import platform, ray; assert (platform.python_version(), ray.__version__) == (\"3.13.14\", \"2.58.0\")"
+  test -f /opt/nemo-rl/examples/converters/convert_megatron_to_hf.py
   test -f /opt/nemo-rl/examples/converters/convert_dcp_to_hf.py
   for actor in models.policy.workers.automodel_policy_worker.AutomodelPolicyWorker \
       models.policy.workers.megatron_policy_worker.MegatronPolicyWorker environments.nemo_gym.NemoGym; do
@@ -277,27 +286,27 @@ docker run --rm --entrypoint bash nvcr.io/nvidia/nemo-rl:<candidate-tag> -c '
   done
   git -C /opt/nemo-rl/3rdparty/Gym-workspace/Gym rev-parse HEAD'
 
-docker run --rm --entrypoint bash nvcr.io/nvidia/nemo-gym:<candidate-tag> -c '
+docker run --rm --entrypoint bash nemo-gym-base:candidate -c '
   set -e
-  /opt/nemo_gym_venv/bin/python -c "import platform, ray; from importlib.metadata import version; assert (platform.python_version(), ray.__version__, version(\"vllm\")) == (\"3.13.14\", \"2.58.0\", \"0.29.0\")"
+  /opt/nemo_gym_venv/bin/python -c "import platform, tomllib; from packaging.requirements import Requirement; assert platform.python_version() == \"3.13.14\"; project = tomllib.load(open(\"/opt/nemo-gym/pyproject.toml\", \"rb\"))[\"project\"]; listed = [*project.get(\"dependencies\", []), *(d for extra in project.get(\"optional-dependencies\", {}).values() for d in extra)]; rays = [r for r in map(Requirement, listed) if r.name == \"ray\"]; assert rays and all(r.specifier.contains(\"2.58.0\") for r in rays), rays"
   for command in run aggregate profile health-check reverify compare; do
     gym eval "$command" --help >/dev/null
   done
   echo OK'
 ```
 
-NeMo-RL trains with the Gym commit it vendors, which the first command prints,
-while Gym stages run the standalone release. In v0.8.0 both are Gym v0.7.0
-(`1f8afc71`). When they differ, diff the resource servers between them before
-attributing a training-versus-evaluation difference to the model:
+NeMo-Gym's Ray range must include `2.58.0`, which `Dockerfile.nemo-gym`
+installs. `nvflow-nemo-rl` puts `NEMO_GYM_COMMIT` in place of the Gym copy
+NeMo-RL vendors, which the first `docker run` prints, so training and the Gym
+stages run the same Gym. NeMo-RL installs that copy editable, so its Gym
+environment keeps the packages it built for its own copy; when the two commits
+are far apart, compare their dependency pins before moving either:
 
 ```bash
-git -C <gym-checkout> diff --stat <vendored-commit> <gym-release-tag> -- resources_servers/
+git -C <gym-checkout> diff <vendored-commit> <NEMO_GYM_COMMIT> -- pyproject.toml uv.lock
 ```
 
-Then update the bases of `nvflow-nemo-rl` and `nvflow-nemo-gym` (the
-`NEMO_RL_IMAGE` and `NEMO_GYM_IMAGE` defaults in `docker-bake.hcl` and the
-matching `ARG` defaults in `Dockerfile.nemo-rl` and `Dockerfile.nemo-gym`),
-their tags in `docker-bake.hcl`, the expected versions in
-`Dockerfile.nemo-gym`, and the tags in `cluster_configs/`,
+Then update `NEMO_RL_COMMIT` and `NEMO_GYM_COMMIT` in `docker-bake.hcl` and the
+matching `ARG` defaults in `Dockerfile.nemo-rl` and `Dockerfile.nemo-gym`, the
+expected versions in `Dockerfile.nemo-gym`, and the tags in `cluster_configs/`,
 `ci/trivy-images.txt`, and the docs.

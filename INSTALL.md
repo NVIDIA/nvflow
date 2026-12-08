@@ -78,7 +78,7 @@ clean clone:
 
 ```bash
 export REGISTRY=<registry-host>/<namespace>  # a registry your target can pull from
-scripts/build_images.sh nemo-skills nemo-rl nemo-gym vllm-0-29-0  # add sglang-0-5-17 for SGLang workflows
+scripts/build_images.sh nemo-skills nemo-rl nemo-gym vllm-0-32-0  # add sglang-0-5-17 for SGLang workflows
 ```
 
 The builds take hours. Each image builds for both amd64 and arm64, so an amd64

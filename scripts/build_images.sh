@@ -25,7 +25,7 @@ Build and push NVFlow's custom images for linux/amd64 and linux/arm64, one Bake
 target at a time. Logs each build, verifies each pushed manifest, and stops at
 the first failure.
 
-  TARGET      Bake targets, in order (default: nemo-skills nemo-rl nemo-gym vllm-0-29-0
+  TARGET      Bake targets, in order (default: nemo-skills nemo-rl nemo-gym vllm-0-32-0
               sglang-0-5-17 nvflow-client)
   --serial    Also build one platform at a time, then join both into the target's
               tag. Use it on hosts with limited CPU or memory.
@@ -63,7 +63,7 @@ while (($#)); do
     *) targets+=("$1"); shift ;;
   esac
 done
-((${#targets[@]})) || targets=(nemo-skills nemo-rl nemo-gym vllm-0-29-0 sglang-0-5-17 nvflow-client)
+((${#targets[@]})) || targets=(nemo-skills nemo-rl nemo-gym vllm-0-32-0 sglang-0-5-17 nvflow-client)
 for platform in "${platforms[@]}"; do
   [[ $platform == linux/amd64 || $platform == linux/arm64 ]] || fail "--platform must be linux/amd64 or linux/arm64"
 done
