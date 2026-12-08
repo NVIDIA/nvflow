@@ -104,6 +104,13 @@ _STAGE_TYPES = {
             _TRAINING_DOCUMENTATION,
         ),
         SharedStageType(
+            "nemo_rl.render_sft_data",
+            "nvflow.stages.nemo_rl.render_sft_data",
+            "RenderSFTDataStage",
+            "Render tool-calling SFT records once with the model's chat template.",
+            _TRAINING_DOCUMENTATION,
+        ),
+        SharedStageType(
             "nemo_rl.sft",
             "nvflow.stages.nemo_rl.sft",
             "SFTStage",

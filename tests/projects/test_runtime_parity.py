@@ -37,7 +37,10 @@ from nvflow.integrations.nemo_gym.environments import (
     training_environments,
 )
 from nvflow.integrations.nemo_gym.operations import normalize_rollout_operation
-from nvflow.integrations.nemo_rl.checkpoint_converter import build_dcp_conversion_script
+from nvflow.integrations.nemo_rl.checkpoint_converter import (
+    build_conversion_script,
+    build_dcp_conversion_script,
+)
 from nvflow.stages.nemo_gym import CollectRolloutsStage
 from nvflow.stages.nemo_rl.grpo import GRPOStage
 
@@ -374,16 +377,37 @@ def test_fsdp_conversion_runs_only_nemo_tools() -> None:
     assert '--cast-dtype "$PRECISION"' in script
 
 
+def test_megatron_conversion_runs_nemo_rls_converter_on_the_steps_run_config() -> None:
+    script = build_conversion_script("/run/checkpoints/step_20", "/hf/step_20", "/hf_models/base")
+
+    assert "nvflow" not in script
+    assert "examples/converters/convert_megatron_to_hf.py" in script
+    assert '--config "$STEP_DIR/config.yaml"' in script
+    assert '--megatron-ckpt-path "$WEIGHTS_DIR"' in script
+    assert "--no-strict" not in script
+    assert 'cp "$BASE_MODEL/$name" "$HF_OUTPUT/$name"' in script
+    assert "--no-strict" in build_conversion_script("/s", "/h", "/b", strict=False)
+
+
 @pytest.mark.requires_nemo
-@pytest.mark.parametrize("checkpoint_format", ["megatron", "fsdp"])
-def test_checkpoint_conversion_command_is_valid_bash(checkpoint_format: str) -> None:
+@pytest.mark.parametrize(
+    ("checkpoint_format", "conversion"),
+    [
+        ("megatron", {"num_gpus": 1}),
+        ("megatron", {"num_gpus": 1, "strict": False}),
+        ("fsdp", {"num_gpus": 1}),
+    ],
+)
+def test_checkpoint_conversion_command_is_valid_bash(
+    checkpoint_format: str, conversion: dict[str, Any]
+) -> None:
     from nvflow.integrations.nemo_rl import checkpoints
 
     config: dict[str, Any] = {
         "checkpoint_path": "/workspace/training/model-run",
         "format": checkpoint_format,
         "base_model": "/hf_models/Qwen/Qwen3-4B",
-        "conversion": {"num_gpus": 1},
+        "conversion": conversion,
     }
     _, planned = checkpoints.plan_checkpoint_conversion(
         config, 20, "test-cluster", "checkpoint-eval", None
@@ -410,7 +434,7 @@ def test_checkpoint_plan_uses_resolved_megatron_source(monkeypatch) -> None:
 
     monkeypatch.setattr(
         "nvflow.integrations.nemo_rl.checkpoint_converter.build_conversion_script",
-        lambda source, output, model: f"convert {source} {output} {model}",
+        lambda source, output, model, strict: f"convert {source} {output} {model} strict={strict}",
     )
     _, planned = checkpoints.plan_checkpoint_conversion(
         config,
@@ -420,7 +444,22 @@ def test_checkpoint_plan_uses_resolved_megatron_source(monkeypatch) -> None:
         None,
     )
     assert str(expected_source) in planned.commands[0].command
+    assert "strict=True" in planned.commands[0].command
     assert checkpoints.describe_checkpoint_source(config, 20).source_path == expected_source
+
+
+@pytest.mark.requires_nemo
+def test_checkpoint_conversion_strict_takes_only_true_or_false() -> None:
+    from nvflow.integrations.nemo_rl import checkpoints
+
+    config: dict[str, Any] = {
+        "checkpoint_path": "/workspace/training/model-run",
+        "format": "megatron",
+        "base_model": "/hf_models/Qwen/Qwen3-4B",
+        "conversion": {"strict": "false"},
+    }
+    with pytest.raises(ValueError, match="conversion.strict"):
+        checkpoints.plan_checkpoint_conversion(config, 20, "test-cluster", "checkpoint-eval", None)
 
 
 @pytest.mark.requires_nemo

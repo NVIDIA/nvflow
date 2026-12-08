@@ -31,6 +31,7 @@ TRAINING_STAGE_TYPES = {
     "data.train_validation_split": "TrainValidationSplitStage",
     "nemo_gym.train_validation_split": "TrainValidationSplitStage",
     "nemo_rl.grpo": "GRPOStage",
+    "nemo_rl.render_sft_data": "RenderSFTDataStage",
     "nemo_rl.sft": "SFTStage",
 }
 SFT_CONFIG = {"training_data": "/data/train.jsonl", "output_dir": "/out", "model_name": "model"}

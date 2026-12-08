@@ -503,7 +503,8 @@ def test_shared_stage_types_are_discoverable_from_platform_catalog() -> None:
     assert training.exit_code == 0
     assert "nemo_rl.sft" in training.output
     assert "nemo_rl.grpo" in training.output
-    assert "Total: 2 shared stage types" in training.output
+    assert "nemo_rl.render_sft_data" in training.output
+    assert "Total: 3 shared stage types" in training.output
     missing_namespace = runner.invoke(
         cli.app,
         ["list-stage-types", "--namespace", "unknown"],

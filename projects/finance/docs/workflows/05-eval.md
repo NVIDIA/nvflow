@@ -654,6 +654,7 @@ stages:
 | `checkpoint_path` | path | Base path to training checkpoints |
 | `format` | str | Must match the checkpoint's training backend: `"megatron"` (SFT, finance_sec_search GRPO, production) or `"fsdp"` (equivalence_llm_judge GRPO demo) |
 | `base_model` | path | HF model the checkpoint was trained from; required to convert a Megatron checkpoint |
+| `conversion` | mapping | Conversion job settings: `num_gpus` (default: a whole node), and `strict: false` for a Megatron checkpoint that lacks tensors its base model has, such as an MTP layer training turned off |
 | `baseline_model` | path | HF model path for baseline comparison |
 | `preset` | str | Serving profile from `eval/eval_presets.yaml` |
 | `benchmarks` | list[str] | Catalog entries to run; defaults to `[secque, financebench]` |
@@ -663,8 +664,10 @@ stages:
 
 1. Reads the benchmarks at `eval_data_root`. It prepares no data itself, so run
    the evaluation workflow's `eval_data` stage first.
-2. For each step in `eval_steps`, submits a conversion job, then evaluates the
-   converted HF model. Conversion skips itself if the HF model already exists.
+2. For each step in `eval_steps`, submits a conversion job that runs the
+   converter NeMo-RL ships (`convert_megatron_to_hf.py` or
+   `convert_dcp_to_hf.py`), then evaluates the converted HF model. Conversion
+   skips itself if the HF model already exists.
 3. Evaluates the `baseline_model` for comparison, when set.
 
 #### Output Structure
@@ -763,6 +766,9 @@ there use 8 GPUs or more.
 - Verify `base_model` points at the HF model the checkpoint was trained from
 - Check conversion logs
 - Ensure `conversion.num_gpus` clears the cluster's per-job GPU minimum
+- If a Megatron export reports tensors "from the original checkpoint were not
+  written", the checkpoint lacks tensors its base model has, such as an MTP
+  layer training turned off; set `conversion.strict: false`
 
 #### Low Scores
 

@@ -374,9 +374,9 @@ class BlockLauncherDependencies(importlib.abc.MetaPathFinder):
         return None
 
 sys.meta_path.insert(0, BlockLauncherDependencies())
-import nvflow.integrations.nemo_rl.checkpoint_converter
 import nvflow.stages.data.dataset_splitter
 import nvflow.stages.data.split_contract
+import nvflow.stages.nemo_rl.render_sft_data_worker
 """
     subprocess.run([sys.executable, "-c", script], cwd=PROJECT_ROOT, check=True)
 

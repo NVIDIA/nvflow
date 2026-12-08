@@ -12,12 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-"""Megatron and DCP (FSDP) → HuggingFace checkpoint conversion.
+"""Megatron and DCP (FSDP) → HuggingFace checkpoint conversion scripts.
 
-Megatron conversion runs in this module (via CLI or convert_checkpoint).
-FSDP conversion builds a bash script that resolves the run directory and
-runs NeMo-RL's convert_dcp_to_hf.py or Automodel's offline consolidation on
-the cluster.
+Each builder returns the bash a conversion job runs in the nemo-rl container,
+around the converters NeMo-RL ships there: convert_megatron_to_hf.py for
+Megatron, and convert_dcp_to_hf.py or Automodel's offline consolidation for FSDP.
 
 Usage (from eval stage):
     from nvflow.integrations.nemo_rl.checkpoint_converter import (
@@ -27,19 +26,7 @@ Usage (from eval stage):
     )
 """
 
-import argparse
-import sys
 from pathlib import Path
-
-from nvflow.utils import setup_logger
-
-logger = setup_logger(__name__)
-
-
-# ============================================================================
-# Core Conversion Logic (runs on cluster)
-# ============================================================================
-
 
 _BASE_MODEL_FILES = [
     # Tokenizer files (Bridge re-serializes via transformers, corrupting them)
@@ -56,111 +43,6 @@ _BASE_MODEL_FILES = [
     "config.json",
     "generation_config.json",
 ]
-
-
-def _copy_from_base(base_model_path: Path, hf_output_path: Path) -> None:
-    """Copy config and tokenizer files from the base model to the converted checkpoint.
-
-    Megatron Bridge re-serializes these files via transformers, which can
-    corrupt them (e.g. renaming fields, restructuring rope config).
-    Fine-tuning (SFT/GRPO) does not modify the architecture or tokenizer,
-    so the base model's files are canonical.
-    """
-    import shutil
-
-    copied = []
-    for name in _BASE_MODEL_FILES:
-        src = base_model_path / name
-        if src.exists():
-            shutil.copy2(src, hf_output_path / name)
-            copied.append(name)
-
-    if copied:
-        logger.info(f"Copied from base model: {', '.join(copied)}")
-
-
-def convert_checkpoint(
-    megatron_path: str | Path,
-    hf_output_path: str | Path,
-    model_name: str,
-) -> bool:
-    """
-    Convert Megatron checkpoint to HuggingFace format.
-
-    This function runs ON THE CLUSTER where paths are valid. It:
-    1. Checks if HF model already exists → skip (idempotent)
-    2. Checks if Megatron checkpoint exists → convert
-    3. Neither exists → error
-
-    Args:
-        megatron_path: Path to Megatron checkpoint (e.g., .../checkpoints/step_5000)
-        hf_output_path: Where to save HF model (e.g., .../hf_models/step_5000)
-        model_name: HF model name for tokenizer/architecture (e.g., "Qwen/Qwen3-14B")
-
-    Returns:
-        True if conversion was performed, False if skipped (already exists)
-
-    Raises:
-        FileNotFoundError: If Megatron checkpoint doesn't exist
-        RuntimeError: If conversion fails
-    """
-    megatron_path = Path(megatron_path)
-    hf_output_path = Path(hf_output_path)
-
-    logger.info("=" * 60)
-    logger.info("CHECKPOINT CONVERSION")
-    logger.info("=" * 60)
-    logger.info(f"Megatron:  {megatron_path}")
-    logger.info(f"HF output: {hf_output_path}")
-    logger.info(f"Model:     {model_name}")
-    logger.info("")
-
-    # Check 1: HF model already exists? Skip.
-    if (hf_output_path / "config.json").exists():
-        logger.info(f"✓ HF model already exists at {hf_output_path}")
-        logger.info("Skipping conversion (idempotent)")
-        return False
-
-    # Check 2: Megatron checkpoint exists?
-    weights_path = megatron_path / "policy" / "weights"
-    if not weights_path.exists():
-        raise FileNotFoundError(
-            f"Megatron checkpoint not found at {megatron_path}\nExpected: {weights_path}/"
-        )
-
-    # Convert Megatron → HuggingFace
-    logger.info("Converting Megatron checkpoint to HuggingFace format...")
-
-    # Import here to avoid loading nemo-rl when not needed
-    from nemo_rl.models.megatron.community_import import export_model_from_megatron
-
-    # hf_overrides is not passed here. Per-model HF config overrides (e.g. YaRN
-    # rope_scaling) are applied at serve time instead, through vLLM's
-    # --hf-overrides.
-    input_path = weights_path / "iter_0000000"
-    export_model_from_megatron(
-        hf_model_name=model_name,
-        input_path=str(input_path),
-        output_path=str(hf_output_path),
-        hf_tokenizer_path=model_name,
-        overwrite=False,
-    )
-
-    # Verify conversion succeeded
-    if not (hf_output_path / "config.json").exists():
-        raise RuntimeError(f"Conversion failed - {hf_output_path}/config.json not found")
-
-    _copy_from_base(Path(model_name), hf_output_path)
-
-    logger.info("")
-    logger.info(f"✓ Conversion complete: {hf_output_path}")
-    logger.info("=" * 60)
-    return True
-
-
-# ============================================================================
-# Helper Functions (used by eval stage)
-# ============================================================================
 
 
 def get_hf_output_paths(run_path: str | Path, step: int | str) -> tuple[Path, Path]:
@@ -209,19 +91,25 @@ def build_conversion_script(
     megatron_path: str | Path,
     hf_output_path: str | Path,
     model_name: str,
+    *,
+    strict: bool = True,
 ) -> str:
     """
-    Build a bash script that runs the conversion.
+    Build a bash script that converts one Megatron checkpoint step.
 
-    The script invokes this module as a CLI tool on the cluster.
-    Uses the Megatron Ray venv Python because the megatron package
+    The script runs NeMo-RL's convert_megatron_to_hf.py on the step's saved run
+    config, with the Megatron Ray venv Python because the megatron package
     (including megatron.bridge) is only installed there, not in
-    /opt/nemo_rl_venv/.
+    /opt/nemo_rl_venv/. It then copies the base model's config and tokenizer
+    files into the export.
 
     Args:
-        megatron_path: Path to Megatron checkpoint
+        megatron_path: Path to the checkpoint step (e.g., .../checkpoints/step_5000)
         hf_output_path: Where to save HF model
-        model_name: HF model name for tokenizer/architecture
+        model_name: HF model the checkpoint was trained from
+        strict: False passes --no-strict, which saves the export even when the
+            checkpoint lacks tensors the base model has, such as an MTP layer
+            that training turned off
 
     Returns:
         Bash script as a string
@@ -229,14 +117,44 @@ def build_conversion_script(
     from nvflow.execution.runtime import ray_venv_python_preamble
 
     megatron_preamble = ray_venv_python_preamble(MEGATRON_VENV_PYTHON, "mcore")
+    base_model_files = " ".join(_BASE_MODEL_FILES)
+    no_strict = "" if strict else " \\\n    --no-strict"
     script = f"""
-set -e
-{megatron_preamble}
+set -euo pipefail
 
-$CONVERT_PYTHON -m nvflow.integrations.nemo_rl.checkpoint_converter \\
-    --megatron-path "{megatron_path}" \\
-    --hf-output-path "{hf_output_path}" \\
-    --model-name "{model_name}"
+STEP_DIR="{megatron_path}"
+HF_OUTPUT="{hf_output_path}"
+BASE_MODEL="{model_name}"
+WEIGHTS_DIR="$STEP_DIR/policy/weights/iter_0000000"
+
+# Skip if already converted
+if [ -f "$HF_OUTPUT/config.json" ]; then
+    echo "HF model already exists at $HF_OUTPUT — skipping"
+    exit 0
+fi
+if [ ! -d "$WEIGHTS_DIR" ]; then
+    echo "ERROR: No Megatron checkpoint at $WEIGHTS_DIR" >&2
+    exit 1
+fi
+if [ ! -f "$STEP_DIR/config.yaml" ]; then
+    echo "ERROR: No run config at $STEP_DIR/config.yaml" >&2
+    exit 1
+fi
+
+{megatron_preamble}
+cd /opt/nemo-rl
+$CONVERT_PYTHON examples/converters/convert_megatron_to_hf.py \\
+    --config "$STEP_DIR/config.yaml" \\
+    --hf-model-name "$BASE_MODEL" \\
+    --megatron-ckpt-path "$WEIGHTS_DIR" \\
+    --hf-ckpt-path "$HF_OUTPUT"{no_strict}
+
+for name in {base_model_files}; do
+    if [ -f "$BASE_MODEL/$name" ]; then
+        cp "$BASE_MODEL/$name" "$HF_OUTPUT/$name"
+    fi
+done
+echo "Megatron conversion complete: $HF_OUTPUT"
 """
     return script
 
@@ -338,46 +256,3 @@ else
 fi
 """
     return script
-
-
-# ============================================================================
-# CLI Entry Point
-# ============================================================================
-
-
-def main():
-    parser = argparse.ArgumentParser(
-        description="Convert Megatron checkpoint to HuggingFace format"
-    )
-    parser.add_argument(
-        "--megatron-path",
-        help="Path to Megatron checkpoint (e.g., .../checkpoints/step_5000)",
-    )
-    parser.add_argument(
-        "--hf-output-path",
-        help="Where to save HF model (e.g., .../hf_models/step_5000)",
-    )
-    parser.add_argument(
-        "--model-name",
-        help="HF model name for tokenizer/architecture (e.g., Qwen/Qwen3-14B)",
-    )
-    args = parser.parse_args()
-
-    try:
-        if args.megatron_path:
-            convert_checkpoint(
-                megatron_path=args.megatron_path,
-                hf_output_path=args.hf_output_path,
-                model_name=args.model_name,
-            )
-        else:
-            parser.print_help()
-            return 1
-        return 0
-    except (FileNotFoundError, RuntimeError) as e:
-        logger.error(f"✗ ERROR: {e}")
-        return 1
-
-
-if __name__ == "__main__":
-    sys.exit(main())
