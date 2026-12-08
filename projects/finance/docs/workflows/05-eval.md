@@ -86,6 +86,38 @@ Checkpoint evaluation is configured directly in the training configs:
 | `sft/qwen3_14b.yaml` | `stages.eval` with `eval_steps: [2600, 5000, 7408]` |
 | `grpo/qwen3_4b.yaml` | `stages.eval` with `eval_steps: [10]`; `environments.finance_sec_search.eval` applies with `-e finance_sec_search` |
 
+### Finance QA grading
+
+FinanceBench and SECQue use the finance QA verifier in the NVFlow Gym image.
+The judge compares the full answer to the reference, including requested units,
+sign, and precision. If a policy prompt ends in the adapter instruction
+`Return the final number only.`, the judge sees the preceding question. The
+rollout keeps the original prompt and answer. For those rows,
+`answer_format_compliant` records whether the answer was a bare number, or a
+Boolean for Boolean references. Rows without this instruction have a null
+format metric.
+
+| Terminal judge rating | Meaning | Reward |
+| --- | --- | --- |
+| `[[2]]` | Correct | 1 |
+| `[[1]]` | Partially correct | `partial_reward`, default 0 |
+| `[[0]]` | Incorrect | 0 |
+
+Rollouts retain the primary `judge_rating` and each judge evaluation's verdict
+and parsing diagnostics. A missing, ambiguous, or truncated verdict earns zero
+and has a null rating. Gym's agent metrics include counts by verdict and the
+format compliance rate with its denominator. Set `partial_reward` in the QA
+resource server override to a value from 0 to 1 to change the reward for a
+partial answer.
+
+Rebuild the NVFlow `nemo-gym` image from this checkout before using the updated
+workflow. The finance entrypoint uses the existing Gym v0.7 equivalence-judge
+environment. For an existing v0.7 image, operators can instead mount both
+`finance_qa_*.py` files read-only into
+`/opt/nemo-gym/resources_servers/equivalence_llm_judge/`.
+To compare saved answers, run the finance `rejudge` stage into
+a fresh output directory with its `rollouts_dir` pointed at the original run.
+
 ## Usage
 
 ### Training + Evaluation (Recommended)
