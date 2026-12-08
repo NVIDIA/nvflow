@@ -5,9 +5,9 @@
 # Converts a Megatron or FSDP checkpoint to HuggingFace format.
 #
 # Supported backends:
-#   megatron (default): Megatron DCP checkpoints (.distcp shards)
-#                       Uses checkpoint_converter.py which auto-copies
-#                       tokenizer/config from the base model.
+#   megatron (default): Megatron DCP checkpoints (.distcp shards), through
+#                       NeMo-RL's convert_megatron_to_hf.py; the export gets
+#                       the base model's config and tokenizer files.
 #   fsdp:               FSDP (Automodel) checkpoints; auto-detects safetensors
 #                       or DCP through the shared conversion builder.
 #
@@ -24,6 +24,9 @@
 #   --output-dir PATH        Output path (default: ../manual_conversion/hf/step_N)
 #   --cluster NAME           Cluster config name (default: my_cluster)
 #   --num-gpus N             GPUs for conversion job (default: 4)
+#   --no-strict              megatron: save the export even when the checkpoint
+#                            lacks tensors the base model has, such as an MTP
+#                            layer that training turned off
 #
 # Examples:
 #   # Convert Megatron checkpoint (GSPO Qwen3-30B-A3B)
@@ -52,6 +55,7 @@ OUTPUT_DIR=""
 BACKEND="megatron"
 CLUSTER="my_cluster"
 NUM_GPUS=4
+STRICT=1
 
 while [[ $# -gt 0 ]]; do
     case $1 in
@@ -62,7 +66,8 @@ while [[ $# -gt 0 ]]; do
         --backend)         BACKEND="$2"; shift 2 ;;
         --cluster)         CLUSTER="$2"; shift 2 ;;
         --num-gpus)        NUM_GPUS="$2"; shift 2 ;;
-        -h|--help)         head -41 "$0" | tail -40; exit 0 ;;
+        --no-strict)       STRICT=0; shift ;;
+        -h|--help)         head -44 "$0" | tail -43; exit 0 ;;
         *)                 echo "Unknown option: $1" >&2; exit 1 ;;
     esac
 done
@@ -108,21 +113,25 @@ echo ""
 cd "$REPO_ROOT"
 
 if [[ "$BACKEND" == "megatron" ]]; then
-    # checkpoint_converter.py handles:
-    #   1. Megatron DCP -> HF weight conversion
-    #   2. Auto-copy tokenizer/config from base model (fixes Bridge corruption)
-    #   3. Idempotent skip if output already exists
-    CONVERT_CALL="convert_checkpoint("
-    CONVERT_CALL+="megatron_path=\\\"${STEP_PATH}\\\", "
-    CONVERT_CALL+="hf_output_path=\\\"${OUTPUT_DIR}\\\", "
-    CONVERT_CALL+="model_name=\\\"${MODEL_NAME}\\\")"
+    # Same builder as automated evaluation.
+    FULL_CMD="$(
+        PYTHONPATH="${REPO_ROOT}" \
+            uv run --no-sync python - \
+            "${STEP_PATH}" "${OUTPUT_DIR}" "${MODEL_NAME}" "${STRICT}" <<'PY'
+import sys
 
-    # MegatronPolicyWorker Ray venv has the mcore extra; PYTHONPATH exposes the
-    # NVFlow runtime.
-    MCORE_VENV_PYTHON="/opt/ray_venvs/nemo_rl.models.policy.workers.megatron_policy_worker.MegatronPolicyWorker/bin/python"
-    FULL_CMD="export PYTHONPATH=/nemo_run/code:\${PYTHONPATH:-} \
-        && ${MCORE_VENV_PYTHON} -c \
-        \"from nvflow.integrations.nemo_rl.checkpoint_converter import convert_checkpoint; ${CONVERT_CALL}\""
+from nvflow.integrations.nemo_rl.checkpoint_converter import build_conversion_script
+
+print(
+    build_conversion_script(
+        megatron_path=sys.argv[1],
+        hf_output_path=sys.argv[2],
+        model_name=sys.argv[3],
+        strict=sys.argv[4] == "1",
+    ).strip()
+)
+PY
+    )"
 else
     # Same format-detecting builder as automated evaluation.
     FULL_CMD="$(

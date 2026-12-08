@@ -114,6 +114,7 @@ def render_and_convert(
     extra_record_fields: dict[str, Any] | None = None,
     extra_record_field_mappers: dict[str, str] | None = None,
     system_role: str = "system",
+    fail_on_duplicate_prompts: bool = False,
 ) -> int:
     """Render prompts and convert SDG JSONL to Responses API format.
 
@@ -136,6 +137,9 @@ def render_and_convert(
             fields.
         system_role: Chat role used for the system-instruction message
             (default ``"system"``). See :func:`to_responses_api`.
+        fail_on_duplicate_prompts: Raise on a row that renders the same prompt
+            as an earlier one, instead of dropping it, for callers that need a
+            reply for every row.
 
     Returns:
         Number of records converted.
@@ -149,12 +153,13 @@ def render_and_convert(
     # They occur when the source corpus holds the same content under different
     # provenance (e.g. identical 10-K text at two file_path0 values) and the
     # upstream sampler happens to pick more than one -- nondeterministic across
-    # runs. Keeping the first occurrence is safe: the rows differ only in
+    # runs. Keeping the first occurrence is safe there: the rows differ only in
     # provenance metadata, and generating duplicate questions from identical
-    # content is wasteful regardless.
+    # content is wasteful regardless. Callers that need a reply for every row,
+    # such as the rubric steps, fail instead with fail_on_duplicate_prompts.
     count = 0
     dropped_dups = 0
-    seen: set[str] = set()
+    seen: dict[str, str] = {}
     # Write to a temp sibling, then atomically replace -- callers (e.g.
     # submit_gym_generation) skip re-rendering when this output file already
     # exists and is non-empty, so a half-written file from a killed/timed-out
@@ -163,7 +168,7 @@ def render_and_convert(
     # truncated input downstream.
     tmp_output = output_path.with_suffix(output_path.suffix + ".tmp")
     with open(input_file) as fin, open(tmp_output, "w") as fout:
-        for line in fin:
+        for line_number, line in enumerate(fin, 1):
             line = line.strip()
             if not line:
                 continue
@@ -176,10 +181,17 @@ def render_and_convert(
             if inference_params:
                 result["responses_create_params"].update(inference_params)
             join_key = _canonical_input(result["responses_create_params"])
+            row = f"line {line_number}" + (f" (id {record['id']})" if "id" in record else "")
             if join_key in seen:
+                if fail_on_duplicate_prompts:
+                    tmp_output.unlink()
+                    raise ValueError(
+                        f"{input_file}: {row} renders the same prompt as {seen[join_key]}, "
+                        "so their replies couldn't be told apart"
+                    )
                 dropped_dups += 1
                 continue
-            seen.add(join_key)
+            seen[join_key] = row
             if extra_record_fields:
                 for k, v in extra_record_fields.items():
                     result.setdefault(k, v)
@@ -388,6 +400,11 @@ def main() -> int:
         help='Chat role for system-instruction messages (default "system", '
         'universal). Use "developer" only for gpt-oss/harmony models.',
     )
+    rc.add_argument(
+        "--fail_on_duplicate_prompts",
+        action="store_true",
+        help="Fail on a row that renders the same prompt as an earlier one instead of dropping it.",
+    )
 
     ex = subparsers.add_parser(
         "extract_generations",
@@ -416,6 +433,7 @@ def main() -> int:
             extra_record_fields=extra_fields,
             extra_record_field_mappers=field_mappers,
             system_role=args.system_role,
+            fail_on_duplicate_prompts=args.fail_on_duplicate_prompts,
         )
         print(f"Converted {n} records -> {args.output_file}")
     elif args.command == "extract_generations":

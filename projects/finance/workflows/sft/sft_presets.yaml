@@ -7,7 +7,9 @@
 # This is a FULL preset -- every parameter we pass is explicit.
 # Model configs (e.g., qwen3_4b.yaml) override model-specific values.
 #
-# Based on NeMo-RL's examples/configs/sft.yaml.
+# Based on NeMo-RL's examples/configs/sft.yaml at e96fe9e (2026-11-20).
+# Exponents keep a decimal point and a sign (1.0e-5), so they stay numbers in
+# the nemo_rl.sft stage, which reads presets as YAML 1.1.
 #
 # Deviations from the NeMo-RL example are marked with:
 #   [FINANCE] -- intentional change for our setup
@@ -41,18 +43,24 @@ presets:
     # SFT Algorithm Configuration
     # ========================================================================
     sft:
+      ## total number of steps to train will equal
+      ## min((max_num_epochs * len(train_dataloader)), max_num_steps)
       max_num_epochs: 1
+      # [FINANCE] Epochs bound training; the example caps its demo at 60 steps.
       max_num_steps: 1000000
+      # [FINANCE] The example validates every 10 steps of its demo.
       val_period: 100
       val_batches: 8
       val_global_batch_size: 32
       val_micro_batch_size: 1
       val_at_start: true
+      # [FINANCE] Validate the final weights.
       val_at_end: true
       seed: 42
-      # [FINANCE] Required by NeMo-RL >= bd8a540 schema. false = code default
-      # (unmask all assistant turns); matches prior implicit behavior.
       only_unmask_final: false
+      # SFT v2 + policy.megatron_cfg.checkpoint.async_save only: finalize async checkpoints
+      # at a later step boundary so the disk write overlaps training (see SFTConfig).
+      defer_async_checkpoint_finalize: false
 
     # ========================================================================
     # Checkpointing Configuration
@@ -62,11 +70,12 @@ presets:
       # [MANAGED] checkpoint_dir and checkpoint_must_save_by are set by
       # the nemo_rl.sft stage at runtime via CLI args.
       checkpoint_dir: "results/sft"
-      checkpoint_must_save_by: null
-      metric_name: "val:val_loss"
+      metric_name: "val:val_loss" # one of "val:" or "train:" followed by the metric name
       higher_is_better: false
+      # [FINANCE] The example keeps 3 checkpoints, saved every 10 steps of its demo.
       keep_top_k: 50
       save_period: 100
+      checkpoint_must_save_by: null
       save_optimizer: true
 
     # ========================================================================
@@ -74,24 +83,20 @@ presets:
     # ========================================================================
     policy:
       # [MANAGED] model_name is set by the nemo_rl.sft stage from hf_checkpoint_path.
-      model_name: null                 # e.g., "Qwen/Qwen3-4B"
+      model_name: null
       tokenizer:
-        name: ${policy.model_name}     # OmegaConf resolver -- resolved after ++policy.model_name override
-        # Passthrough: our data has pre-formatted <|im_start|> tags. This is the
-        # explicit form of NeMo-RL's COMMON_CHAT_TEMPLATES.passthrough_prompt_response
-        # (what chat_template=null resolved to before the schema required a string).
+        name: ${policy.model_name} ## specify if you'd like to use a tokenizer different from the model's default
+        # [FINANCE] Passthrough: our data is already rendered, with <|im_start|>
+        # tags or as nemo_rl.render_sft_data turns, which also need data.add_bos
+        # and data.add_eos false. The example's template is for SQuAD.
         chat_template: "{% for message in messages %}{{ message['content'] }}{% endfor %}"
-        chat_template_kwargs: null
-
+        chat_template_kwargs: null # can be used to pass kwargs to the chat template, e.g., enable_thinking=true
+      # [FINANCE] The example's batch and length are for its 1B demo.
       train_global_batch_size: 128
       train_micro_batch_size: 1
       max_total_sequence_length: 4096
       precision: "bfloat16"
-      max_grad_norm: 1.0
-      # [MANAGED] Auto-computed by the nemo_rl.sft stage from CP, TP, SP settings.
-      # Ensures sequences are padded for correct CP/SP splitting.
-      # User overrides to higher values (e.g., FP8 alignment) are preserved.
-      make_sequence_length_divisible_by: 1
+
       offload_optimizer_for_logprob: false
       # NeMo-RL requires both refit keys, though SFT never refits.
       offload_policy_before_refit: false
@@ -101,20 +106,31 @@ presets:
       # FSDP (Automodel) configuration (used when backend=fsdp)
       # ----------------------------------------------------------------------
       automodel_cfg:
-        env_vars: {}
+        # [MANAGED] The nemo_rl.sft stage enables the backend it trains with.
+        enabled: true
         checkpoint:
           model_save_format: "safetensors"
+          # Canonical Automodel modes: "false", "final", or "every".
           save_consolidated: "false"
-        cpu_offload: false
-        tensor_parallel_size: 1
-        context_parallel_size: 1
-        expert_parallel_size: 1
+          single_rank_consolidation: false
+          consolidation_timeout_minutes: 30
+        env_vars: {}
+        cpu_offload: False
         sequence_parallel: false
         activation_checkpointing: false
+        deterministic: false  # Bitwise-reproducible policy forward/backward; slower (sets CUBLAS_WORKSPACE_CONFIG, NVTE_ALLOW_NONDETERMINISTIC_ALGO=0)
+        tensor_parallel_size: 1
+        context_parallel_size: 1
+        # HSDP replicate dimension size for Automodel.
+        # Typically set to the number of nodes; set to 1 to disable HSDP.
+        dp_replicate_size: 1
         custom_parallel_plan: null
+        # Automodel kwargs passed to from_pretrained.
+        automodel_kwargs: {}
 
+        # LoRA (Low-Rank Adaptation) Configuration
         lora_cfg:
-          enabled: false
+          enabled: False
           target_modules: []
           exclude_modules: []
           match_all_linear: true
@@ -124,52 +140,112 @@ presets:
           dropout_position: "post"
           lora_A_init: "xavier"
           use_triton: true
+          restore_from: null
 
       dynamic_batching:
+        # [MANAGED] The nemo_rl.sft stage turns it off for the Megatron backend.
         enabled: false
-        train_mb_tokens: 4096
+        train_mb_tokens: ${mul:${policy.max_total_sequence_length}, ${policy.train_micro_batch_size}}
         sequence_length_round: 64
 
       sequence_packing:
-        enabled: false
-        train_mb_tokens: 4096
+        enabled: False
+        train_mb_tokens: ${mul:${policy.max_total_sequence_length}, ${policy.train_micro_batch_size}}
         algorithm: "modified_first_fit_decreasing"
+        microbatch_order: "packer"
         sequence_length_round: 64
+
+      # [MANAGED] Auto-computed by the nemo_rl.sft stage from CP, TP, SP settings.
+      # Ensures sequences are padded for correct CP/SP splitting.
+      # User overrides to higher values (e.g., FP8 alignment) are preserved.
+      make_sequence_length_divisible_by: 1
+      max_grad_norm: 1.0
+
+      # ----------------------------------------------------------------------
+      # FSDP Optimizer (PyTorch native, at policy level)
+      # ----------------------------------------------------------------------
+      optimizer:
+        name: "torch.optim.AdamW"
+        kwargs:
+          lr: 5.0e-6
+          weight_decay: 0.1
+          betas: [0.9, 0.98]
+          eps: 1.0e-5
+          # when using Automodel, we need to set foreach
+          # and fused to False
+          foreach: False
+          fused: False
 
       # ----------------------------------------------------------------------
       # Megatron configuration (used when backend=megatron)
       # ----------------------------------------------------------------------
       megatron_cfg:
-        env_vars: {}
-        empty_unused_memory_level: 1
-        activation_checkpointing: false
-        tensor_model_parallel_size: 1
-        pipeline_model_parallel_size: 1
-        context_parallel_size: 1
-        expert_model_parallel_size: 1
-        expert_tensor_parallel_size: 1
-        sequence_parallel: false
-        pipeline_dtype: "bfloat16"
-        num_layers_in_first_pipeline_stage: null
-        num_layers_in_last_pipeline_stage: null
-        freeze_moe_router: false
-        moe_router_dtype: "fp32"
-        moe_router_load_balancing_type: "none"
-        moe_aux_loss_coeff: 0.0
-        moe_router_bias_update_rate: 1e-3
-        moe_permute_fusion: false
-        apply_rope_fusion: true
-        bias_activation_fusion: true
-        layernorm_epsilon: 1e-6
-        defer_fp32_logits: false
-        moe_per_layer_logging: false
-        moe_enable_deepep: false
-        moe_token_dispatcher_type: "allgather"
-        moe_shared_expert_overlap: false
-        gradient_accumulation_fusion: false  # Required by v0.6.0 community_import.py
-        use_fused_weighted_squared_relu: false
+        # [MANAGED] The nemo_rl.sft stage enables the backend it trains with.
+        enabled: false
+        checkpoint:
+          async_save: false
+          ckpt_assume_constant_structure: false
+          parallel_read_threads: 4  # threads per rank reading torch_dist checkpoints; 1 = off
         use_fused_linear_logprobs: false
         fused_linear_logprobs_chunk_size: 256
+        force_reconvert_from_hf: False # Set to True to force reconvert of the model from Hugging Face
+        env_vars: {}
+        empty_unused_memory_level: 1
+        # Megatron-style manual GC: disable automatic Python GC and collect on every rank
+        # together every manual_gc_interval optimizer steps (a positive integer).
+        manual_gc: false
+        manual_gc_interval: 10
+        activation_checkpointing: false
+        # Clear the RoPE cache and MoE dispatcher tensors after training; see MegatronConfig.
+        clear_memory_caches_before_refit: false
+        # Training CUDA Graph settings; modules and warmup are inactive with impl "none".
+        cuda_graph_impl: "none"
+        cuda_graph_modules: []
+        cuda_graph_warmup_steps: 3
+        # Offload specific module activations to CPU (needs transformer_engine);
+        # optimizer_cpu_offload offloads optimizer states instead.
+        fine_grained_activation_offloading: false
+        offload_modules: null
+        # recompute_granularity controls activation checkpointing depth.
+        # "full": recompute all activations (default, max memory savings).
+        # "selective": recompute only specific modules (see recompute_modules).
+        # Only takes effect when activation_checkpointing: true.
+        recompute_granularity: "full"
+        # Modules to selectively recompute when recompute_granularity="selective";
+        # null defaults to ["core_attn"], and ["moe"] recomputes expert activations only.
+        recompute_modules: null
+        tensor_model_parallel_size: 1
+        expert_tensor_parallel_size: 1
+        expert_model_parallel_size: 1
+        pipeline_model_parallel_size: 1
+        context_parallel_size: 1
+        pipeline_dtype: ${policy.precision}
+        num_layers_in_first_pipeline_stage: null
+        num_layers_in_last_pipeline_stage: null
+        sequence_parallel: false
+        freeze_moe_router: false
+        moe_router_dtype: null
+        moe_router_load_balancing_type: "aux_loss"
+        moe_router_bias_update_rate: 1.0e-3
+        moe_permute_fusion: true
+        #gives ~20% training perf speedup with sequence packing
+        apply_rope_fusion: True
+        flash_attention_version: 2
+        # gives ~25% training perf speedup with sequence packing and apply_rope_fusion
+        bias_activation_fusion: True
+        defer_fp32_logits: False
+        reuse_logits_storage: false
+        fp32_lm_head: false # Emit fp32 logits from Megatron's LM head.
+        moe_per_layer_logging: False
+        moe_enable_deepep: false
+        moe_token_dispatcher_type: "alltoall"
+        moe_shared_expert_overlap: false
+        use_gloo_process_groups: false
+        # Collective timeout (minutes) for default, Megatron model-parallel, and
+        # replica groups. null = torch / Megatron default (10). Raise for slow I/O.
+        distributed_timeout_minutes: null
+        gradient_accumulation_fusion: false
+        use_fused_weighted_squared_relu: false
 
         peft:
           enabled: false
@@ -182,40 +258,45 @@ presets:
           lora_A_init_method: "xavier"
           lora_B_init_method: "zero"
           a2a_experimental: false
-          lora_dtype: null
-
-        fp8_cfg:
-          enabled: false
-          fp8: "e4m3"
-          fp8_recipe: "blockwise"
-          fp8_param: false
+          lora_dtype: None
+          restore_from: null
 
         optimizer:
-          optimizer: "adam"
+          optimizer: "adam" # When weight decay is set, it actually uses AdamW
           lr: 5.0e-6
-          min_lr: 5.0e-6
-          weight_decay: 0.01
+          min_lr: 4.9999e-6
+          weight_decay: 0.1 # When weight decay is set, it actually uses AdamW
           bf16: true
           fp16: false
           params_dtype: "float32"
+
+          #adam
           adam_beta1: 0.9
           adam_beta2: 0.98
-          adam_eps: 1e-5
+          adam_eps: 1.0e-5
+
+          #sgd
           sgd_momentum: 0.9
+
+          #distributed optimizer
           use_distributed_optimizer: true
           use_precision_aware_optimizer: true
-          clip_grad: 1.0
+
+          clip_grad: ${policy.max_grad_norm}
+
+          # optimizer cpu offload
           optimizer_cpu_offload: false
           optimizer_offload_fraction: 0.0
+          overlap_cpu_optimizer_d2h_h2d: false
 
         scheduler:
-          start_weight_decay: 0.01
-          end_weight_decay: 0.01
+          start_weight_decay: ${policy.megatron_cfg.optimizer.weight_decay}
+          end_weight_decay: ${policy.megatron_cfg.optimizer.weight_decay}
           weight_decay_incr_style: "constant"
-          lr_decay_style: "cosine"
+          lr_decay_style: "constant"
           lr_decay_iters: 1000
-          lr_warmup_iters: 100
-          lr_warmup_init: 1e-7
+          lr_warmup_iters: 50
+          lr_warmup_init: 4.9999e-6
 
         distributed_data_parallel_config:
           grad_reduce_in_fp32: false
@@ -224,67 +305,54 @@ presets:
           data_parallel_sharding_strategy: "optim_grads_params"
           use_custom_fsdp: false
 
-      # ----------------------------------------------------------------------
-      # FSDP Optimizer (PyTorch native, at policy level)
-      # ----------------------------------------------------------------------
-      optimizer:
-        name: "torch.optim.AdamW"
-        kwargs:
-          lr: 5.0e-6
-          weight_decay: 0.1
-          betas: [0.9, 0.98]
-          eps: 1e-5
-          foreach: false
-          fused: false
-
-      # ----------------------------------------------------------------------
-      # FSDP Scheduler (PyTorch native, at policy level)
-      # Default: Linear warmup (2000 steps) + Cosine annealing decay
-      # ----------------------------------------------------------------------
-      scheduler:
-        - name: "torch.optim.lr_scheduler.LinearLR"
-          kwargs:
-            start_factor: 0.033
-            end_factor: 1.0
-            total_iters: 2000
-        - name: "torch.optim.lr_scheduler.CosineAnnealingLR"
-          kwargs:
-            T_max: 100000
-            eta_min: 5.0e-7
-        - milestones: [0]
+        fp8_cfg:
+          enabled: false
+          fp8: "e4m3"
+          fp8_recipe: "blockwise"
+          fp8_param: false
 
     # ========================================================================
-    # Data Configuration (NeMo-RL main format)
+    # Data Configuration
     # ========================================================================
-    # train.data_path and validation.data_path are injected at runtime
-    # via ++data.train.data_path=... by the nemo_rl.sft stage.
-    # When no validation data, the nemo_rl.sft stage sets ++data.validation=null.
     data:
-      max_input_seq_length: 4096
+      backend: hf
+      max_input_seq_length: ${policy.max_total_sequence_length}
       add_bos: true
       add_eos: true
       add_generation_prompt: false
       shuffle: true
+      # [FINANCE] The example's demo loads with one worker.
       num_workers: 10
+      # [MANAGED] The nemo_rl.sft stage sets train.data_path and
+      # validation.data_path, or validation to null; both use default below.
       train: {}
       validation: {}
       default:
+        # [FINANCE] prepare_for_sft writes input and output fields.
         dataset_name: ResponseDataset
         input_key: input
         output_key: output
+        prompt_file: null
+        system_prompt_file: null
         processor: "sft_processor"
+        chat_key: "messages" # Key containing the ordered conversation messages.
 
     # ========================================================================
     # Logger Configuration
     # ========================================================================
-    # [MANAGED] log_dir is set by the nemo_rl.sft stage at runtime.
     logger:
+      # [MANAGED] log_dir is set by the nemo_rl.sft stage at runtime, and
+      # wandb_enabled from its wandb_mode; with W&B online, the stage also sets
+      # wandb.project and wandb.name.
       log_dir: "logs"
+      extra_backends: []  # LoggerInterface subclasses as "pkg.module.Class"
       wandb_enabled: false
-      swanlab_enabled: false
       tensorboard_enabled: true
       mlflow_enabled: false
+      swanlab_enabled: false
       monitor_gpus: true
+      # [FINANCE] Fixed names: data.train has no dataset_name for the example's
+      # names to interpolate.
       wandb:
         project: "finance-sft"
         name: "sft-training"
@@ -295,9 +363,10 @@ presets:
       mlflow:
         experiment_name: "finance-sft"
         run_name: "sft-training"
+        tracking_uri: "http://localhost:5000"
       gpu_monitoring:
-        collection_interval: 10
-        flush_interval: 10
+        collection_interval: 10  # How often to collect GPU usage metrics (in seconds)
+        flush_interval: 10  # How often to flush GPU usage metrics to the loggers (in seconds)
 
     # ========================================================================
     # Cluster Configuration
@@ -307,3 +376,4 @@ presets:
     cluster:
       gpus_per_node: 8
       num_nodes: 1
+      segment_size: null  # Nodes per NVLink domain segment for topology-aware alignment; null to disable

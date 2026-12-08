@@ -171,7 +171,10 @@ def _submit(
         for index, job in enumerate(exp.jobs):
             job.handle = f"slurm:///{1000 + index}/master/0"
 
-    def sbatch(_argv: Any, **kwargs: Any) -> Any:
+    def sbatch(argv: Any, **kwargs: Any) -> Any:
+        if argv[0] == "scontrol":
+            record("scontrol", argv[2], {"argv": argv})
+            return types.SimpleNamespace(returncode=0, stdout="", stderr="")
         record("sbatch", "cleanup", {"script": kwargs["input"]})
         return types.SimpleNamespace(returncode=0, stdout="Submitted batch job 1", stderr="")
 
@@ -183,6 +186,7 @@ def _submit(
     monkeypatch.setattr(exp_module, "run_exp", run_exp)
     monkeypatch.setattr(slurm_engine, "subprocess", types.SimpleNamespace(run=sbatch))
     monkeypatch.setattr(slurm_engine, "_clean_stale_experiments", lambda *_a, **_k: None)
+    monkeypatch.setattr(slurm_engine, "_prepare_log_dirs", lambda *_a, **_k: None)
     monkeypatch.setattr(slurm_engine, "discover_submission_receipt", lambda *_a, **_k: None)
     monkeypatch.setattr(
         nemo_skills_integration,
@@ -334,6 +338,10 @@ def test_grpo_managed_judge_lifecycle(tmp_path: Path, monkeypatch: pytest.Monkey
     assert "export NVFLOW_CHECKPOINT_SAVE_BY=99:23:45:00" in training["cmd"]
     assert judge["log_dir"].endswith("/training-logs")
     assert judge["sbatch_kwargs"] == {"time": "100-00:00:00", "dependency_type": "after"}
+    assert sorted(call["name"] for call in calls if call["via"] == "scontrol") == [
+        "JobId=1000",
+        "JobId=1001",
+    ]
     assert "SERVER_HOST=$(hostname)" in judge["cmd"]
     assert excluded_jobs == {"slurm:///1001/master/0"}
     assert len(cleanup) == 1

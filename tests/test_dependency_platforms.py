@@ -487,10 +487,9 @@ def test_nemo_rl_required_config_contracts() -> None:
 
     sft = OmegaConf.load(workflow_root / "sft" / "sft_presets.yaml")
     sft_policy = sft.presets["sft-base"].policy
-    assert sft_policy.automodel_cfg.checkpoint == {
-        "model_save_format": "safetensors",
-        "save_consolidated": "false",
-    }
+    sft_checkpoint = sft_policy.automodel_cfg.checkpoint
+    assert sft_checkpoint.model_save_format == "safetensors"
+    assert sft_checkpoint.save_consolidated == "false"
     for policy in (grpo_policy, sft_policy):
         assert policy.offload_policy_before_refit is False
         assert policy.offload_optimizer_for_refit is True

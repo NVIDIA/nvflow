@@ -50,7 +50,7 @@ CATALOG = {
         "config_paths": ["resources_servers/finance/config.yaml"],
         "agent_name": "finance_agent",
         "repeats": 3,
-        "output_name": "fabv1_noweb",
+        "output_name": "fabv1_rerun",
         "models": {"policy": {"gym_model": {"vllm_serve_kwargs": {"max_model_len": 131072}}}},
     },
 }
@@ -211,10 +211,10 @@ def test_output_name_names_the_directory_and_the_job(monkeypatch):
     run_gym_eval_matrix(build_gym_model_config(_model_config()), "cluster", "exp")
 
     by_name = {c["expname"]: c for c in calls}
-    assert set(by_name) == {"exp-secque", "exp-fabv1_noweb"}
-    assert by_name["exp-fabv1_noweb"]["config"]["output_dir"].endswith("/fabv1_noweb")
+    assert set(by_name) == {"exp-secque", "exp-fabv1_rerun"}
+    assert by_name["exp-fabv1_rerun"]["config"]["output_dir"].endswith("/fabv1_rerun")
     # The catalog key is what the environment is still called inside the job.
-    assert list(by_name["exp-fabv1_noweb"]["config"]["environments"]) == ["fabv1"]
+    assert list(by_name["exp-fabv1_rerun"]["config"]["environments"]) == ["fabv1"]
 
 
 @pytest.mark.requires_nemo
@@ -223,10 +223,10 @@ def test_benchmark_repeat_count_does_not_change_outer_chunks(monkeypatch):
     run_gym_eval_matrix(build_gym_model_config(_model_config()), "cluster", "exp")
 
     repeats = {c["expname"]: c["config"]["rollout"]["num_repeats"] for c in calls}
-    assert repeats == {"exp-secque": 5, "exp-fabv1_noweb": 3}
+    assert repeats == {"exp-secque": 5, "exp-fabv1_rerun": 3}
     assert {c["expname"]: c["config"]["rollout"]["num_chunks"] for c in calls} == {
         "exp-secque": 1,
-        "exp-fabv1_noweb": 1,
+        "exp-fabv1_rerun": 1,
     }
 
 
@@ -246,7 +246,7 @@ def test_benchmark_can_override_or_disable_campaign_blade(monkeypatch):
         "enabled": False,
         "command": "blade default",
     }
-    assert by_name["exp-fabv1_noweb"] == {
+    assert by_name["exp-fabv1_rerun"] == {
         "enabled": True,
         "command": "blade fabv1",
     }
@@ -258,13 +258,13 @@ def test_benchmark_policy_profile_layers_over_the_model(monkeypatch):
     run_gym_eval_matrix(build_gym_model_config(_model_config()), "cluster", "exp")
 
     policies = {c["expname"]: c["config"]["rollout"]["models"]["policy"] for c in calls}
-    assert policies["exp-fabv1_noweb"]["gym_model"]["vllm_serve_kwargs"]["max_model_len"] == 131072
+    assert policies["exp-fabv1_rerun"]["gym_model"]["vllm_serve_kwargs"]["max_model_len"] == 131072
     assert policies["exp-secque"]["gym_model"]["vllm_serve_kwargs"]["max_model_len"] == 40960
-    assert policies["exp-fabv1_noweb"]["num_gpus"] == 4  # model default is kept
+    assert policies["exp-fabv1_rerun"]["num_gpus"] == 4  # model default is kept
 
 
 @pytest.mark.requires_nemo
-def test_eval_uses_canonical_native_report_for_one_repeat(monkeypatch):
+def test_eval_leaves_its_metrics_to_gym_and_nvflow_metrics(monkeypatch):
     calls = _capture_rollout(monkeypatch)
     config = build_gym_model_config(_model_config())
     config["environments"] = {
@@ -276,7 +276,7 @@ def test_eval_uses_canonical_native_report_for_one_repeat(monkeypatch):
     }
     run_gym_eval_matrix(config, "cluster", "exp")
 
-    assert calls[0]["kwargs"]["report_module"].endswith(".eval_aggregate")
+    assert "report_module" not in calls[0]["kwargs"]
 
 
 @pytest.mark.parametrize("max_output_tokens", [65536, 128000])

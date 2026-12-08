@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -28,6 +29,7 @@ from nvflow.execution import (
     DependencyPlan,
     ResolvedTarget,
     ResourceRequest,
+    ServicePlan,
     TargetBinding,
     TaskPlan,
 )
@@ -37,10 +39,13 @@ from nvflow.execution.engines.slurm import (
     DirectSlurmEngine,
     _apply_resources,
     _clean_stale_experiments,
+    _clear_service_readiness,
+    _disable_requeue,
     _gpus_per_node,
     _grouped_handles,
     _grouped_task,
     _job_groups,
+    _prepare_log_dirs,
     _submission_order,
     _submit_task,
 )
@@ -55,6 +60,7 @@ def _job(
     command: str = "true",
     grouped: bool = True,
     stage: str = "checks",
+    log_dir: str | None = None,
 ) -> TaskPlan:
     name = task_id.split(".")[0]
     return TaskPlan(
@@ -67,7 +73,7 @@ def _job(
         dependencies=tuple(DependencyPlan(upstream) for upstream in after),
         parameters={
             "expname": f"run-{name}",
-            "log_dir": f"/out/checks/{name}/logs",
+            "log_dir": log_dir or f"/out/checks/{name}/logs",
             SLURM_GROUP_JOBS: grouped,
         },
     )
@@ -86,9 +92,21 @@ def test_a_chain_in_one_container_runs_as_one_job() -> None:
     assert (job.task_id, job.stage, job.dependencies) == ("split.0", "checks", ())
     assert job.parameters == {
         "expname": "run-split",
-        "log_dir": "/out/checks/logs",
+        "log_dir": "/out/checks/render/logs",
         "slurm_cleanup_experiments": (),
     }
+
+
+def test_a_grouped_job_never_logs_into_a_folder_no_task_declared() -> None:
+    # A native Gym rollout refuses to run when its output folder has a logs folder.
+    analyze = _job("analyze.0", log_dir="/out/generation/jobs/job-1-analyze-rollouts/logs")
+    parse = _job("parse.0", after=("analyze.0",), log_dir="/out/generation/parse-logs")
+
+    [group] = _job_groups((analyze, parse))
+
+    assert _grouped_task(group).parameters["log_dir"] == (
+        "/out/generation/jobs/job-1-analyze-rollouts/logs"
+    )
 
 
 def test_a_grouped_jobs_handle_is_filed_under_every_stage_it_ran() -> None:
@@ -386,6 +404,275 @@ def test_declared_stale_experiments_use_remote_tunnel(
     assert commands == [
         "rm -rf -- /remote/jobs/experiments/stage-one /remote/jobs/experiments/stage-two"
     ]
+
+
+def _logged_task(task_id: str, **parameters: Any) -> TaskPlan:
+    return TaskPlan(
+        task_id=task_id,
+        stage="stage",
+        name=task_id,
+        operation="test",
+        parameters=parameters,
+    )
+
+
+def _mounted_target(monkeypatch: pytest.MonkeyPatch, host_root: str, *, remote: bool) -> None:
+    monkeypatch.setattr(
+        "nvflow.integrations.nemo_skills.load_target_config",
+        lambda _cluster: {"executor": "slurm", "mounts": [f"{host_root}:/workspace/outputs"]},
+    )
+    monkeypatch.setattr(
+        "nvflow.integrations.nemo_skills.launcher_is_remote",
+        lambda _config: remote,
+    )
+
+
+@pytest.mark.requires_nemo
+def test_every_slurm_log_folder_is_created_through_the_tunnel_before_submission(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    commands: list[str] = []
+
+    class Tunnel:
+        def run(self, command: str, *, hide: bool, warn: bool) -> SimpleNamespace:
+            commands.append(command)
+            folders = command.count("mkdir -p")
+            return SimpleNamespace(stdout="\n".join(f"{index}:Y" for index in range(folders)))
+
+    _mounted_target(monkeypatch, "/remote/out", remote=True)
+    monkeypatch.setattr("nemo_skills.pipeline.utils.cluster.get_tunnel", lambda _config: Tunnel())
+
+    _prepare_log_dirs(
+        (
+            _logged_task("convert", log_dir="/workspace/outputs/run/hf_models/convert-logs"),
+            _logged_task(
+                "collect", group_log_dirs={"collect": "/workspace/outputs/eval/logs", "other": None}
+            ),
+            _logged_task("train", slurm={"log_dir": "/workspace/outputs/run/logs"}),
+            _logged_task("analyze", log_dir="/workspace/outputs/eval/logs"),
+        ),
+        cluster="test",
+    )
+
+    [command] = commands
+    assert command.count("mkdir -p") == 3
+    for folder in (
+        "/remote/out/run/hf_models/convert-logs",
+        "/remote/out/eval/logs",
+        "/remote/out/run/logs",
+    ):
+        assert f"mkdir -p -- {folder} " in command
+
+
+@pytest.mark.requires_nemo
+def test_a_log_folder_slurm_cannot_write_stops_the_submission_by_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Tunnel:
+        def run(self, command: str, *, hide: bool, warn: bool) -> SimpleNamespace:
+            return SimpleNamespace(stdout="0:Y\n1:N")
+
+    _mounted_target(monkeypatch, "/remote/out", remote=True)
+    monkeypatch.setattr("nemo_skills.pipeline.utils.cluster.get_tunnel", lambda _config: Tunnel())
+
+    with pytest.raises(RuntimeError, match="/remote/out/closed/logs$"):
+        _prepare_log_dirs(
+            (
+                _logged_task("open", log_dir="/workspace/outputs/open/logs"),
+                _logged_task("closed", log_dir="/workspace/outputs/closed/logs"),
+            ),
+            cluster="test",
+        )
+
+
+@pytest.mark.requires_nemo
+def test_a_log_folder_under_a_folder_without_permissions_stops_a_local_submission(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if os.geteuid() == 0:
+        pytest.skip("root ignores folder permissions")
+    closed = tmp_path / "closed"
+    closed.mkdir()
+    closed.chmod(0o000)
+    _mounted_target(monkeypatch, str(tmp_path), remote=False)
+
+    try:
+        with pytest.raises(RuntimeError, match=f"{closed}/logs$"):
+            _prepare_log_dirs(
+                (
+                    _logged_task("open", log_dir="/workspace/outputs/open/logs"),
+                    _logged_task("closed", log_dir="/workspace/outputs/closed/logs"),
+                ),
+                cluster="test",
+            )
+    finally:
+        closed.chmod(0o755)
+    assert (tmp_path / "open" / "logs").is_dir()
+
+
+def test_tasks_without_log_folders_leave_the_target_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def load_target_config(_cluster: str) -> dict[str, Any]:
+        raise AssertionError("the target was read")
+
+    monkeypatch.setattr("nvflow.integrations.nemo_skills.load_target_config", load_target_config)
+
+    _prepare_log_dirs((_logged_task("plain"),), cluster="test")
+
+
+def _service_task(readiness: str) -> TaskPlan:
+    return TaskPlan(
+        task_id="stage.judge",
+        stage="stage",
+        name="judge",
+        operation="service",
+        services=(
+            ServicePlan(
+                name="judge",
+                task_id="stage.judge",
+                readiness=readiness,
+                consumer_task_id="stage.policy",
+            ),
+        ),
+    )
+
+
+@pytest.mark.requires_nemo
+def test_a_services_leftover_readiness_files_are_removed_locally(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    leftover = tmp_path / "judge_host.txt"
+    leftover.write_text("old-host:8000\n", encoding="utf-8")
+    unrelated = tmp_path / "train.jsonl"
+    unrelated.write_text("{}\n", encoding="utf-8")
+    monkeypatch.setattr(
+        "nvflow.integrations.nemo_skills.load_target_config",
+        lambda _cluster: {"executor": "none"},
+    )
+    monkeypatch.setattr(
+        "nvflow.integrations.nemo_skills.launcher_is_remote",
+        lambda _config: False,
+    )
+
+    _clear_service_readiness(
+        (
+            _service_task(f"files:{leftover},{tmp_path / 'never-written.txt'}"),
+            _service_task("after_start"),
+            _task(),
+        ),
+        cluster="test",
+    )
+
+    assert not leftover.exists()
+    assert unrelated.is_file()
+
+
+@pytest.mark.requires_nemo
+def test_a_services_readiness_files_are_removed_on_the_cluster(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    commands: list[str] = []
+
+    class Tunnel:
+        def run(self, command: str, *, hide: bool) -> None:
+            assert hide is True
+            commands.append(command)
+
+    monkeypatch.setattr(
+        "nvflow.integrations.nemo_skills.load_target_config",
+        lambda _cluster: {"executor": "slurm", "mounts": ["/lustre/runs:/workspace/runs"]},
+    )
+    monkeypatch.setattr(
+        "nvflow.integrations.nemo_skills.launcher_is_remote",
+        lambda _config: True,
+    )
+    monkeypatch.setattr(
+        "nemo_skills.pipeline.utils.cluster.get_tunnel",
+        lambda _config: Tunnel(),
+    )
+
+    _clear_service_readiness(
+        (
+            _service_task("files:/workspace/runs/grpo/judge_host_0.txt"),
+            _service_task("files:/workspace/runs/grpo/judge_host_1.txt"),
+        ),
+        cluster="test",
+    )
+
+    assert commands == [
+        "rm -f -- /lustre/runs/grpo/judge_host_0.txt /lustre/runs/grpo/judge_host_1.txt"
+    ]
+
+
+@pytest.mark.requires_nemo
+@pytest.mark.parametrize("first_exited", [0, 1])
+def test_requeueing_is_turned_off_for_each_job_through_the_tunnel_or_warned_about(
+    first_exited: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    commands: list[str] = []
+    warnings: list[str] = []
+
+    class Tunnel:
+        def run(self, command: str, *, hide: bool, warn: bool) -> SimpleNamespace:
+            assert (hide, warn) == (True, True)
+            commands.append(command)
+            exited = first_exited if len(commands) == 1 else 0
+            return SimpleNamespace(exited=exited, stderr="Access/permission denied")
+
+    monkeypatch.setattr("nvflow.integrations.nemo_skills.launcher_is_remote", lambda _config: True)
+    monkeypatch.setattr("nemo_skills.pipeline.utils.cluster.get_tunnel", lambda _config: Tunnel())
+    monkeypatch.setattr("nvflow.core.console.warning", warnings.append)
+
+    _disable_requeue(["2459012", "2459013"], {})
+
+    assert commands == [
+        "scontrol update JobId=2459012 Requeue=0",
+        "scontrol update JobId=2459013 Requeue=0",
+    ]
+    assert warnings == (
+        ["Slurm job 2459012 stays requeueable: Access/permission denied"] if first_exited else []
+    )
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [FileNotFoundError("scontrol"), subprocess.TimeoutExpired(["scontrol"], 30)],
+    ids=["no-scontrol", "timeout"],
+)
+def test_a_local_requeue_update_that_cannot_run_is_a_warning(
+    failure: Exception,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    warnings: list[str] = []
+
+    def run(*_args: Any, **_kwargs: Any) -> None:
+        raise failure
+
+    monkeypatch.setattr("nvflow.integrations.nemo_skills.launcher_is_remote", lambda _config: False)
+    monkeypatch.setattr("nvflow.execution.engines.slurm.subprocess.run", run)
+    monkeypatch.setattr("nvflow.core.console.warning", warnings.append)
+
+    _disable_requeue(["2459012", "2459013"], {})
+
+    assert [warning.split(":")[0] for warning in warnings] == [
+        "Slurm job 2459012 stays requeueable",
+        "Slurm job 2459013 stays requeueable",
+    ]
+
+
+def test_tasks_without_readiness_files_leave_the_cluster_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def unexpected(_cluster: str) -> dict[str, Any]:
+        raise AssertionError("no readiness file to remove")
+
+    monkeypatch.setattr("nvflow.integrations.nemo_skills.load_target_config", unexpected)
+
+    _clear_service_readiness((_service_task("after_start"), _task()), cluster="test")
 
 
 def test_a_substage_task_alone_in_its_job_submits_without_the_grouping_marker(

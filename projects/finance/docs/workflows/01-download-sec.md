@@ -544,10 +544,9 @@ The `cache_dir` in the `finance_sec_search` overlays must match the path this
 stage writes. A mismatch does not fail: the tool reports itself unavailable and
 the run still completes, just without filing search.
 
-- GRPO demo and `eval/demo`'s `fabv1` read the demo scope's cache
-- GRPO sp500 and `eval/baselines`' `fabv1` read the sp500 scope's cache
-- `fabv1` asks about companies beyond the demo tickers; the tool fetches those
-  from sec.gov on first use and adds them to the demo cache
+- GRPO demo reads the demo scope's cache
+- GRPO sp500 reads the sp500 scope's cache
+- Evaluation reads no cache: `fabv1` calls its tools live
 
 #### Supplementary tickers
 

@@ -254,50 +254,25 @@ stages:
     dependent_jobs: 4 # chain 5 jobs (~50 steps)
     wandb_mode: online
     preset: "grpo-base"
+    # grpo-base carries grpo_nanov3.yaml's GRPO, loss and Megatron training
+    # values; these are Nano's own.
     overrides:
       data:
         shuffle: false
       grpo:
         num_prompts_per_step: 128 # PRODUCTION (global batch = 128 * 16 = 2048)
-        num_generations_per_prompt: 16 # nano-v3 ref (was 8); KEEP (GRPO group size)
-        max_num_epochs: 1
         max_num_steps: 300 # production (preset default 1000000)
-        val_period: 10
-        val_at_start: true
-        val_at_end: true
         val_batch_size: 256 # nano-v3 ref
-        val_num_generations_per_prompt: 4 # nano-v3 ref
-        overlong_filtering: true # nano-v3 ref (preset default false)
-        seq_logprob_error_threshold: 2 # nano-v3 ref (preset default null)
-        use_dynamic_sampling: false # follow ref (was true)
-        batch_multiplier: 1 # follow ref (was 2)
-      # Loss: canonical Nano-v3 recipe -- token-level GRPO + importance-sampling
-      # correction + on-policy KL approximation + DAPO asymmetric clip.
-      # Adopted from NeMo-RL's examples/nemo_gym/grpo_nanov3.yaml, which matches
-      # the loss used in Nemotron post-training. Replaces the prior GSPO setup.
-      loss_fn:
-        token_level_loss: true
-        sequence_level_importance_ratios: false
-        ratio_clip_min: 0.2
-        ratio_clip_max: 0.28
-        use_on_policy_kl_approximation: true
-        use_importance_sampling_correction: true
-        kl_input_clamp_value: null
-        kl_output_clamp_value: null
       checkpointing:
-        metric_name: "val:total_reward/mean" # nano-v3 ref (preset uses val:accuracy)
         # Eval reads step_20 after training, so every save_period checkpoint is
         # kept; crash-recovery saves cap work-loss and keep only the newest.
         save_period: 20
         keep_top_k: null
         ft_save_period: 5
         ft_keep_latest_k: 1
-        checkpoint_must_save_by: null # unset so it tracks the partition timeout
       policy:
         tokenizer:
           name: ${stages.training.hf_checkpoint_path}
-        # Nano supports 131K natively — no YaRN needed
-        hf_config_overrides: {}
         max_total_sequence_length: ${_train_seq_len}
         generation_batch_size: 64 # nano-v3 ref (preset=32)
         generation:
@@ -305,21 +280,14 @@ stages:
           port_range_high: 15000
           max_new_tokens: ${_train_seq_len}
           vllm_cfg:
-            async_engine: true
             tensor_parallel_size: 4
             gpu_memory_utilization: 0.5
             max_model_len: ${_train_seq_len}
-            enforce_eager: false
-            use_deep_gemm: false
-            expose_http_server: true
             http_server_serving_chat_kwargs:
-              enable_auto_tools: true
               tool_parser: qwen3_coder
               reasoning_parser: nano_v3
             reasoning_parser_plugin: /opt/nemo-rl/nemo_rl/models/generation/vllm/reasoning_parsers/nano_v3_reasoning_parser.py
           vllm_kwargs:
-            compilation_config:
-              backend: eager
             mamba_ssm_cache_dtype: float32
         train_global_batch_size: 2048 # PRODUCTION = 128 prompts * 16 gens (nano-v3 ref)
         # Megatron parallelism for MoE (128 GPU, PRODUCTION).
@@ -338,25 +306,10 @@ stages:
           context_parallel_size: 8
           expert_model_parallel_size: 32
           expert_tensor_parallel_size: 1
-          sequence_parallel: true
-          activation_checkpointing: true
           empty_unused_memory_level: 2
-          moe_token_dispatcher_type: alltoall
-          freeze_moe_router: true
-          bias_activation_fusion: false
-          defer_fp32_logits: true
-          moe_router_dtype: fp32
-          moe_router_load_balancing_type: none # "seq_aux_loss" causes logprob divergence
           moe_router_bias_update_rate: 1.0e-3
           moe_router_enable_expert_bias: true
-          moe_permute_fusion: true # ~20% training perf
-          moe_enable_deepep: false
-          moe_aux_loss_coeff: 0.0
-          moe_shared_expert_overlap: false
-          moe_per_layer_logging: true
           track_moe_metrics: true
-          apply_rope_fusion: true
-          gradient_accumulation_fusion: false
           env_vars: # NCCL flags for 16-node CP-ring stability
             NCCL_CUMEM_ENABLE: '0'
             NCCL_NET_GDR_LEVEL: '0' # stage CP-ring transport through host mem (fixes 16-node hang)
@@ -368,48 +321,15 @@ stages:
             NCCL_MAX_NCHANNELS: '8'
             NCCL_BUFFSIZE: '2097152'
           optimizer:
-            optimizer: adam
-            lr: 3.0e-6
-            min_lr: 3.0e-6
-            weight_decay: 0.0
-            bf16: true
-            fp16: false
-            params_dtype: float32
-            adam_beta1: 0.9
-            adam_beta2: 0.999
             adam_eps: 1.0e-8
-            clip_grad: 1.0
-            use_distributed_optimizer: true # shards optimizer state across DP ranks
-            use_precision_aware_optimizer: true # reduced-precision optimizer state (TE)
             optimizer_cpu_offload: true # PRODUCTION: offload optimizer to CPU (fits 80GB H100)
             optimizer_offload_fraction: 1.0
-          scheduler:
-            start_weight_decay: 0.0
-            end_weight_decay: 0.0
-            weight_decay_incr_style: constant
-            lr_decay_style: constant
-            lr_decay_iters: null
-            lr_warmup_iters: 10
-            lr_warmup_init: 3.0e-7
-          distributed_data_parallel_config:
-            grad_reduce_in_fp32: false
-            overlap_grad_reduce: true
-            overlap_param_gather: true
-            average_in_collective: false
-            use_custom_fsdp: false
-            data_parallel_sharding_strategy: optim_grads_params
         sequence_packing:
-          enabled: true
           train_mb_tokens: ${_train_seq_len} # = max_total_sequence_length
           logprob_mb_tokens: ${_train_seq_len}
-        logprob_chunk_size: 2048
         # = TP(4)*CP(8)*2 = 64 (grpo_nanov3 formula). Hardcoded because nvflow
         # lacks the ${mul:} resolver the reference uses; update if TP or CP change.
         make_sequence_length_divisible_by: 64
-        max_grad_norm: 1.0
-        offload_optimizer_for_logprob: false
-        optimizer: null # remove FSDP optimizer (megatron uses megatron_cfg.optimizer)
-        scheduler: null # remove FSDP scheduler (megatron uses megatron_cfg.scheduler)
       # Logger
       logger:
         wandb:

@@ -390,8 +390,8 @@ full-text index built by [Download SEC Filings](01-download-sec.md) and reads
 filing bodies from the downloaded corpus, so rollouts need no network.
 `sec_filing_search` looks up filing metadata by ticker, served from the cache
 that the download workflow's `prefetch_cache` warms. In evaluation, the agentic
-`fabv1` benchmark offers `sec_filing_search`, plus `web_search` in its `web`
-tool set, and the shipped checkpoint evals score only the QA benchmarks.
+`fabv1` benchmark offers `sec_filing_search` and `web_search`, and the shipped
+checkpoint evals score only the QA benchmarks.
 
 #### Image prerequisite
 
@@ -1135,7 +1135,7 @@ ${eval_output_dir}/
 │               ├── job-0-collect-rollouts/
 │               └── job-1-analyze-rollouts/
 │                   ├── outputs/                    # rollouts.jsonl, quality_summary.json, ...
-│                   ├── analysis/evaluation/metrics.json
+│                   ├── analysis/nvflow_metrics.json
 │                   ├── completion.json
 │                   └── logs/
 └── baseline/                              # Baseline model results (if configured)
@@ -1191,7 +1191,6 @@ Stdlib-only Python scripts that run inside Slurm containers:
 | `prompt_template_applier.py` | `utils/rl/` | Apply prompt templates and extract expected answers |
 | `responses_api_converter.py` | `utils/rl/` | Convert to NeMo-Gym Responses API format |
 | `dataset_splitter.py` | shared `nvflow.stages.data` | Stratified train/validation split |
-| `eval_aggregate.py` | `utils/rl/` | Render finance metrics from Gym artifacts |
 | `reward_profiles.py` | shared Gym integration | Normalize and select profiled data |
 
 See [GRPO Workflow](../workflows/06-grpo.md) for usage examples and configuration details.

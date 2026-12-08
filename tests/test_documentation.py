@@ -520,8 +520,10 @@ def test_scripts_follow_platform_project_and_test_ownership() -> None:
     converter = (PROJECT_ROOT / "projects/finance/scripts/convert_checkpoint_to_hf.sh").read_text(
         encoding="utf-8"
     )
-    assert "export PYTHONPATH=/nemo_run/code:" in converter
+    assert "/nemo_run/code" not in converter
+    assert "convert_checkpoint(" not in converter
     assert "from nvflow.integrations.nemo_rl.checkpoint_converter import" in converter
+    assert "build_conversion_script(" in converter
     assert "build_dcp_conversion_script" in converter
     assert 'RUN_ROOT="$(dirname "$CHECKPOINT_DIR")"' in converter
     assert '"${RUN_ROOT}" "${STEP_NUMBER}" "${OUTPUT_DIR}"' in converter
@@ -538,6 +540,8 @@ def test_scripts_follow_platform_project_and_test_ownership() -> None:
     assert "dtensor_policy_worker" not in converter_module
     assert "shard-*.safetensors" in converter_module
     assert "examples/converters/convert_dcp_to_hf.py" in converter_module
+    assert "examples/converters/convert_megatron_to_hf.py" in converter_module
+    assert "export_model_from_megatron" not in converter_module
     assert (
         converter_module.count('ray_venv_python_preamble(AUTOMODEL_VENV_PYTHON, "automodel")') == 2
     )

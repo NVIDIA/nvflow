@@ -80,11 +80,7 @@ stages:
           context_parallel_size: 8
           expert_tensor_parallel_size: 2
           layernorm_epsilon: 1.0e-5
-          moe_shared_expert_overlap: false
           mtp_num_layers: 1
-          mtp_loss_scaling_factor: 0.0
-          mtp_use_repeated_layer: false
-          mtp_detach_heads: false
         # TP(4) * CP(8) * 2 for sequence/context parallel padding.
         make_sequence_length_divisible_by: 64
       logger:

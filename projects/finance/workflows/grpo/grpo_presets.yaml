@@ -7,7 +7,10 @@
 # This is a FULL preset (like SFT) -- every parameter we pass is explicit.
 # Model configs (e.g., qwen3_4b.yaml) override model-specific values.
 #
-# Aligned with the NeMo-Gym example configs in the selected NeMo-RL image.
+# The GRPO, loss and Megatron training values follow NeMo-Gym's GRPO recipe,
+# examples/nemo_gym/grpo_nanov3.yaml, in NeMo-RL main as of Nov 20, 2026
+# (e96fe9e); its model-specific values (parallel layout, router bias, parsers)
+# stay in the model configs.
 #
 # Deviations from the NeMo-Gym example are marked with:
 #   [FINANCE] -- intentional change for our open-QA / finance setup
@@ -36,10 +39,15 @@ presets:
       val_period: 10
       val_at_start: true
       val_at_end: true
-      overlong_filtering: false
+      val_num_generations_per_prompt: 4
+      overlong_filtering: true
       max_val_samples: null # Inferred from validation dataset size
       val_batch_size: null
       seed: 42
+      async_grpo:
+        enabled: false
+        max_trajectory_age_steps: 1
+        max_generation_failures: 0
       use_dynamic_sampling: false
       dynamic_sampling_max_gen_batches: 10
       batch_multiplier: 1
@@ -50,7 +58,7 @@ presets:
         overlong_buffer_length: 128
         overlong_buffer_penalty: 1
         max_response_length: 32768 # Should match policy.max_total_sequence_length
-      seq_logprob_error_threshold: null
+      seq_logprob_error_threshold: 2
       reward_scaling:
         enabled: false
         source_min: 0.0
@@ -63,14 +71,15 @@ presets:
     loss_fn:
       reference_policy_kl_penalty: 0
       reference_policy_kl_type: "k3"
-      kl_input_clamp_value: 20.0
-      kl_output_clamp_value: 10.0
+      kl_input_clamp_value: null
+      kl_output_clamp_value: null
       ratio_clip_min: 0.2
-      ratio_clip_max: 0.2
+      ratio_clip_max: 0.28
       ratio_clip_c: null
-      use_on_policy_kl_approximation: false
+      use_on_policy_kl_approximation: true
       truncated_importance_sampling_ratio: null
-      use_importance_sampling_correction: false
+      use_importance_sampling_correction: true
+      sequence_level_importance_ratios: false
       token_level_loss: true
       force_on_policy_ratio: false
     # ========================================================================
@@ -82,7 +91,7 @@ presets:
       # the nemo_rl.grpo stage at runtime via CLI args.
       checkpoint_dir: "results/grpo"
       checkpoint_must_save_by: null
-      metric_name: "val:accuracy"
+      metric_name: "val:total_reward/mean"
       higher_is_better: true
       keep_top_k: 20
       save_period: 1
@@ -104,7 +113,7 @@ presets:
       generation_batch_size: 32
       max_total_sequence_length: 32768
       precision: "bfloat16"
-      logprob_chunk_size: 1024
+      logprob_chunk_size: 2048
       max_grad_norm: 1.0
       # [FIX] NeMo-Gym example omits this but NeMo-RL's Megatron setup requires it
       offload_optimizer_for_logprob: false
@@ -129,40 +138,46 @@ presets:
       # ----------------------------------------------------------------------
       # Megatron configuration (disabled by default for GRPO)
       # Enable via backend: megatron in model config.
-      # Layout mirrors sft_presets.yaml and NeMo-RL's grpo_math_1B.yaml defaults.
+      # Layout mirrors sft_presets.yaml and NeMo-RL's grpo_math_1B.yaml defaults;
+      # training values follow grpo_nanov3.yaml.
       # ----------------------------------------------------------------------
       megatron_cfg:
         # [MANAGED] enabled is set by the nemo_rl.grpo stage based on backend parameter.
         enabled: false
         env_vars: null
         empty_unused_memory_level: 1
+        checkpoint:
+          async_save: true
         # --- Parallelism (dense defaults; override per-model for MoE) --------
-        activation_checkpointing: false
+        activation_checkpointing: true
         tensor_model_parallel_size: 1
         pipeline_model_parallel_size: 1
         context_parallel_size: 1
         expert_model_parallel_size: 1
         expert_tensor_parallel_size: 1
-        sequence_parallel: false
+        # The nemo_rl.grpo stage turns it off when TP is 1.
+        sequence_parallel: true
         pipeline_dtype: "bfloat16"
         num_layers_in_first_pipeline_stage: null
         num_layers_in_last_pipeline_stage: null
         # --- Compute / precision ------------------------------------------
         apply_rope_fusion: true
-        bias_activation_fusion: true
+        bias_activation_fusion: false
         use_fused_weighted_squared_relu: false
         defer_fp32_logits: true
         layernorm_epsilon: 1e-6
         # --- MoE parameters (safe defaults for both MoE and dense models) -
-        # For dense models these are no-ops; for MoE override per-model.
+        # For dense models these are no-ops. A MoE model with an expert bias
+        # (Nemotron) turns on moe_router_enable_expert_bias and its update rate.
         freeze_moe_router: true
-        moe_router_dtype: "fp64"
+        moe_router_dtype: "fp32"
+        # "seq_aux_loss" causes logprob divergence in GRPO.
         moe_router_load_balancing_type: "none"
         moe_aux_loss_coeff: 0.0
         moe_router_bias_update_rate: 0.0
         moe_permute_fusion: true
         moe_enable_deepep: false
-        moe_token_dispatcher_type: "allgather"
+        moe_token_dispatcher_type: "alltoall"
         moe_shared_expert_overlap: false
         gradient_accumulation_fusion: false # Required by v0.6.0 community_import.py
         moe_per_layer_logging: true
@@ -183,9 +198,9 @@ presets:
         # --- Optimizer ----------------------------------------------------
         optimizer:
           optimizer: "adam"
-          lr: 5.0e-6
-          min_lr: 5.0e-7
-          weight_decay: 0.01
+          lr: 3.0e-6
+          min_lr: 3.0e-6
+          weight_decay: 0.0
           bf16: true
           fp16: false
           params_dtype: "float32"
@@ -200,18 +215,19 @@ presets:
           optimizer_offload_fraction: 0.0
         # --- Scheduler ----------------------------------------------------
         scheduler:
-          start_weight_decay: 0.01
-          end_weight_decay: 0.01
+          start_weight_decay: 0.0
+          end_weight_decay: 0.0
           weight_decay_incr_style: "constant"
           lr_decay_style: "constant"
           lr_decay_iters: null
-          lr_warmup_iters: 13
-          lr_warmup_init: 5.0e-7
+          lr_warmup_iters: 10
+          lr_warmup_init: 3.0e-7
         # --- Distributed Data Parallel ------------------------------------
         distributed_data_parallel_config:
           grad_reduce_in_fp32: false
           overlap_grad_reduce: true
           overlap_param_gather: true
+          average_in_collective: false
           use_custom_fsdp: false
           data_parallel_sharding_strategy: "optim_grads_params"
       # Dynamic batching (disabled by default)
@@ -220,12 +236,13 @@ presets:
         train_mb_tokens: 32768 # max_total_sequence_length * train_micro_batch_size
         logprob_mb_tokens: 32768 # max_total_sequence_length * logprob_batch_size
         sequence_length_round: 64
-      # Sequence packing (disabled by default for GRPO)
+      # Sequence packing
       sequence_packing:
-        enabled: false
+        enabled: true
         train_mb_tokens: 32768 # max_total_sequence_length * train_micro_batch_size
         logprob_mb_tokens: 32768 # max_total_sequence_length * logprob_batch_size
         algorithm: "modified_first_fit_decreasing"
+        microbatch_order: "largest_first"
         sequence_length_round: 64
       make_sequence_length_divisible_by: 2 # Matches automodel_cfg TP=2
       # Optimizer (Automodel/FSDP backend)

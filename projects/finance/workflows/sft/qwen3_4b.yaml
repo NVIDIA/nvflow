@@ -97,6 +97,7 @@ stages:
 
           optimizer:
             min_lr: 5e-7            # Different from base (5e-6)
+            weight_decay: 0.01      # sft-base takes NeMo-RL's 0.1
 
           scheduler:
             lr_decay_style: "cosine"

@@ -221,6 +221,7 @@ def test_superseded_finance_rollout_modules_and_overlays_are_removed() -> None:
         finance / "nvfinance/utils/rl/aggregate_seeds.py",
         finance / "nvfinance/utils/rl/analyze_rollouts.py",
         finance / "nvfinance/utils/rl/enrich_rollouts.py",
+        finance / "nvfinance/utils/rl/eval_aggregate.py",
         finance / "nvfinance/utils/rl/export_difficulty.py",
         finance / "nvfinance/utils/rl/filter_training_data.py",
         finance / "nvfinance/utils/rl/shuffle_jsonl.py",
@@ -373,9 +374,9 @@ class BlockLauncherDependencies(importlib.abc.MetaPathFinder):
         return None
 
 sys.meta_path.insert(0, BlockLauncherDependencies())
-import nvflow.integrations.nemo_rl.checkpoint_converter
 import nvflow.stages.data.dataset_splitter
 import nvflow.stages.data.split_contract
+import nvflow.stages.nemo_rl.render_sft_data_worker
 """
     subprocess.run([sys.executable, "-c", script], cwd=PROJECT_ROOT, check=True)
 
@@ -399,6 +400,7 @@ class BlockHeavyDependencies(importlib.abc.MetaPathFinder):
 
 sys.meta_path.insert(0, BlockHeavyDependencies())
 import nvflow.integrations.embeddings.settings
+import nvflow.integrations.nemo_gym.workers.nvflow_metrics
 import nvflow.integrations.nemo_gym.workers.split_by_reward
 import nvflow.stages.data.decontaminate_worker
 import nvflow.stages.data.dedup_worker

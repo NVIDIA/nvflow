@@ -12,4 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-"""Shared NeMo-RL training stages selected through workflow ``uses`` bindings."""
+"""Shared NeMo-RL training stages selected through workflow ``uses`` bindings.
+
+Keep this package import-free: its workers run inside training containers.
+"""

@@ -939,6 +939,10 @@ def test_workflow_runner_returns_live_submission_receipt(monkeypatch, tmp_path: 
         lambda *_args, **_kwargs: None,
     )
     monkeypatch.setattr(
+        "nvflow.execution.engines.slurm._prepare_log_dirs",
+        lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr(
         filesystem_module,
         "target_filesystem",
         lambda _cluster: types.SimpleNamespace(
@@ -1161,7 +1165,12 @@ def test_direct_slurm_nemo_rl_lowering_preserves_ray_and_retry(
     monkeypatch.setattr("nemo_skills.pipeline.utils.exp.add_task", add_task)
     monkeypatch.setattr("nemo_skills.pipeline.utils.exp.run_exp", run_exp)
 
-    def run_cleanup(*_args, **kwargs):
+    scontrol_calls: list[list[str]] = []
+
+    def run_cleanup(argv, **kwargs):
+        if argv[0] == "scontrol":
+            scontrol_calls.append(argv)
+            return types.SimpleNamespace(returncode=0, stdout="", stderr="")
         cleanup_scripts.append(kwargs["input"])
         return types.SimpleNamespace(
             returncode=0,
@@ -1199,6 +1208,7 @@ def test_direct_slurm_nemo_rl_lowering_preserves_ray_and_retry(
         task_id="training.1",
         name="sft-1",
         dependencies=(DependencyPlan("training.0", condition="after_any"),),
+        parameters={**first.parameters, "slurm": {"log_dir": "/logs", "requeue": False}},
     )
     judge = TaskPlan(
         task_id="judge.0",
@@ -1217,7 +1227,7 @@ def test_direct_slurm_nemo_rl_lowering_preserves_ray_and_retry(
         parameters={
             "experiment_name": "sft",
             "nemo_rl_group": True,
-            "slurm": {"log_dir": "/logs"},
+            "slurm": {"log_dir": "/logs", "requeue": False},
         },
     )
     cleanup = TaskPlan(
@@ -1266,6 +1276,10 @@ def test_direct_slurm_nemo_rl_lowering_preserves_ray_and_retry(
     assert submitted[2]["with_ray"] is False
     assert submitted[2]["task_dependencies"] == [handles[1]]
     assert submitted[2]["sbatch_kwargs"]["dependency_type"] == "after"
+    assert scontrol_calls == [
+        ["scontrol", "update", "JobId=124", "Requeue=0"],
+        ["scontrol", "update", "JobId=125", "Requeue=0"],
+    ]
     assert "export NVFLOW_CHECKPOINT_SAVE_BY=99:23:45:00" in submitted[0]["cmd"]
     assert "NVFLOW_CHECKPOINT_SAVE_BY" not in submitted[2]["cmd"]
     assert submitted[2]["sbatch_kwargs"]["time"] == "100-00:00:00"
@@ -1533,6 +1547,9 @@ def test_grpo_stage_builds_service_aware_plan_from_real_workflow(monkeypatch) ->
     assert judge_tasks
     assert cleanup_tasks
     assert all(task.resources[0].gpus_per_node == 0 for task in cleanup_tasks)
+    assert all(
+        task.parameters["slurm"]["requeue"] is False for task in (*policy_tasks, *judge_tasks)
+    )
     assert all(
         dependency.condition == "after_start"
         for task in judge_tasks

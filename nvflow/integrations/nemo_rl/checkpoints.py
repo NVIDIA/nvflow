@@ -135,10 +135,14 @@ def plan_checkpoint_conversion(
         base_model = config.get("base_model")
         if not base_model:
             raise ValueError("base_model is required to plan a Megatron checkpoint conversion")
+        strict = conversion.get("strict", True)
+        if not isinstance(strict, bool):
+            raise ValueError("conversion.strict must be true or false")
         script = build_conversion_script(
             source.source_path,
             source.hf_model_path,
             base_model,
+            strict=strict,
         )
 
     conversion_name = f"{expname}-convert"

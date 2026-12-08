@@ -207,7 +207,10 @@ dependency_type: afterany
 
 NVFlow overrides only continuation edges to `afterany` when a stage sets
 `dependent_jobs > 0`. This lets a resume attempt or its analyze job run after a
-timeout while retaining fail-closed dependencies everywhere else.
+timeout while retaining fail-closed dependencies everywhere else. A native Gym
+analyze job also waits with `afterany` when a chunk's job has more than one
+group, because such a job ends CANCELLED even when it succeeds; the analyze job
+checks each chunk's completion itself.
 
 ---
 

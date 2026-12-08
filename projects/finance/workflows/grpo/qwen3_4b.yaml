@@ -235,7 +235,6 @@ stages:
         # Demo data can run out before step 10 in one epoch; let max_num_steps
         # end the run so the step-10 checkpoint eval asks for always exists.
         max_num_epochs: 100
-        val_period: 10
       checkpointing:
         save_period: 10
       policy:

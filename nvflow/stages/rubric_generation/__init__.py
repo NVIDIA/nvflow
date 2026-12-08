@@ -16,8 +16,8 @@
 """Recipe-independent rubric generation stages and data contracts.
 
 Keep this package initializer free of eager stage imports.  Worker commands
-execute modules from the lightweight Python runtime in the NeMo-Skills
-container, while stage planning runs in NVFlow's project environment.  Eagerly
+execute modules from the lightweight Python runtime in the job's container,
+while stage planning runs in NVFlow's project environment.  Eagerly
 importing the planning classes here would unnecessarily pull the latter into
 every worker process.
 """

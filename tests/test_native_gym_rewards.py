@@ -174,7 +174,7 @@ def test_native_rejudge_is_derived_resumable_and_never_forced() -> None:
         in rejudge_command
     )
     assert "${JUDGE_API_KEY}" in rejudge_command
-    assert "NEMO_GYM_MAX_ROLLOUT_ATTEMPTS=3" in rejudge_command
+    assert "NEMO_GYM_MAX_ROLLOUT_ATTEMPTS" not in rejudge_command
     assert "gym eval profile" not in rejudge_command
     assert "native_sharding bind-behavior" in rejudge_command
     assert str(layout.initial_behavior_manifest) in rejudge_command
@@ -205,14 +205,16 @@ def test_native_rejudge_is_derived_resumable_and_never_forced() -> None:
     assert postprocess_syntax.returncode == 0, postprocess_syntax.stderr
 
 
-def test_eval_rejudge_regenerates_evaluation_analysis() -> None:
-    params = parse_reward_config(
-        _config(),
-        report_module="nvfinance.utils.rl.eval_aggregate",
-    )
+def test_rejudge_analysis_publishes_nvflow_metrics_before_its_report() -> None:
+    params = parse_reward_config(_config(), report_module="reports.split")
     command = _render(build_reward_jobs(params, {}, "rewards")[-1])
 
-    assert "python3 -m nvfinance.utils.rl.eval_aggregate" in command
+    metrics = "python3 -m nvflow.integrations.nemo_gym.workers.nvflow_metrics"
+    assert metrics in command
+    assert "/jobs/job-1-analyze-rollouts/outputs/rollouts_aggregate_metrics.json" in command
+    assert "/jobs/job-1-analyze-rollouts/analysis/nvflow_metrics.json" in command
+    assert command.index("gym eval health-check") < command.index(metrics)
+    assert command.index(metrics) < command.index("python3 -m reports.split")
     assert "/analysis/evaluation" in command
     assert "gym eval compare" in command
 

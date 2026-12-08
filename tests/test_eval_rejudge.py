@@ -84,7 +84,7 @@ def _config() -> dict[str, Any]:
         "blade": {"enabled": True, "command": "blade analyze"},
         "extensions": {
             "report": {
-                "module": "nvfinance.utils.rl.eval_aggregate",
+                "module": "reports.split",
                 "contract_version": 1,
             }
         },
@@ -145,9 +145,7 @@ def test_eval_rejudge_plans_without_training_postprocessing() -> None:
         normalize_reward_operation(target, extensions)
         for _name, target in RejudgeRolloutsStage.target_configs(config)
     ]
-    assert all(
-        operation.report_module == "nvfinance.utils.rl.eval_aggregate" for operation in operations
-    )
+    assert all(operation.report_module == "reports.split" for operation in operations)
 
 
 def test_training_environment_can_override_campaign_blade() -> None:

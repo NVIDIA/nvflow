@@ -140,10 +140,12 @@ stages:
           apply_rope_fusion: true          # ~20% speedup with sequence packing
           layernorm_epsilon: 1e-6
 
-          # MoE-specific configuration
-          # NOTE: All MoE parameters now use safe defaults from sft_presets.yaml
-          # (moe_router_load_balancing_type: "none", moe_aux_loss_coeff: 0.0, etc.)
-          # No model-specific overrides needed for Nemotron-3-Nano
+          # MoE: an fp32 router without load balancing, and allgather dispatch
+          # without permute fusion; sft-base takes NeMo-RL's defaults for all four.
+          moe_router_dtype: "fp32"
+          moe_router_load_balancing_type: "none"
+          moe_token_dispatcher_type: "allgather"
+          moe_permute_fusion: false
 
           # Pipeline settings
           pipeline_dtype: ${stages.training.overrides.policy.precision}
@@ -260,7 +262,19 @@ stages:
           kwargs:
             lr: 3.0e-6            # Lower LR for nano (base: 5.0e-6)
 
-        # Scheduler: Uses default from sft_presets.yaml (warmup + cosine decay)
+        # Linear warmup over 2,000 steps, then cosine decay; sft-base, like
+        # NeMo-RL's example, sets no FSDP schedule.
+        scheduler:
+          - name: "torch.optim.lr_scheduler.LinearLR"
+            kwargs:
+              start_factor: 0.033
+              end_factor: 1.0
+              total_iters: 2000
+          - name: "torch.optim.lr_scheduler.CosineAnnealingLR"
+            kwargs:
+              T_max: 100000
+              eta_min: 5.0e-7
+          - milestones: [0]
 
   # --------------------------------------------------------------------------
   # Stage 5: Evaluate Checkpoints - Nemotron-3-Nano-30B
