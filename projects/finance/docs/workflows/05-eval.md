@@ -88,7 +88,7 @@ Checkpoint evaluation is configured directly in the training configs:
 
 ### Finance QA grading
 
-FinanceBench and SECQue use the finance QA verifier in the NVFlow Gym image.
+FinanceBench and SECQue use the QA verifier packaged with the finance project.
 The judge compares the full answer to the reference, including requested units,
 sign, and precision. If a policy prompt ends in the adapter instruction
 `Return the final number only.`, the judge sees the preceding question. The
@@ -110,13 +110,17 @@ format compliance rate with its denominator. Set `partial_reward` in the QA
 resource server override to a value from 0 to 1 to change the reward for a
 partial answer.
 
-Rebuild the NVFlow `nemo-gym` image from this checkout before using the updated
-workflow. The finance entrypoint uses the existing Gym v0.7 equivalence-judge
-environment. For an existing v0.7 image, operators can instead mount both
-`finance_qa_*.py` files read-only into
-`/opt/nemo-gym/resources_servers/equivalence_llm_judge/`.
-To compare saved answers, run the finance `rejudge` stage into
-a fresh output directory with its `rollouts_dir` pointed at the original run.
+The finance rollout and rejudge stages source
+`project://scripts/finance_qa_gym.sh` through `installation_command`. It
+registers a node-local plugin directory in `NEMO_GYM_EXTRA_ROOTS` and reuses
+the stock v0.7 equivalence judge's installed environment. The plugin works
+offline from the bundled project source on a read-only worker image.
+
+The revised rubric can change historical grades, including how a judge treats
+requested precision. To compare versions, run the finance `rejudge` stage
+on the same saved answers and choose a fresh output directory. The
+`finance_qa/missing_count` metric includes ungraded answers. Archived rows
+that predate the rating field are excluded from the verdict counts.
 
 ## Usage
 

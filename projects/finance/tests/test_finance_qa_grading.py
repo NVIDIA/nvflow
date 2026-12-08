@@ -19,7 +19,12 @@ from pathlib import Path
 
 import pytest
 import yaml
-from nvfinance.utils.evaluation.finance_qa_scoring import answer_format_compliance, terminal_rating
+from nvfinance.utils.evaluation.finance_qa_scoring import (
+    answer_format_compliance,
+    finance_qa_metrics,
+    reward_for_rating,
+    terminal_rating,
+)
 
 
 @pytest.mark.parametrize(
@@ -66,7 +71,13 @@ def test_format_is_independent_of_value(expected, answer, complies):
 
 def test_qa_configuration_preserves_policy_question_and_scopes_verifier():
     base = Path(__file__).resolve().parents[1] / "workflows/eval/base.yaml"
-    benchmarks = yaml.safe_load(base.read_text())["benchmarks"]
+    workflow = yaml.safe_load(base.read_text())
+    setup = workflow["installation_command"]
+    assert 'source "project://scripts/finance_qa_gym.sh"' in setup
+    assert workflow["stages"]["rejudge"]["installation_command"] == setup
+    assert "finance_qa" not in workflow["stages"]["eval_data"]["installation_command"]
+    assert (base.parents[2] / "scripts/finance_qa_gym.sh").is_file()
+    benchmarks = workflow["benchmarks"]
     for name in ("secque", "financebench"):
         cfg = benchmarks[name]["gym"]["equivalence_llm_judge"]["resources_servers"][
             "equivalence_llm_judge"
@@ -74,21 +85,54 @@ def test_qa_configuration_preserves_policy_question_and_scopes_verifier():
         assert cfg["entrypoint"] == "finance_qa_verifier.py"
         assert cfg["partial_reward"] == 0
         question = "Use the closing price.\nRound the amount to two decimals."
-        pattern = re.compile(cfg["question_extract_regex"], re.MULTILINE | re.DOTALL)
+        pattern = re.compile(cfg["question_extract_regex"])
         assert pattern.search(question) is None
         assert pattern.search(question + "\nReturn the final number only.").group(1) == question
     assert "finance_sec_search_resources_server" in benchmarks["fabv1"]["gym"]
 
 
+def test_metrics_reconcile_missing_and_legacy_rows():
+    rows = [
+        {"judge_rating": 2, "answer_format_compliant": False},
+        {"judge_rating": 1, "answer_format_compliant": True},
+        {"judge_rating": 0, "answer_format_compliant": None},
+        {"judge_rating": None, "answer_format_compliant": False},
+        {"reward": 0},  # An older rollout with no finance verdict metadata.
+    ]
+    assert finance_qa_metrics([rows[:2], rows[2:]]) == {
+        "finance_qa/correct_count": 1,
+        "finance_qa/partial_count": 1,
+        "finance_qa/incorrect_count": 1,
+        "finance_qa/missing_count": 1,
+        "finance_qa/format_checked_count": 3,
+        "finance_qa/format_compliance_rate": 1 / 3,
+    }
+    assert finance_qa_metrics([[{"reward": 0}]]) == {}
+
+
+@pytest.mark.parametrize(
+    ("rating", "native", "partial", "expected"),
+    [
+        (1, 0.0, 0.0, 0.0),
+        (1, 0.0, 0.5, 0.5),
+        (1, 1.0, 0.5, 1.0),
+        (2, 1.0, 0.5, 1.0),
+        (0, 0.0, 0.5, 0.0),
+        (None, 0.0, 0.5, 0.0),
+    ],
+)
+def test_partial_reward_preserves_native_rescue(rating, native, partial, expected):
+    assert reward_for_rating(rating, native, partial) == expected
+
+
 def test_native_verifier_keeps_partial_distinct_from_a_missing_verdict(monkeypatch, tmp_path):
-    """Run in the Gym worker environment as well as the lightweight NVFlow lane."""
+    """Exercise the real Gym resource server when running inside the v0.7 worker environment."""
     import asyncio
     from unittest.mock import MagicMock
 
     gym = pytest.importorskip("resources_servers.equivalence_llm_judge.app")
     from nemo_gym.server_utils import ServerClient
-
-    verifier = pytest.importorskip("resources_servers.equivalence_llm_judge.finance_qa_verifier")
+    from resources_servers.equivalence_llm_judge import finance_qa_verifier as verifier
 
     template = tmp_path / "judge.txt"
     template.write_text("{question}\n{expected_answer}\n{generated_answer}")
@@ -103,7 +147,7 @@ def test_native_verifier_keeps_partial_distinct_from_a_missing_verdict(monkeypat
         judge_equal_label="[[2]]",
         judge_not_equal_label="[[0]]",
         partial_reward=0.5,
-        question_extract_regex=r"\A(.*\S)\s*\nReturn the final number only\.\s*\Z",
+        question_extract_regex=r"(?s)\A(.*\S)\s*\nReturn the final number only\.\s*\Z",
     )
     server = verifier.FinanceQAVerifier(config=config, server_client=MagicMock(spec=ServerClient))
 
@@ -128,19 +172,20 @@ def test_native_verifier_keeps_partial_distinct_from_a_missing_verdict(monkeypat
             ],
         }
 
+    question = "Document: the filing.\nQuestion: How much?"
     body = gym.LLMJudgeVerifyRequest.model_validate(
         {
             "expected_answer": "7",
             "response": response("The answer is 6."),
             "responses_create_params": {
-                "input": [{"role": "user", "content": "How much?\nReturn the final number only."}]
+                "input": [{"role": "user", "content": question + "\nReturn the final number only."}]
             },
         }
     )
     replies = iter(["My rating is [[1]].", "No rating.", "[[0]]"])
 
     async def judge(_client, *, json, **kwargs):
-        assert json.input[-1].content == "How much?\n7\nThe answer is 6."
+        assert json.input[-1].content == question + "\n7\nThe answer is 6."
         return gym.NeMoGymResponse.model_validate(response(next(replies)))
 
     monkeypatch.setattr(gym, "call_judge", judge)
@@ -160,4 +205,7 @@ def test_native_verifier_keeps_partial_distinct_from_a_missing_verdict(monkeypat
         assert metrics["finance_qa/partial_count"] == 1
         assert metrics["finance_qa/format_checked_count"] == 3
 
+    assert gym._extract_question_text(body.responses_create_params, r"no such footer") == (
+        question + "\nReturn the final number only."
+    )
     asyncio.run(check())

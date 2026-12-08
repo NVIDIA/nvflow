@@ -52,11 +52,11 @@ gym_path: "/opt/nemo-gym"
 # workflow's checkpoint evaluation moves data_root to the checkpoint's folder, so
 # it sets eval_data_root to the campaign's folder explicitly.
 eval_data_root: ${data_root}/step-1-eval-data
-# Expose the preinstalled Gym CLI only. This command is also forwarded to
-# CPU-only preparation jobs, so it must not build local model environments.
-# Policy vLLM services are launched separately through NeMo-Skills.
+# Rollout and rejudge workers discover the finance verifier from the project bundle.
+# Data preparation only needs the Gym CLI. Policy vLLM services launch separately.
 installation_command: &gym_install |-
   export PATH=/opt/nemo_gym_venv/bin:$PATH
+  source "project://scripts/finance_qa_gym.sh"
 directories:
   # SEC filing-metadata cache, written by finance:download/sp500's prefetch_cache.
   # Fixed path outside ${data_root} so every campaign shares it; must match the
@@ -228,7 +228,7 @@ benchmarks:
             entrypoint: finance_qa_verifier.py
             partial_reward: 0.0
             # Strip the adapter footer only from the judge's copy of the question.
-            question_extract_regex: '\A(.*\S)\s*\nReturn the final number only\.\s*\Z'
+            question_extract_regex: '(?s)\A(.*\S)\s*\nReturn the final number only\.\s*\Z'
             judge_responses_create_params:
               max_output_tokens: 8192
               reasoning:
@@ -302,7 +302,7 @@ stages:
     output_dir: ${eval_data_root}
     container: ${container}
     gym_path: ${gym_path}
-    installation_command: *gym_install
+    installation_command: export PATH=/opt/nemo_gym_venv/bin:$PATH
     num_gpus: 0
   # Optional post-hoc judge replacement over an existing model/benchmark
   # rollout tree. A child config must set rollouts_dir and output_dir, then run
@@ -314,7 +314,7 @@ stages:
     output_dir: null
     container: ${container}
     vllm_container: ${vllm_container}
-    installation_command: null
+    installation_command: *gym_install
     environments: {}
     verification:
       # The maintained finance verifiers are not yet marked STATELESS upstream.

@@ -15,6 +15,8 @@
 """Scoring rules for the finance QA judge."""
 
 import re
+from collections import Counter
+from typing import Any
 
 _NUMBER_ONLY = "Return the final number only."
 _NUMBER = re.compile(
@@ -57,3 +59,30 @@ def answer_format_compliance(question: str, expected: str, answer: str) -> bool 
     if expected.strip().casefold() in {"true", "false"}:
         return value.casefold() in {"true", "false"}
     return _NUMBER.fullmatch(value) is not None
+
+
+def reward_for_rating(rating: int | None, native_reward: float, partial_reward: float) -> float:
+    """Preserve a successful Gym rescue and apply the configured reward to a primary partial."""
+    return max(native_reward, partial_reward) if rating == 1 else native_reward
+
+
+def finance_qa_metrics(tasks: list[list[dict[str, Any]]]) -> dict[str, Any]:
+    """Count explicitly graded rows, including missing ratings, without reinterpreting older data."""
+    ratings: Counter[int | None] = Counter()
+    format_checked = 0
+    format_compliant = 0
+    for repeats in tasks:
+        for row in repeats:
+            if "judge_rating" in row:
+                ratings[row["judge_rating"]] += 1
+            if row.get("answer_format_compliant") is not None:
+                format_checked += 1
+                format_compliant += int(row["answer_format_compliant"])
+    metrics: dict[str, Any] = {}
+    if ratings:
+        for rating, label in ((0, "incorrect"), (1, "partial"), (2, "correct"), (None, "missing")):
+            metrics[f"finance_qa/{label}_count"] = ratings[rating]
+    if format_checked:
+        metrics["finance_qa/format_checked_count"] = format_checked
+        metrics["finance_qa/format_compliance_rate"] = format_compliant / format_checked
+    return metrics
