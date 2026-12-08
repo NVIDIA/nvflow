@@ -122,6 +122,9 @@ on the same saved answers and choose a fresh output directory. The
 `finance_qa/missing_count` metric includes ungraded answers. Archived rows
 that predate the rating field are excluded from the verdict counts.
 
+The paired regrading study reports full-credit counts by model and the remaining
+precision mismatch on FinanceReasoning Hard. [Cross-model validation](finance-qa-validation/README.md)
+
 ## Usage
 
 ### Training + Evaluation (Recommended)
