@@ -394,7 +394,7 @@ def _try_parse_json(text: str) -> Any:
         return None
 
 
-def _decode_tool_envelope(raw: Any) -> tuple[str | None, str | None]:
+def decode_tool_envelope(raw: Any) -> tuple[str | None, str | None]:
     """Strictly decode a function_call_output envelope for pinned Gym.
 
     Returns ``(payload, error_reason)``.  On success, ``payload`` is the
@@ -496,7 +496,7 @@ def _record_search_output(
     filings_by_url: dict[str, FilingMetadata],
 ) -> None:
     existing = filings_by_call.get(call_id, FilingMetadata())
-    payload, _ = _decode_tool_envelope(raw_output)
+    payload, _ = decode_tool_envelope(raw_output)
     decoded = _try_parse_json(payload) if payload is not None else None
     filings = _extract_filing_records(decoded)
     if filings and _has_filing_data(filings[0]):
@@ -513,7 +513,7 @@ def _record_parse_output(
     urls_by_key: dict[str, str],
 ) -> None:
     key, url = parse_calls[call_id]
-    payload, _ = _decode_tool_envelope(raw_output)
+    payload, _ = decode_tool_envelope(raw_output)
     if payload is not None and _is_parse_success(payload, key):
         urls_by_key[key] = url
 
@@ -684,7 +684,7 @@ def extract_trace(row: dict[str, Any]) -> TraceExtraction:
             )
             continue
 
-        text, error_reason = _decode_tool_envelope(result_raw)
+        text, error_reason = decode_tool_envelope(result_raw)
         if text is None:
             extraction.extraction_errors.append(
                 f"retrieve_information call {call_id}: {error_reason}"

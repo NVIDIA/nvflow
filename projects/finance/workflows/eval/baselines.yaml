@@ -53,6 +53,9 @@ models:
   nemotron-3-nano-30b:
     dependencies: *agentic_deps
     model: ${model_presets.nemotron_3_nano_30b}
+  nemotron-3.5-super-vl:
+    dependencies: *agentic_deps
+    model: ${model_presets.nemotron_3_5_super_vl}
     # Larger reference models. eval_presets.yaml already carries their serving
     # profiles; uncomment a model here and in pipeline_stages to include it. They
     # are heavy -- nemotron-ultra takes 8 GPUs and kimi-k2.6 takes 16.
@@ -81,6 +84,7 @@ pipeline_stages:
   - qwen3-32b
   - gpt-oss-120b
   - nemotron-3-nano-30b
+  - nemotron-3.5-super-vl
   # - qwen3p6-35b-a3b
   # - nemotron-ultra
   # - kimi-k2.6

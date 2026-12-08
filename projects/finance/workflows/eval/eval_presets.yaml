@@ -295,6 +295,51 @@ model_presets:
             enable_auto_tool_choice: true
             tool_call_parser: qwen3_coder
       fabv2: *ultra_agentic
+  # The public BF16 release, on vLLM 0.32 with the reasoning and tool-call
+  # parsers its model card names; the cluster config's vllm image should be
+  # vLLM 0.32. The other flags size it for many concurrent agentic rollouts at
+  # 262K context. Its text sampling is pinned on Gym's model server, so the
+  # policy's own retrieve_information calls sample the same way as its turns.
+  nemotron_3_5_super_vl:
+    model: /hf_models/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16
+    num_gpus: 4
+    server_nodes: 1
+    gym_model:
+      uses_reasoning_parser: true
+      sampling_overrides:
+        temperature: 1.0
+        top_p: 0.95
+      vllm_serve_kwargs:
+        chat_template: /hf_models/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16/chat_template.jinja
+        reasoning_parser: nemotron_v3
+        max_model_len: 262144
+        max_num_seqs: 1024
+        max_num_batched_tokens: 135680
+        gpu_memory_utilization: 0.9
+        enable_prefix_caching: true
+        enable_chunked_prefill: true
+        async_scheduling: true
+        api_server_count: 1
+        kv_cache_dtype: fp8
+        mamba_cache_dtype: auto
+        mamba_ssm_cache_dtype: float32
+        no_enable_mamba_cache_stochastic_rounding: true
+        enable_expert_parallel: true
+        limit_mm_per_prompt: {image: 128, video: 1}
+        # Start-up memory profiling would size the vision encoder for that many
+        # images; the benchmarks here send text only.
+        skip_mm_profiling: true
+    responses_create_params:
+      temperature: 1.0
+      top_p: 0.95
+    benchmark_models:
+      fabv1: &super_vl_agentic
+        gym_model:
+          vllm_serve_kwargs:
+            max_model_len: 262144
+            enable_auto_tool_choice: true
+            tool_call_parser: qwen3_coder
+      fabv2: *super_vl_agentic
   # --------------------------------------------------------------------------
   # Gemma — standard chat, no reasoning channel
   # --------------------------------------------------------------------------

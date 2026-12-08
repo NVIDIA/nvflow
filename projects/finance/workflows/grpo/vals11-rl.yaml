@@ -1,0 +1,472 @@
+# ==========================================================================
+# VALS 1.1, workflow 4: RL on the web_on and web_off questions together
+# ==========================================================================
+# grpo/base.yaml's pipeline on the RL set's GRPO data instead of its own data
+# stages. rl_data merges workflow 2's GRPO splits of the RL set's web_on and
+# web_off datasets, each question with its kept rubric, into one shuffled
+# training file and one validation file of finance_sec_search rows. The policy
+# we train, Nemotron 3.5 Super VL, answers each training question
+# profile_answers times, graded by the RL judge with the rubric reward, and
+# rejudge grades the same answers again with the binary reward. Each grading
+# keeps the questions whose answers earned mixed rewards: vals11-rl-rubric
+# trains on collect_rollouts' and vals11-rl-binary on rejudge's.
+#
+# Stage             What runs                               Container, Slurm jobs
+# rl_data           merge both datasets' splits, shuffle    nemo-skills: 1 CPU job
+#                   each part
+# collect_rollouts  the policy answers, graded with the     nemo-gym: 2 GPU nodes per
+#                   rubrics; keep the questions with        chunk, then CPU jobs
+#                   mixed rewards
+# rejudge           grade the same answers in binary        nemo-gym: 1 GPU node,
+#                   mode; keep the questions with mixed     then CPU jobs
+#                   rewards
+#
+# Outputs, under workflow-4-rl: step-0-rl-data, the questions every policy
+# answers, and a folder named for each policy. A policy's folder holds the
+# profile both arms read, step-5-collect-rollouts and step-6-rejudge, and one
+# folder per arm, rubric and binary, for its split, training and eval, steps 7
+# to 9. The steps keep grpo/base.yaml's numbers; rl_data stands in for its
+# steps 0 to 4.
+#
+# Both arms split, train and score checkpoints with the settings here. The
+# split puts an arm's questions easiest first by their profile's mean reward,
+# the old pipeline's curriculum, and NeMo-RL's V1 asynchronous GRPO trains on
+# them in that order, in the profile's Gym environment at grpo/base.yaml's time
+# budget, with the policy's vLLM on nodes of its own.
+#
+# The policy and the RL judge, DeepSeek V4.1 Flash, run as in workflow 2, on
+# GB300 nodes from the target's vllm image with their checkpoints mounted under
+# /hf_models, and the tools are workflow 2's: the local SEC index, the SEC
+# download under /workspace/outputs/finance/sp500, a cache under
+# /workspace/cache, and web_search through Tavily for the web_on rows. Gym
+# reads TAVILY_API_KEY in the job, from the target's environment.
+_base_: base.yaml
+
+workflow:
+  name: "vals11-rl"
+  type: "training"
+  description: "RL of Nemotron 3.5 Super on the VALS 1.1 RL set's web_on and web_off questions together"
+  runnable: true
+
+cluster: my_cluster
+
+scope: vals11
+data_root: /workspace/outputs/finance/${scope}
+base_output_dir: ${data_root}/workflow-4-rl
+teacher: kimi-k3.1-pro
+# The rubric run and judge whose GRPO splits are merged.
+rubric_run: trace
+rubric_judge: deepseek-v4.1-flash
+grpo_data: step-5-rubric-grpo-data/${rubric_run}/${rubric_judge}
+# The policy we train names its folder.
+policy: nemotron-3.5-super-vl
+model_output_dir: ${base_output_dir}/${policy}
+profile_answers: 5
+# At most 120 GPUs at once: each chunk serves the policy and the judge on a
+# 4-GPU node each, so 15 chunks of about 1,600 of the 23,986 training
+# questions. At workflow 2's web_on pace, about 430 questions in 3 hours, a
+# chunk's answers take about 11 hours, so each chunk resumes in up to three
+# more 4-hour jobs; a chunk's next job starts only when its last one ends.
+profile_chunks: 15
+sec_root: /workspace/outputs/finance/sp500/workflow-2-download-sec
+
+# The policy, Nemotron 3.5 Super VL (120B, 12B active), as one copy on each
+# GB300 node.
+policy_model:
+  model: /hf_models/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16
+  container: vllm
+  num_gpus: 4
+  server_nodes: 1
+  deployment: nvflow
+  gym_model:
+    uses_reasoning_parser: true
+    chat_template_kwargs:
+      enable_thinking: true
+    vllm_serve_env_vars:
+      # Each job writes the checkpoint's model code to its own folder; on shared
+      # storage the chunks' jobs would write the same files at once.
+      HF_MODULES_CACHE: /tmp/hf-modules
+    vllm_serve_kwargs:
+      gpu_memory_utilization: 0.9
+      max_model_len: 327680
+      max_num_seqs: 128
+      # The agent sends text only, so the vision encoder stays unloaded.
+      language_model_only: true
+      tool_call_parser: qwen3_coder
+      reasoning_parser: nemotron_v3
+      enable_auto_tool_choice: true
+
+# The RL judge, DeepSeek V4.1 Flash, served as workflow 2 serves it: one copy on
+# each 4-GPU node, tensor parallel across its 4 GPUs with expert parallelism.
+judge_model:
+  model: /hf_models/deepseek-ai/DeepSeek-V4.1-Flash-1017
+  container: vllm
+  num_gpus: 4
+  server_nodes: 1
+  deployment: nvflow
+  gym_model:
+    uses_reasoning_parser: true
+    # Gym's vLLM judge server requires it; as a policy, Gym's own config sets false.
+    return_token_id_information: false
+    # DeepSeek reasons only when asked.
+    chat_template_kwargs:
+      enable_thinking: true
+    vllm_serve_env_vars:
+      # Each job writes the checkpoint's model code to its own folder; on shared
+      # storage the chunks' jobs would write the same files at once.
+      HF_MODULES_CACHE: /tmp/hf-modules
+      # Kept across jobs, so only the first start compiles kernels and autotunes.
+      VLLM_CACHE_ROOT: /workspace/cache/vllm-serving/deepseek-v4.1-flash/vllm
+      VLLM_FLASHINFER_AUTOTUNE_CACHE_DIR: /workspace/cache/vllm-serving/deepseek-v4.1-flash/flashinfer-autotune
+      XDG_CACHE_HOME: /workspace/cache/vllm-serving/deepseek-v4.1-flash/xdg
+      # A cold start can outlast vLLM's default 600s wait for the engine.
+      VLLM_ENGINE_READY_TIMEOUT_S: "1800"
+    vllm_serve_kwargs:
+      max_model_len: 131072
+      tokenizer_mode: deepseek_v4
+      reasoning_parser: deepseek_v4
+      kv_cache_dtype: fp8
+      # V4.1's attention kernel reads 128-token blocks; V4 Flash's 256 fails.
+      block_size: 128
+      enable_expert_parallel: true
+      # The judge's 512 requests at once, the most any step sends; CUDA graphs
+      # only up to that, which shortens startup.
+      max_num_seqs: 512
+      max_cudagraph_capture_size: 512
+      model_loader_extra_config:
+        enable_multithread_load: true
+        num_threads: 96
+      language_model_only: true
+
+# GRPO's sequence length. retrieve_information pastes whole filings into the
+# policy's prompt, and NeMo-RL serves the policy at the training sequence
+# length, so GRPO trains at the length the SFT run does.
+train_seq_len: 262144
+
+pipeline_stages:
+  - rl_data
+  - collect_rollouts
+  - rejudge
+
+directories:
+  step-0-rl-data: ${base_output_dir}/step-0-rl-data
+  # Gym returns a cache entry it can't read or write as a tool error, so the
+  # tools cache filings in a folder of this user's own.
+  cache-finance-sec-search: /workspace/cache/finance_sec_search
+
+# Settings that differ from base.yaml are workflow 2's web_on profile's. Kept
+# above stages: rejudge's environments interpolate these, so its own
+# reward_mode override merges onto them only when they are merged first.
+environments:
+  equivalence_llm_judge:
+    enabled: false
+  finance_sec_search:
+    input_data: ${directories.step-0-rl-data}/finance_sec_search/train.jsonl
+    models:
+      judge: ${judge_model}
+    gym:
+      # How long Gym waits for the policy's and judge's servers to answer; a
+      # cold start can pass Gym's default of 10 minutes.
+      model_endpoint_readiness_timeout_seconds: 3600
+      finance_sec_search_resources_server:
+        resources_servers:
+          finance_sec_search:
+            sec_dump_path: ${sec_root}/step-0-download/data
+            local_edgar_index_path: ${sec_root}/step-1-index/sp500_sec_fts.sqlite
+            tavily_api_key: \${oc.env:TAVILY_API_KEY}
+            # Each answer's wall-clock budget, waiting for the server included.
+            # When it runs out, the tools ask the model to submit what it has.
+            max_rollout_time_seconds: 10800
+            # The rubric reward: the RL judge grades each of a row's must-pass
+            # criteria with the prompt workflow 2's rubric check graded them
+            # with, and every tool's dates stop at the question's as_of_date.
+            reward_mode: rubric
+            rubric_judge_prompt_template_fpath: project://prompts/finance_sec_search_criterion_judge.yaml
+            cap_tool_dates_at_as_of_date: true
+            # Room for the judge's reasoning and its verdict; Gym scores a reply
+            # cut off before the verdict 0.
+            judge_responses_create_params:
+              input: []
+              max_output_tokens: 32768
+              reasoning:
+                effort: high
+            # Seconds per judge call; three timeouts fail the answer, not just
+            # its score.
+            judge_call_timeout: 600
+            # retrieve_information runs on the answering model, thinking
+            # included, so its reasoning and the extracted answer must both fit.
+            retrieval_responses_create_params:
+              input: []
+              temperature: 1.0
+              top_p: 0.95
+              max_output_tokens: 65536
+      finance_agent:
+        responses_api_agents:
+          finance_agent:
+            tool_call_timeout: 3600
+    # The checkpoint's sampling values for text. Reasoning counts toward
+    # max_output_tokens.
+    responses_create_params:
+      temperature: 1.0
+      top_p: 0.95
+      max_output_tokens: 65536
+
+stages:
+  rl_data:
+    description: "Merge the RL set's web_on and web_off GRPO splits into one shuffled training file and one validation file"
+    uses: project:nvfinance.stages.rl.merge_grpo_data:MergeGRPODataStage
+    container: nemo-skills
+    splits:
+      web_on: ${data_root}/workflow-2-teacher/rl/web_on/${teacher}/${grpo_data}
+      web_off: ${data_root}/workflow-2-teacher/rl/web_off/${teacher}/${grpo_data}
+    output_dir: ${directories.step-0-rl-data}
+    seed: 42
+  collect_rollouts:
+    dependencies: [rl_data]
+    rollout:
+      num_samples_in_parallel: 128
+      num_chunks: ${profile_chunks}
+      num_repeats: ${profile_answers}
+      dependent_jobs: 3
+      models:
+        policy: ${policy_model}
+    # An answer that submits no final result scores 0 without being graded, so a
+    # question could look mixed only because some of its answers weren't
+    # submitted. The rubric reward sets rubric_weight_total only on the answers
+    # its judge graded, so only those decide a question's selection and its
+    # easiest-first order.
+    dataset_selection:
+      scored_rollouts_metric: rubric_weight_total
+  rejudge:
+    environments:
+      finance_sec_search:
+        gym:
+          finance_sec_search_resources_server:
+            resources_servers:
+              finance_sec_search:
+                # The binary reward: the RL judge grades each answer against the
+                # question's reference answer alone.
+                reward_mode: binary
+    verification:
+      # Gym doesn't mark the finance verifiers stateless, so NVFlow re-verifies
+      # each answer itself.
+      mode: fallback
+      # As many at once as the judge serves; workflow 2's web_on profile graded
+      # 1.8 answers a second at 128.
+      num_samples_in_parallel: 512
+      # About 120,000 answers can outlast one 4-hour job, so the grading resumes
+      # in up to three more.
+      dependent_jobs: 3
+  # The arms' split: the old pipeline's curriculum, easiest questions first.
+  train_validation_split:
+    sort_by: difficulty_profile.avg_reward
+    sort_order: desc
+  # The arms' GRPO: the profile's Gym environment with grpo/base.yaml's budget,
+  # grpo-base's GRPO values, and Super's settings from the SFT run and NeMo-RL's
+  # Super recipes.
+  training:
+    environments:
+      finance_sec_search:
+        gym:
+          finance_sec_search_resources_server:
+            resources_servers:
+              finance_sec_search:
+                # A step waits for its slowest answers.
+                max_rollout_time_seconds: 1800
+                # NeMo-RL rejects a call to the policy sampled other than as
+                # training samples are. Gym samples the agent's calls that way,
+                # but a tool's calls keep their own sampling. A retrieval keeps
+                # the profile's token cap, which max_new_tokens matches.
+                retrieval_responses_create_params:
+                  top_p: 1.0
+          finance_agent:
+            responses_api_agents:
+              finance_agent:
+                # Up to an answer's whole budget, for a retrieval at its token cap.
+                tool_call_timeout: 1800
+    model_name: nvidia/Nemotron-3.5-Super-VL-120B-A12B
+    hf_checkpoint_path: ${policy_model.model}
+    backend: megatron
+    # 8 training nodes and 12 generation nodes.
+    total_gpus: 80
+    # Up to three 4-hour jobs on batch, each with its own judge. The cluster can
+    # preempt a job once it has run 4 hours 5 minutes, so a batch job runs
+    # uninterrupted and ends on a checkpoint. Each starts when the last ends, for any reason,
+    # and resumes from its checkpoint.
+    dependent_jobs: 2
+    # The cluster's reaper cancels a job whose GPUs sit idle for 30 minutes, and a V1
+    # async step first waits for its batch's slowest answers. The cluster's
+    # exemption, which needs all three fields, replaces NVFlow's label in the
+    # job comment, so nvflow status doesn't list this job.
+    stage_kwargs:
+      sbatch_kwargs:
+        comment: '{"OccupiedIdleGPUsJobReaper":{"exemptIdleTimeMins":"120","reason":"other","description":"NeMo-RL async GRPO training GPUs wait for rollouts"}}'
+    wandb_mode: online
+    preset: grpo-base
+    overrides:
+      data:
+        # The split's curriculum order.
+        shuffle: false
+      grpo:
+        # No validation during training, as in NeMo-RL's Super RL recipes: a
+        # pass runs on the generation nodes while the training nodes wait,
+        # about the 30-minute rollout budget, the cluster's idle-GPU limit.
+        # The eval stage scores the saved checkpoints instead.
+        val_period: 0
+        val_at_start: false
+        val_at_end: false
+        # As in Super 3.5's RL recipes, an answer cut off at a token cap trains
+        # as a failure instead of leaving the loss.
+        overlong_filtering: false
+        # An answer Gym masks doesn't count toward its group's baseline.
+        masked_reward_policy: exclude
+        async_grpo:
+          enabled: true
+          # Each batch waits for its slowest answers, which run to the 30-minute
+          # budget; three steps of training ahead cover most of that wait. About
+          # three batches then overlap, and 12 generation nodes serve them at the
+          # load two batches put on 8.
+          max_trajectory_age_steps: 3
+          max_generation_failures: 3
+          in_flight_weight_updates: true
+          recompute_kv_cache_after_weight_updates: false
+      # Super's V1 async recipes: each batch is one update, so the PPO ratio is
+      # held at 1, and truncated importance weights correct for answers
+      # generated up to a step earlier.
+      loss_fn:
+        force_on_policy_ratio: true
+        truncated_importance_sampling_type: tis
+        truncated_importance_sampling_ratio: 5.0
+        truncated_importance_sampling_ratio_min: 0.2
+      checkpointing:
+        # No validation metric to rank checkpoints by.
+        metric_name: null
+        # Every tenth step's checkpoint stays, for evals; with its optimizer state
+        # each is about 1.45 TB. Of those saved when a job's time runs out, only
+        # the newest stays.
+        save_period: 10
+        keep_top_k: null
+        ft_keep_latest_k: 1
+      logger:
+        wandb:
+          # Each step's answers, as W&B tables of about 60 MB: the preset leaves
+          # NeMo-RL's own answer files off.
+          log_nemo_gym_full_result_tables: true
+      policy:
+        tokenizer:
+          name: ${policy_model.model}
+          # Super's chat template ships beside its weights, not in its
+          # tokenizer config.
+          chat_template: ${policy_model.model}/chat_template.jinja
+        max_total_sequence_length: ${train_seq_len}
+        sequence_packing:
+          train_mb_tokens: ${train_seq_len}
+          logprob_mb_tokens: ${train_seq_len}
+        generation:
+          # Each of the agent's turns: Gym samples the agent's calls with these
+          # sampling values and caps each at this many tokens. The profile's
+          # cap, which retrievals share and which a retrieval's reasoning over
+          # a long filing can need.
+          max_new_tokens: 65536
+          colocated:
+            enabled: false
+            resources:
+              gpus_per_node: 4
+              num_nodes: 12
+          # One copy on each 4-GPU node, its experts split four ways, as in
+          # Super's V1 async recipes.
+          vllm_cfg:
+            tensor_parallel_size: 4
+            expert_parallel_size: 4
+            gpu_memory_utilization: 0.8
+            max_model_len: ${train_seq_len}
+            # With it on, NeMo-RL's Super VL recipe measured the policy's
+            # log-probabilities drifting from the trainer's on multi-step tool use.
+            enable_prefix_caching: false
+            # Each server's running and waiting requests, in W&B.
+            enable_vllm_metrics_logger: true
+            vllm_metrics_logger_interval: 0.5
+            env_vars:
+              # Each node writes the checkpoint's model code to its own folder.
+              HF_MODULES_CACHE: /tmp/hf-modules
+              # A weight update is one NCCL group across both sides, whose
+              # ranks must agree: megatron_cfg's NCCL settings, repeated.
+              NCCL_NET_GDR_LEVEL: "0"
+              NCCL_NVLS_ENABLE: "0"
+              NCCL_MAX_NCHANNELS: "8"
+              NCCL_BUFFSIZE: "2097152"
+              # NeMo-RL's Super Omni recipe: a weight update streams through one
+              # small buffer, over ring NCCL, on both sides.
+              NCCL_ALGO: Ring
+              NCCL_PROTO: Simple
+              NRL_REFIT_BUFFER_MEMORY_RATIO: "0.006"
+              NRL_REFIT_NUM_BUFFERS: "1"
+            http_server_serving_chat_kwargs:
+              tool_parser: qwen3_coder
+              reasoning_parser: nemotron_v3
+              chat_template: ${policy_model.model}/chat_template.jinja
+          vllm_kwargs:
+            mamba_ssm_cache_dtype: float32
+            max_num_seqs: 128
+            max_num_batched_tokens: 16384
+            # The agent sends text only; these keep vLLM's image budget small.
+            skip_mm_profiling: true
+            mm_processor_cache_gb: 0
+            limit_mm_per_prompt:
+              image: 1
+            # The MoE backend Super's V1 async recipes serve expert parallelism
+            # with, across repeated weight updates.
+            moe_backend: flashinfer_trtllm
+            # NeMo-RL's Super Omni recipe: no FlashInfer autotuning, which can
+            # stall a cold start, and its attention backend and all-reduce.
+            kernel_config:
+              enable_flashinfer_autotune: false
+            disable_custom_all_reduce: true
+            attention_backend: FLASH_ATTN
+            attention_config:
+              use_trtllm_attention: false
+        megatron_cfg:
+          # The SFT run's layout: 16K tokens per CP rank at 256K.
+          tensor_model_parallel_size: 2
+          context_parallel_size: 16
+          expert_model_parallel_size: 16
+          expert_tensor_parallel_size: 2
+          empty_unused_memory_level: 2
+          # Super's routers score experts with a bias, which training updates,
+          # as the SFT run and NeMo-RL's Super recipes do.
+          moe_router_enable_expert_bias: true
+          moe_router_bias_update_rate: 1.0e-3
+          radio_force_cpe_eval_mode: true
+          freeze_vision_model: true
+          freeze_vision_projection: true
+          freeze_sound_encoder: true
+          freeze_sound_projection: true
+          # The SFT run's NCCL settings, which the generation side repeats.
+          # NeMo-RL sets NCCL_CUMEM_ENABLE itself when generation has its own
+          # nodes, so the SFT run's value is left out.
+          env_vars:
+            NCCL_NET_GDR_LEVEL: "0"
+            NCCL_NVLS_ENABLE: "0"
+            NCCL_MAX_NCHANNELS: "8"
+            NCCL_BUFFSIZE: "2097152"
+            NCCL_ALGO: Ring
+            NCCL_PROTO: Simple
+            NRL_REFIT_BUFFER_MEMORY_RATIO: "0.006"
+            NRL_REFIT_NUM_BUFFERS: "1"
+  # Each arm scores the checkpoints its eval_steps name on fabv1, in the
+  # campaign the baselines run, so a checkpoint is graded as the base model was:
+  # the same benchmark settings, judge and serving profile. Each checkpoint is
+  # converted to HF first, beside it under hf_models.
+  eval:
+    campaign: base.yaml
+    preset: nemotron_3_5_super_vl
+    benchmarks: [fabv1]
+    eval_data_root: /workspace/outputs/finance/baselines/step-1-eval-data  # prepared by eval/baselines
+    # Training names its run folder grpo-<model>-<gpus>g-tp<tp>-cp<cp>-seq<len>k.
+    checkpoint_path: ${directories.step-8-training}/finance_sec_search/grpo-nemotron-3.5-super-vl-120b-a12b-${stages.training.total_gpus}g-tp2-cp16-seq256k
+    format: megatron
+    base_model: ${policy_model.model}
+    conversion:
+      # Training turns MTP off, so the checkpoint lacks the MTP layer the base
+      # model's shards hold; the export saves those shards without it.
+      strict: false

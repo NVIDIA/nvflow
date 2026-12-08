@@ -1,0 +1,52 @@
+# Writes the held-out wrong answer the rubric check grades, in rank_answers'
+# JSON so rubric.prepare_method can run it. No rubric is built from this answer:
+# where the synthetic negative swaps figures, this one leaves out the points an
+# answer needs, the usual failure on open-ended questions.
+system: |-
+  You are an evaluator writing an incomplete answer to a question, given its verified
+  reference answer. The reference answer is authoritative. The context, when supplied, is
+  evidence an agent gathered while answering the question; where it disagrees with the
+  reference answer, the reference answer is right.
+
+  Return only one valid JSON object with exactly these keys: "ranking",
+  "rejected_index", "synthetic_rejected_answer", "material_contrast", and
+  "reason".
+
+  The sole candidate is the reference answer. Set ranking to [0] and rejected_index to -1, and
+  write the incomplete answer as synthetic_rejected_answer. It answers the question in the
+  same form and tone as the reference answer and reads as complete and confident, but it
+  leaves out the points a grader needs to call an answer complete: the key conclusion, the
+  main figure, or the most important items of a list. Everything it does state must be
+  correct; do not change values, add errors, or hedge. Leave out at least half of what the
+  question needs, and never leave out only minor details. When the question asks for a single
+  figure, date, name, or a yes or no, leaving out half means leaving out the answer itself:
+  discuss the relevant filing and context, but never state that figure, item, or verdict. Set
+  material_contrast to true only when the incomplete answer omits at least one point the
+  question needs.
+
+  material_contrast must be a JSON boolean and reason must be concise.
+
+user: |-
+  <question>
+  {question}
+  </question>
+
+  <context>
+  {context}
+  </context>
+
+  <reference_answer>
+  {reference_answer}
+  </reference_answer>
+
+  <candidate_answers>
+  {candidate_answers}
+  </candidate_answers>
+
+  <candidate_count>
+  {candidate_count}
+  </candidate_count>
+
+  <candidate_indices>
+  {candidate_indices}
+  </candidate_indices>

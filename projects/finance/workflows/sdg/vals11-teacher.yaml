@@ -11,21 +11,31 @@
 # teacher_answers times each. The hosted judge grades every answer against the
 # question's reference answer, and each question keeps its most efficient
 # passing answer as an SFT trace.
+# The RL sets turn their traces into GRPO data: a rubric per question, built
+# from the question's reference answer and its trace's tool outputs, and kept if
+# the RL judge's grades with it come out right. Workflow 4, grpo/vals11-rl,
+# profiles the policy on that data.
 #
 # Stage          What runs                                   Container, Slurm jobs
 # teacher        the teacher answers the dataset             nemo-gym: the teacher's GPU
 #                                                            nodes, then 1 CPU job
 # select_traces  keep one trace per question; report         nemo-skills: 1 CPU job
+# rubrics        RL only: each trace as rubric input; its    nemo-gym: 1 GPU node per
+#                rubric, built against a wrong answer; a     chunk for each of 3 steps,
+#                held-out wrong answer                       and CPU jobs
+# rubric_check   the RL judge grades each rubric on four     nemo-gym: 1 GPU node per
+#                answers; the kept ones as GRPO data         judge chunk, and CPU jobs
 # rejudge        grade the answers again with rejudge_judge; nemo-gym: 2 CPU jobs
 #                off unless added to pipeline_stages
 #
-# The teacher is sized for GB300 nodes; each target mounts its checkpoint
-# under /hf_models. The tools search the local SEC index and read
-# filings from the SEC download under /workspace/outputs/finance/sp500, and
-# cache them under /workspace/cache; the web_on datasets' rows also offer
-# web_search, which Gym runs through Tavily.
-# Gym reads TAVILY_API_KEY and the judge reads NVIDIA_API_KEY in the job, from
-# the target's environment; the launching shell needs neither.
+# The teacher and the rubric model, which is also the RL judge, run on GB300
+# nodes from the target's vllm image, with their checkpoints mounted under
+# /hf_models: Kimi K3.1 Pro needs vLLM 0.34 or newer. The tools search the
+# local SEC index and read filings from the SEC download under
+# /workspace/outputs/finance/sp500, and cache them under /workspace/cache; the
+# web_on datasets' rows also offer web_search, which Gym runs through Tavily.
+# Gym reads TAVILY_API_KEY and the teacher's judge NVIDIA_API_KEY in the job,
+# from the target's environment; the launching shell needs neither.
 
 workflow:
   name: "vals11-teacher"
@@ -49,15 +59,32 @@ pools: ${data_root}/workflow-1-prepare/${question_set}/step-2-build-pools/1-rend
 # so these are a random sample; null answers every question.
 max_questions: null
 teacher_answers: 1
-# About 700 questions a chunk for an SFT dataset's 2,800; a held-out set's
-# few hundred fit in one.
+# About 700 questions a chunk: 4 for an SFT dataset's 2,800 and 13 for the RL
+# set's 9,000 web_on questions; a held-out set's few hundred fit in one.
 teacher_chunks: 4
+# The RL sets' rubrics. rubric_context is trace, for the trace's tool outputs as
+# the rubric model's evidence, or none; rubric_records keeps the first
+# questions only, null for all; rubric_run names the rubric stages' folders, so
+# a smoke or a pilot arm never shares the full run's.
+rubric_context: trace
+rubric_records: null
+rubric_run: ${rubric_context}
+# The RL judge, which checks the rubrics as GRPO's reward will grade with them;
+# it names the check's folders.
+rubric_judge: deepseek-v4.1-flash
+# The criteria the GRPO reward requires: must_pass, or all. The GRPO rows carry
+# only those, so an answer earns 1 when every one passes and 0 otherwise. The
+# check grades both and keeps rubrics on this one.
+rubric_checks: must_pass
+# The kept rubrics' questions GRPO validates on instead of training on.
+rubric_validation_size: 200
 
 sec_root: /workspace/outputs/finance/sp500/workflow-2-download-sec
 # Gym returns a cache entry it can't read or write as a tool error, so the
 # tools cache filings in a folder of this user's own.
 sec_cache: /workspace/cache/finance_sec_search
 gym_install: export PATH=/opt/nemo_gym_venv/bin:$PATH
+format_verification: "{{NVFLOW_CODE_ROOT}}/nvflow/integrations/nemo_gym/configs/format_verification.yaml"
 
 # Kimi K3.1 Pro as one copy on two GB300 nodes: 8-way tensor parallel. Its
 # 2.8T parameters don't fit one node.
@@ -129,6 +156,54 @@ rejudge_model:
     return_token_id_information: false
     uses_reasoning_parser: true
 
+# DeepSeek V4.1 Flash writes the rubrics and the wrong answers: one copy on each
+# 4-GPU node, tensor parallel across its 4 GPUs with expert parallelism, as Gym
+# serves DeepSeek V4 Flash.
+rubric_model:
+  model: /hf_models/deepseek-ai/DeepSeek-V4.1-Flash-1017
+  container: vllm
+  num_gpus: 4
+  server_nodes: 1
+  deployment: nvflow
+  gym_model:
+    uses_reasoning_parser: true
+    # Gym's vLLM judge server requires it; as a policy, Gym's own config sets false.
+    return_token_id_information: false
+    # DeepSeek reasons only when asked.
+    chat_template_kwargs:
+      enable_thinking: true
+    vllm_serve_env_vars:
+      # Each job writes the checkpoint's model code to its own folder; on shared
+      # storage the chunks' jobs would write the same files at once.
+      HF_MODULES_CACHE: /tmp/hf-modules
+      # Kept across jobs, so only the first start compiles kernels and autotunes.
+      VLLM_CACHE_ROOT: /workspace/cache/vllm-serving/deepseek-v4.1-flash/vllm
+      VLLM_FLASHINFER_AUTOTUNE_CACHE_DIR: /workspace/cache/vllm-serving/deepseek-v4.1-flash/flashinfer-autotune
+      XDG_CACHE_HOME: /workspace/cache/vllm-serving/deepseek-v4.1-flash/xdg
+      # A cold start can outlast vLLM's default 600s wait for the engine.
+      VLLM_ENGINE_READY_TIMEOUT_S: "1800"
+    vllm_serve_kwargs:
+      max_model_len: 131072
+      tokenizer_mode: deepseek_v4
+      reasoning_parser: deepseek_v4
+      kv_cache_dtype: fp8
+      # V4.1's attention kernel reads 128-token blocks; V4 Flash's 256 fails.
+      block_size: 128
+      enable_expert_parallel: true
+      # The judge's 512 requests at once, the most any step sends; CUDA graphs
+      # only up to that, which shortens startup.
+      max_num_seqs: 512
+      max_cudagraph_capture_size: 512
+      model_loader_extra_config:
+        enable_multithread_load: true
+        num_threads: 96
+      language_model_only: true
+
+# The RL judge: DeepSeek V4.1 Flash, served as the rubric model is. Gym's model
+# client has no request timeout, so a hosted endpoint that never answers one
+# request stalls the whole job.
+rubric_judge_model: ${rubric_model}
+
 finance_agent:
   responses_api_agents:
     finance_agent:
@@ -147,6 +222,10 @@ pipeline_stages:
 directories:
   step-0-teacher: ${base_output_dir}/step-0-teacher
   step-1-traces: ${base_output_dir}/step-1-traces
+  step-2-rubric-inputs: ${base_output_dir}/step-2-rubric-inputs/${rubric_run}
+  step-3-rubrics: ${base_output_dir}/step-3-rubrics/${rubric_run}
+  step-4-rubric-check: ${base_output_dir}/step-4-rubric-check/${rubric_run}
+  step-5-rubric-grpo-data: ${base_output_dir}/step-5-rubric-grpo-data/${rubric_run}/${rubric_judge}
   rejudge: ${base_output_dir}/rejudge/${rejudge_judge}
 
 stages:
@@ -200,9 +279,9 @@ stages:
                 # just its score.
                 judge_call_timeout: 600
                 retrieval_system_prompt_fpath: project://prompts/finance_sec_search_retrieval.yaml
-                # retrieve_information runs on the teacher, thinking included, so
-                # its reasoning and the extracted answer must both fit. Max-effort
-                # thinking over a long filing can pass 32K tokens.
+                # retrieve_information runs on the answering model, thinking
+                # included, so its reasoning and the extracted answer must both
+                # fit. Max-effort thinking over a long filing can pass 32K tokens.
                 retrieval_responses_create_params:
                   input: []
                   temperature: 1.0
@@ -241,6 +320,153 @@ stages:
     rollouts: ${directories.step-0-teacher}/finance_sec_search/jobs/job-1-analyze-rollouts/outputs
     teacher: ${teacher}
     shared_cache_dir: ${sec_cache}
+
+  rubrics:
+    description: "Write each traced question's rubric against a synthetic wrong answer, and a held-out wrong answer to check it with"
+    container: nemo-gym
+    installation_command: ${gym_install}
+    dependencies: [select_traces]
+    substages:
+      # Each trace's question, reference answer, tool outputs and answer, as
+      # rubric.build input. Writes inputs.jsonl and report.json.
+      inputs:
+        uses: project:nvfinance.stages.rl.rubric_inputs:RubricInputsStage
+        traces: ${directories.step-1-traces}/traces.jsonl
+        output_dir: ${directories.step-2-rubric-inputs}
+        context: ${rubric_context}
+        # The tool outputs that fit, in characters, most relevant to the
+        # reference answer first.
+        context_chars: 24000
+        max_records: ${rubric_records}
+
+      # The rubric model writes a wrong answer from the reference answer, then
+      # criteria that tell the two apart. The prompts are the shared ones with
+      # the reference answer, not the trace's tool outputs, as the authority.
+      # Writes rubrics.jsonl, and each wrong answer to
+      # internal/method/method-input.jsonl.
+      build:
+        uses: rubric.build
+        contract_version: 1
+        input_file: ${directories.step-2-rubric-inputs}/inputs.jsonl
+        output_dir: ${directories.step-3-rubrics}
+        method: openrubric_contrastive
+        prompt_config: project://prompts/rubric_generation_contrastive.yaml
+        ranking_prompt_config: project://prompts/rubric_negative.yaml
+        rollout:
+          models:
+            policy: ${rubric_model}
+          # Copies of the rubric model at once, one per chunk; each copy loads
+          # for about 6 minutes.
+          num_chunks: 2
+        # rubric-production.yaml's budgets, with room for a longer rubric: a
+        # whole wrong answer, then a whole rubric, and the reasoning before
+        # each, 256 requests at once on each copy. A rubric is sampled as
+        # eval_presets.yaml samples DeepSeek V4 Flash: decoded greedily, a fifth
+        # of the first 100 questions' rubrics repeated their reasoning to any
+        # budget; the longest of the first 500 rubrics took 28.6k tokens.
+        ranking_rollout:
+          num_samples_in_parallel: 256
+          responses_create_params:
+            temperature: 0.0
+            max_output_tokens: 16384
+        generation_rollout:
+          num_samples_in_parallel: 256
+          responses_create_params:
+            temperature: 1.0
+            top_p: 1.0
+            max_output_tokens: 49152
+
+      # A second wrong answer, which leaves out the reference answer's main
+      # points; no rubric is built from it. Writes heldout/method-input.jsonl.
+      heldout_negative:
+        uses: rubric.prepare_method
+        contract_version: 1
+        input_file: ${directories.step-3-rubrics}/internal/normalize/normalized.jsonl
+        output_file: ${directories.step-3-rubrics}/heldout/method-input.jsonl
+        method: openrubric_contrastive
+        strategy: rank_candidates
+        rankings_file: ${directories.step-3-rubrics}/heldout/rankings.jsonl
+        audit_file: ${directories.step-3-rubrics}/heldout/audit.json
+        generation_dir: ${directories.step-3-rubrics}/heldout/generation
+        prompt_config: project://prompts/rubric_heldout_negative.yaml
+        rollout:
+          models:
+            policy: ${rubric_model}
+          num_chunks: ${stages.rubrics.substages.build.rollout.num_chunks}
+          num_samples_in_parallel: ${stages.rubrics.substages.build.ranking_rollout.num_samples_in_parallel}
+          responses_create_params: ${stages.rubrics.substages.build.ranking_rollout.responses_create_params}
+
+  rubric_check:
+    description: "Grade four answers per rubric with the RL judge in the finance verifier's rubric and final-answer reward modes, keep the rubrics that hold, and attach them to the dataset's Gym rows as GRPO data"
+    container: nemo-gym
+    installation_command: ${gym_install}
+    dependencies: [rubrics]
+    substages:
+      # The reference answer, the teacher's answer and the two wrong answers,
+      # each graded as the finance environment rewards it in GRPO: in rubric
+      # mode, every criterion judged three times with finance_agent_v2's rubric
+      # judge; and by the final-answer judge.
+      requests:
+        uses: project:nvfinance.stages.rl.rubric_check:RubricCheckRequestsStage
+        rubrics: ${directories.step-3-rubrics}/rubrics.jsonl
+        build_negatives: ${directories.step-3-rubrics}/internal/method/method-input.jsonl
+        heldout_negatives: ${directories.step-3-rubrics}/heldout/method-input.jsonl
+        final_answer_prompt: project://prompts/finance_sec_search_judge.yaml
+        rubric_judge_prompt: project://prompts/finance_sec_search_criterion_judge.yaml
+        grader_runs: 3
+        output_dir: ${directories.step-4-rubric-check}/0-requests
+
+      # rubric_judge answers each row once, on Gym's format_verification
+      # environment.
+      judge:
+        uses: nemo_gym.collect
+        contract_version: 1
+        output_dir: ${directories.step-4-rubric-check}/1-judge/${rubric_judge}
+        environments:
+          rubric_check:
+            input_data: ${directories.step-4-rubric-check}/0-requests/requests.jsonl
+            config_paths: ["${format_verification}"]
+            agent_name: sdg_format_verification_simple_agent
+        rollout:
+          num_repeats: 1
+          num_chunks: 3
+          # The judge's server limit: each answer has a row per check and run.
+          num_samples_in_parallel: 512
+          # The finance environment's judge settings: room for the judge's
+          # reasoning and its verdict.
+          responses_create_params:
+            max_output_tokens: 32768
+            reasoning:
+              effort: high
+          models:
+            policy: ${rubric_judge_model}
+
+      # Keeps a rubric when, in rubric mode with rubric_checks, the reference
+      # answer and the teacher's answer earn the reward and neither wrong answer
+      # does, reading each reply as the finance environment does; reports both
+      # rubric_checks and the final-answer reward side by side. Writes
+      # kept.jsonl, verdicts.jsonl and report.json.
+      decide:
+        uses: project:nvfinance.stages.rl.rubric_check:RubricDecisionStage
+        rubrics: ${directories.step-3-rubrics}/rubrics.jsonl
+        rollouts: ${directories.step-4-rubric-check}/1-judge/${rubric_judge}/rubric_check/jobs/job-1-analyze-rollouts/outputs
+        output_dir: ${directories.step-4-rubric-check}/2-decide/${rubric_judge}
+        rubric_checks: ${rubric_checks}
+
+      # The kept rubrics on the dataset's Gym rows, as GRPO's train and
+      # validation files. Only the traced questions whose rubric was kept have
+      # one. Each row carries its gating rubric-mode checks in rubric and the
+      # reference answer in expected_answer, so the same rows train with the
+      # binary, scaled and rubric reward modes.
+      grpo_data:
+        uses: project:nvfinance.stages.rl.prepare_grpo_data:PrepareRubricGRPODataStage
+        rubric_file: ${directories.step-4-rubric-check}/2-decide/${rubric_judge}/kept.jsonl
+        base_rl_file: ${pools}/${dataset}.jsonl
+        allow_missing_rubrics: true
+        expected_answer_format: reference
+        rubric_checks: ${rubric_checks}
+        validation_size: ${rubric_validation_size}
+        output_dir: ${directories.step-5-rubric-grpo-data}
 
   rejudge:
     description: "Grade the teacher's collected answers again with rejudge_judge"

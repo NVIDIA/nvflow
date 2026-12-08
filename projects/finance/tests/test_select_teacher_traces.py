@@ -22,8 +22,11 @@ from typing import Any
 
 import pytest
 from nvfinance.stages.sft.select_teacher_traces import SelectTeacherTracesStage
-from nvfinance.utils.sft.extract_selected_trajectories import extract_messages
-from nvfinance.utils.sft.select_teacher_traces import rollout_facts, select_teacher_traces
+from nvfinance.utils.sft.select_teacher_traces import (
+    rollout_facts,
+    select_teacher_traces,
+    trace_messages,
+)
 
 from nvflow.execution import PlanningContext, TargetBinding
 
@@ -74,6 +77,10 @@ def _rollout(
     }
 
 
+def _call(call_id: str, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    return {"type": "function", "id": call_id, "function": {"name": name, "arguments": arguments}}
+
+
 def _search(*listings: tuple[str, str]) -> tuple[str, dict[str, Any], str]:
     results = [{"filingUrl": url, "filedAt": filed} for url, filed in listings]
     return ("edgar_search", {"query": "revenue"}, json.dumps({"results": json.dumps(results)}))
@@ -115,6 +122,14 @@ def _row(uuid: str, source: str = "rl") -> dict[str, Any]:
 def test_each_question_keeps_its_most_efficient_passing_trace(tmp_path: Path) -> None:
     lookup = _search((EARLIER, "2023-11-02"))
     efficient = _rollout(0, 1, passed=True, calls=[lookup])
+    efficient["responses_create_params"]["tools"] = [
+        {
+            "type": "function",
+            "name": "edgar_search",
+            "description": "Search EDGAR.",
+            "parameters": {"type": "object"},
+        }
+    ]
     web_off = _collection(
         tmp_path / "web_off",
         [_row("q0"), _row("q1", source="sft")],
@@ -141,8 +156,30 @@ def test_each_question_keeps_its_most_efficient_passing_trace(tmp_path: Path) ->
     traces = [json.loads(line) for line in (tmp_path / "out/traces.jsonl").read_text().splitlines()]
     assert [(trace["uuid"], trace["rollout_index"]) for trace in traces] == [("q0", 1), ("q2", 1)]
     assert {trace["expected_answer"] for trace in traces} == {"7 billion"}
-    assert traces[0]["messages"] == extract_messages(efficient)
-    assert traces[0]["messages"][-1] == {"role": "assistant", "content": "42 billion"}
+    assert traces[0]["messages"] == [
+        {"role": "user", "content": PROMPT},
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [_call("call-0", "edgar_search", {"query": "revenue"})],
+        },
+        {"role": "tool", "content": lookup[2], "tool_call_id": "call-0"},
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [_call("final", "submit_final_result", {"final_result": "42 billion"})],
+        },
+    ]
+    assert traces[0]["tools"] == [
+        {
+            "type": "function",
+            "function": {
+                "name": "edgar_search",
+                "description": "Search EDGAR.",
+                "parameters": {"type": "object"},
+            },
+        }
+    ]
     assert (traces[0]["tool_calls"], traces[0]["solved"], traces[0]["rollouts"]) == (2, 2, 2)
     assert report["total"] | {"tool_calls": None} == {
         "questions": 3,
@@ -170,6 +207,109 @@ def test_each_question_keeps_its_most_efficient_passing_trace(tmp_path: Path) ->
     questions = [json.loads(line) for line in lines]
     assert [question["trace_rollout"] for question in questions] == [1, None, 1]
     assert [[r["rollout_index"] for r in q["rollouts"]] for q in questions] == [[0, 1]] * 3
+
+
+def test_a_trace_ends_on_the_submission_and_keeps_each_turns_thinking_and_text() -> None:
+    submission = {
+        "type": "function_call",
+        "name": "submit_final_result",
+        "call_id": "d",
+        "arguments": json.dumps({"final_result": "42 billion"}),
+    }
+    output = [
+        {"type": "reasoning", "summary": [{"text": "Search first."}]},
+        {"type": "message", "role": "assistant", "content": [{"text": "Looking it up."}]},
+        {"type": "function_call", "name": "edgar_search", "call_id": "a", "arguments": "{}"},
+        {"type": "function_call", "name": "parse_html_page", "call_id": "b", "arguments": "{}"},
+        {"type": "function_call_output", "call_id": "a", "output": "found"},
+        {"type": "function_call_output", "call_id": "b", "output": "read"},
+        {"type": "message", "role": "user", "content": [{"text": "Keep going."}]},
+        {"type": "reasoning", "summary": [{"text": "Check once more."}]},
+        {"type": "function_call", "name": "edgar_search", "call_id": "c", "arguments": "{}"},
+        submission,
+        {"type": "function_call_output", "call_id": "c", "output": "found again"},
+        {"type": "function_call_output", "call_id": "d", "output": "submitted"},
+    ]
+    rollout = {
+        "responses_create_params": {"input": [{"role": "user", "content": PROMPT}]},
+        "response": {"output": output},
+    }
+
+    messages = trace_messages(rollout)
+
+    assert messages is not None
+    assert [message["role"] for message in messages] == [
+        "user",
+        "assistant",
+        "tool",
+        "tool",
+        "assistant",
+    ]
+    assert messages[1]["content"] == "<think>\nSearch first.\n</think>\n\nLooking it up."
+    assert [call["id"] for call in messages[1]["tool_calls"]] == ["a", "b"]
+    # Gym runs the call made alongside the submission, but its output comes after the answer.
+    assert messages[-1] == {
+        "role": "assistant",
+        "content": "<think>\nCheck once more.\n</think>",
+        "tool_calls": [_call("d", "submit_final_result", {"final_result": "42 billion"})],
+    }
+    output.remove(submission)
+    assert trace_messages(rollout) is None
+
+
+def test_every_call_left_waiting_by_the_submission_gives_it_its_thinking_and_text() -> None:
+    output = [
+        {"type": "reasoning", "summary": [{"text": "Search first."}]},
+        {"type": "message", "content": [{"text": "Looking it up."}]},
+        {"type": "function_call", "name": "edgar_search", "call_id": "a", "arguments": "{}"},
+        {"type": "reasoning", "summary": [{"text": "And the filing."}]},
+        {"type": "function_call", "name": "parse_html_page", "call_id": "b", "arguments": "{}"},
+        {
+            "type": "function_call",
+            "name": "submit_final_result",
+            "call_id": "c",
+            "arguments": json.dumps({"final_result": "42 billion"}),
+        },
+        {"type": "function_call_output", "call_id": "a", "output": "found"},
+    ]
+    rollout = {
+        "responses_create_params": {"input": [{"role": "user", "content": PROMPT}]},
+        "response": {"output": output},
+    }
+
+    assert trace_messages(rollout) == [
+        {"role": "user", "content": PROMPT},
+        {
+            "role": "assistant",
+            "content": "<think>\nSearch first.\n\nAnd the filing.\n</think>\n\nLooking it up.",
+            "tool_calls": [_call("c", "submit_final_result", {"final_result": "42 billion"})],
+        },
+    ]
+
+
+def test_a_rollout_ending_in_text_keeps_it_when_a_submission_is_not_required() -> None:
+    output = [
+        {"type": "reasoning", "summary": [{"text": "Search first."}]},
+        {"type": "function_call", "name": "edgar_search", "call_id": "a", "arguments": "{}"},
+        {"type": "function_call_output", "call_id": "a", "output": "found"},
+        {"type": "reasoning", "summary": [{"text": "Enough to answer."}]},
+        {"type": "message", "content": [{"type": "output_text", "text": "It was 42 billion."}]},
+    ]
+    rollout = {
+        "responses_create_params": {"input": [{"role": "user", "content": PROMPT}]},
+        "response": {"output": output},
+    }
+
+    assert trace_messages(rollout) is None
+    messages = trace_messages(rollout, submitted_only=False)
+    assert messages is not None
+    assert [message["role"] for message in messages] == ["user", "assistant", "tool", "assistant"]
+    assert messages[-1] == {
+        "role": "assistant",
+        "content": "<think>\nEnough to answer.\n</think>\n\nIt was 42 billion.",
+    }
+    output.pop()
+    assert trace_messages(rollout, submitted_only=False) is None
 
 
 def test_a_filing_filed_after_the_question_counts_as_a_later_filing() -> None:

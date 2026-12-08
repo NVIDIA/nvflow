@@ -203,7 +203,9 @@ untrained turns, and the token lengths; `dropped.jsonl` lists each dropped
 record. The step fails when a split drops more than `max_dropped_share` of its
 records or leaves that share of its assistant turns untrained. A failed step's
 files stay for inspection and must not be trained on; the stage runs again on
-every launch and rewrites them.
+every launch and rewrites them. The Finance
+[VALS 1.1 SFT](../../projects/finance/workflows/sft/vals11-sft.yaml) workflow is
+a complete example.
 
 ## Evaluate checkpoints
 

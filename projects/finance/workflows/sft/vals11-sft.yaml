@@ -1,0 +1,214 @@
+# ==========================================================================
+# VALS 1.1, workflow 3: SFT on the teacher's traces
+# ==========================================================================
+# sft_data merges workflow 2's SFT traces, web off and web on, with the
+# VALS no-web SFT set into one shuffled training file, and the held-out traces into
+# the validation file, in the chat format data intake reads. rendered_sft_data
+# renders them once with Super's chat template, and training fine-tunes
+# Nemotron 3.5 Super on the rendered turns. eval scores the checkpoint
+# eval_steps names on fabv1, as the baselines are scored.
+#
+# Stage              What runs                                  Container, Slurm jobs
+# sft_data           merge the sets, drop repeated questions    nemo-skills: 1 CPU job
+#                    and flagged traces, rename the teacher,
+#                    shuffle
+# rendered_sft_data  render each conversation once with         nemo-rl: 1 CPU job
+#                    Super's chat template, drop records
+#                    longer than the training length
+# training           2 epochs at 256K tokens on 32 GPUs         nemo-rl: 1 GPU job
+# eval               convert the checkpoint eval_steps names    nemo-rl: 1 GPU node,
+#                    to HF, then score it on fabv1              then nemo-gym: 1 GPU
+#                                                               node, then a CPU job
+
+workflow:
+  name: "vals11-sft"
+  type: "training"
+  description: "SFT of Nemotron 3.5 Super on the VALS 1.1 teacher's traces and the VALS no-web SFT set"
+  runnable: true
+
+cluster: my_cluster
+
+scope: vals11
+data_root: /workspace/outputs/finance/${scope}
+# A smoke run sets smoke_records, to render and train on each split's first
+# records only, and points base_output_dir at a scratch folder: NeMo-RL saves
+# a checkpoint at the last step, which the full run would otherwise resume.
+smoke_records: null
+base_output_dir: ${data_root}/workflow-3-sft
+teacher: kimi-k3.1-pro
+teacher_traces: ${data_root}/workflow-2-teacher/sft
+# The VALS no-web SFT set, from finance:vals-no-web: Kimi K3.1 Pro's rollouts
+# with the web off tools; the target mounts that run's folder here.
+vals_noweb_sft: /workspace/outputs/finance/vals-noweb/vals-v1-delivery/vals_v1_sft_train.jsonl
+sft_pools: ${data_root}/workflow-1-prepare/sft/step-2-build-pools/1-render
+rl_pools: ${data_root}/workflow-1-prepare/rl/step-2-build-pools/1-render
+# The policy the teacher workflows profiled.
+student: /hf_models/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16
+train_seq_len: 262144
+
+pipeline_stages:
+  - sft_data
+  - rendered_sft_data
+  - training
+  - eval
+
+directories:
+  step-0-sft-data: ${base_output_dir}/step-0-sft-data
+  step-1-rendered-sft-data: ${base_output_dir}/step-1-rendered-sft-data
+  step-2-training: ${base_output_dir}/step-2-training
+  step-3-eval: ${base_output_dir}/step-3-eval
+
+stages:
+  sft_data:
+    description: "Merge the SFT trace sets into one shuffled training file, and the held-out traces into the validation file"
+    uses: project:nvfinance.stages.sft.merge_sft_traces:MergeSFTTracesStage
+    container: nemo-skills
+    output_dir: ${directories.step-0-sft-data}
+    # A question two sets share keeps the first set's trace.
+    traces:
+      web_off: ${teacher_traces}/web_off/${teacher}/step-1-traces/traces.jsonl
+      web_on: ${teacher_traces}/web_on/${teacher}/step-1-traces/traces.jsonl
+    rollouts:
+      vals_noweb_sft_web_off: ${vals_noweb_sft}
+    validation:
+      held_out_web_off: ${teacher_traces}/held_out_web_off/${teacher}/step-1-traces/traces.jsonl
+      held_out_web_on: ${teacher_traces}/held_out_web_on/${teacher}/step-1-traces/traces.jsonl
+    # Questions training never sees: the RL set's, and every held-out pool's,
+    # including the held-out questions the teacher failed.
+    exclude:
+      - ${rl_pools}/web_on.jsonl
+      - ${rl_pools}/web_off.jsonl
+      - ${rl_pools}/held_out_web_on.jsonl
+      - ${rl_pools}/held_out_web_off.jsonl
+      - ${sft_pools}/held_out_web_on.jsonl
+      - ${sft_pools}/held_out_web_off.jsonl
+    teacher: ${teacher}
+    seed: 42
+
+  # NeMo-RL renders one message at a time and joins the pieces, which breaks
+  # Super's back-to-back tool results. Until it renders each conversation once,
+  # this step does, and training joins the turns unchanged.
+  rendered_sft_data:
+    description: "Render each conversation once with Super's chat template, and drop records longer than the training length"
+    uses: nemo_rl.render_sft_data
+    contract_version: 1
+    dependencies:
+      - sft_data
+    train: ${directories.step-0-sft-data}/train.jsonl
+    validation: ${directories.step-0-sft-data}/validation.jsonl
+    output_dir: ${directories.step-1-rendered-sft-data}
+    tokenizer: ${student}
+    # Super's chat template ships beside its weights, not in its tokenizer config.
+    chat_template: ${student}/chat_template.jinja
+    chat_template_kwargs:
+      enable_thinking: true
+    max_tokens: ${train_seq_len}
+    max_records: ${smoke_records}
+
+  # Nemotron 3.5 Super on 32 GPUs at 256K tokens: 231 steps an epoch, 7,417
+  # records at a global batch of 32. MTP trains as in NeMo-RL's Super recipes.
+  training:
+    description: "Fine-tune Nemotron 3.5 Super on the merged traces"
+    uses: nemo_rl.sft
+    contract_version: 1
+    presets_file: project://workflows/sft/sft_presets.yaml
+    preset: sft-base
+    dependencies:
+      - rendered_sft_data
+    backend: megatron
+    model_name: nvidia/Nemotron-3.5-Super-VL-120B-A12B
+    hf_checkpoint_path: ${student}
+    training_data: ${directories.step-1-rendered-sft-data}/train.jsonl
+    validation_data: ${directories.step-1-rendered-sft-data}/validation.jsonl
+    output_dir: ${directories.step-2-training}
+    total_gpus: 32
+    dependent_jobs: 0
+    wandb_mode: online
+    wandb_project: finance-sft
+    overrides:
+      sft:
+        # sft-base's learning rate is constant, so a rerun with more epochs
+        # resumes from the latest checkpoint at the same rate.
+        max_num_epochs: 2
+        # On 320 of the 327 validation records. save_period is a multiple of
+        # it, so every kept checkpoint has a validation loss.
+        val_period: 25
+        val_batches: 10
+      checkpointing:
+        # Every save_period checkpoint stays, for evals, and so does the latest.
+        keep_top_k: null
+        save_period: 25
+      data:
+        # The rendered turns hold every special token.
+        add_bos: false
+        add_eos: false
+        default:
+          dataset_name: openai_format
+          use_preserving_dataset: true
+          # sft-base's ResponseDataset fields, which openai_format does not take.
+          input_key: null
+          output_key: null
+      policy:
+        max_total_sequence_length: ${train_seq_len}
+        train_global_batch_size: 32
+        sequence_packing:
+          enabled: true
+        megatron_cfg:
+          tensor_model_parallel_size: 2
+          # 16K tokens per CP rank at 256K. Mamba caps CP at 128 heads / TP = 64.
+          context_parallel_size: 16
+          expert_model_parallel_size: 16
+          expert_tensor_parallel_size: 2
+          sequence_parallel: true
+          activation_checkpointing: true
+          empty_unused_memory_level: 2
+          bias_activation_fusion: false
+          defer_fp32_logits: true
+          freeze_moe_router: true
+          moe_router_dtype: fp32
+          moe_router_load_balancing_type: none
+          moe_per_layer_logging: true
+          # Super has one MTP layer; NeMo-RL's Super recipes repeat it for five
+          # tokens and train it, so it keeps drafting what the model writes.
+          mtp_num_layers: 5
+          mtp_use_repeated_layer: true
+          mtp_loss_scaling_factor: 0.3
+          mtp_detach_heads: true
+          radio_force_cpe_eval_mode: true
+          freeze_vision_model: true
+          freeze_vision_projection: true
+          freeze_sound_encoder: true
+          freeze_sound_projection: true
+          env_vars:
+            NCCL_CUMEM_ENABLE: "0"
+            NCCL_NET_GDR_LEVEL: "0"
+            NCCL_NVLS_ENABLE: "0"
+            NCCL_MAX_NCHANNELS: "8"
+            NCCL_BUFFSIZE: "2097152"
+          scheduler:
+            # sft-base warms up from 4.9999e-6 to its 5e-6, which does not ramp.
+            lr_warmup_init: 1.0e-7
+            # Megatron's training length follows max_num_epochs. A run resumed
+            # with other epochs takes the new length instead of failing the
+            # checkpoint's scheduler check.
+            override_opt_param_scheduler: true
+  # Scores the checkpoints eval_steps names on fabv1, in the campaign the
+  # baselines run, so a checkpoint is graded as the base model was: the same
+  # benchmark settings, judge and serving profile. Each checkpoint is converted
+  # to HF first, beside it under hf_models.
+  eval:
+    description: "Convert the checkpoint eval_steps names to HF, then score it on fabv1 as the baselines are scored"
+    uses: project:nvfinance.stages.rl.embedded_eval:GymEmbeddedEvalStage
+    dependencies:
+      - training
+    # One checkpoint per launch; this is the run's last.
+    eval_steps: [462]
+    eval_output_dir: ${directories.step-3-eval}
+    campaign: base.yaml
+    preset: nemotron_3_5_super_vl
+    benchmarks: [fabv1]
+    eval_data_root: /workspace/outputs/finance/baselines/step-1-eval-data  # prepared by eval/baselines
+    # Training names its run folder model-<model>-<gpus>g-tp<tp>-pp<pp>-cp<cp>-seq<len>k.
+    checkpoint_path: ${directories.step-2-training}/model-nemotron-3.5-super-vl-120b-a12b-${stages.training.total_gpus}g-tp2-pp1-cp16-seq256k
+    format: megatron
+    base_model: ${student}

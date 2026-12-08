@@ -29,7 +29,9 @@ run (the last run has no successor to bound it).
 
 Modes:
   fresh (default)   create a new consolidated run
-  --append RUN_ID   extend an existing consolidated run with new steps only
+  --append RUN_ID   extend an existing consolidated run with new steps only; append
+                    NeMo-RL runs that log nemo_rl/step only to a run this version
+                    created, as an older one's rows lack the key its charts plot on
 
 Usage:
     # fresh, from explicit run-ids (--entity required if the project is owned by
@@ -64,6 +66,10 @@ from pathlib import Path
 from typing import Any
 
 CONSOLIDATED_TAG = "wandb_consolidate"
+# NeMo-RL logs each trainer step's row without a W&B step and carries the step in
+# this key; its other rows, such as GPU telemetry, have their own axis. A run
+# without the key, from NeMo-RL before September, logged its step as _step.
+CALLER_STEP_METRIC = "nemo_rl/step"
 
 
 def parse_args() -> argparse.Namespace:
@@ -270,9 +276,13 @@ def collect_metrics(
     per_run: list[tuple[int | None, list[tuple[int, dict[str, object]]], Any]] = []
     for run in runs:
         print(f"  Reading run: {run.name} ({run.id}), state={run.state}")
+        history = list(run.scan_history())
+        step_key = (
+            CALLER_STEP_METRIC if any(CALLER_STEP_METRIC in row for row in history) else "_step"
+        )
         rows: list[tuple[int, dict[str, object]]] = []
-        for row in run.scan_history():
-            step = row.get("_step")
+        for row in history:
+            step = row.get(step_key)
             if step is None:
                 continue
             step = int(step)
@@ -293,11 +303,13 @@ def collect_metrics(
                     metrics[k] = v
             if metrics:
                 rows.append((step, metrics))
-        # Resume boundary = first *training* step (>0). step 0 is the per-job
-        # val_at_start artifact (re-logged every job), NOT the resume point, so it
-        # must be excluded or every run's boundary collapses to 0.
-        resume_step = min((s for s, _ in rows if s > 0), default=None)
-        per_run.append((resume_step, rows, run))
+        # Resume boundary = first *training* step. A job's opening validation and
+        # the telemetry of a job that crashed before training are not resume points.
+        training_steps = [s for s, m in rows if any(k.startswith("train/") for k in m)]
+        if not training_steps:
+            print(f"    {run.name}: no training steps; skipped")
+            continue
+        per_run.append((min(training_steps), rows, run))
 
     # Pass 2: bound each run at its successor's resume point + drop already-consolidated.
     all_rows: list[tuple[int, dict[str, object]]] = []
@@ -406,7 +418,11 @@ def consolidate(args: argparse.Namespace):
         print("\n--dry-run: skipping WandB upload.")
         return
 
-    init_kwargs: dict = {"project": args.project}
+    # System metrics would describe the machine consolidating, not the training.
+    init_kwargs: dict = {
+        "project": args.project,
+        "settings": wandb.Settings(x_disable_stats=True),
+    }
     if args.entity:
         init_kwargs["entity"] = args.entity
 
@@ -431,10 +447,20 @@ def consolidate(args: argparse.Namespace):
     print(f"Run ID: {run.id}")
     print(f"URL: {run.url}")
 
+    keys = {k for _, metrics in rows for k in metrics}
+    caller_step_axis = CALLER_STEP_METRIC in keys
+    if caller_step_axis:
+        # NeMo-RL's charts plot each metric against this key; without the same
+        # definitions they draw nothing for the consolidated run.
+        run.define_metric(CALLER_STEP_METRIC, hidden=True)
+        for key in sorted(keys - {CALLER_STEP_METRIC}):
+            run.define_metric(key, step_metric=CALLER_STEP_METRIC)
+
     logged = 0
     hist_logged = 0
     for step, metrics in rows:
-        log_metrics = {}
+        # Rows from runs before NeMo-RL's step key need it too, or they don't draw.
+        log_metrics: dict = {CALLER_STEP_METRIC: step} if caller_step_axis else {}
         for k, v in metrics.items():
             if isinstance(v, dict) and v.get("_type") == "histogram":
                 hv = _to_wandb_histogram(wandb, v)
