@@ -55,6 +55,6 @@ benchmarks:
   fabv1:
     models:
       judge: *judge_gptoss120b
-  fabv2:
+  fabv21:
     models:
       judge: *judge_gptoss120b

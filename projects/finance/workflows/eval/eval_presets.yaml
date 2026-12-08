@@ -74,7 +74,7 @@ model_presets:
                 rope_type: yarn
                 factor: 3.2
                 original_max_position_embeddings: 40960
-      fabv2: &qwen3_yarn_fabv2
+      fabv21: &qwen3_yarn_fabv21
         gym_model:
           vllm_serve_kwargs:
             enable_auto_tool_choice: true
@@ -108,7 +108,7 @@ model_presets:
       max_output_tokens: 16384
     benchmark_models:
       fabv1: *qwen3_yarn_fabv1
-      fabv2: *qwen3_yarn_fabv2
+      fabv21: *qwen3_yarn_fabv21
   qwen3_14b:
     model: /hf_models/Qwen/Qwen3-14B
     num_gpus: 4
@@ -125,7 +125,7 @@ model_presets:
       max_output_tokens: 16384
     benchmark_models:
       fabv1: *qwen3_yarn_fabv1
-      fabv2: *qwen3_yarn_fabv2
+      fabv21: *qwen3_yarn_fabv21
   qwen3_30b_a3b:
     model: /hf_models/Qwen/Qwen3-30B-A3B
     num_gpus: 4
@@ -142,7 +142,7 @@ model_presets:
       max_output_tokens: 16384
     benchmark_models:
       fabv1: *qwen3_yarn_fabv1
-      fabv2: *qwen3_yarn_fabv2
+      fabv21: *qwen3_yarn_fabv21
   qwen3_32b:
     model: /hf_models/Qwen/Qwen3-32B
     num_gpus: 4
@@ -159,7 +159,7 @@ model_presets:
       max_output_tokens: 16384
     benchmark_models:
       fabv1: *qwen3_yarn_fabv1
-      fabv2: *qwen3_yarn_fabv2
+      fabv21: *qwen3_yarn_fabv21
   # Native 262144, so the agentic profiles need no rope-scaling.
   qwen3p6_35b_a3b:
     model: /hf_models/Qwen/Qwen3.6-35B-A3B
@@ -184,11 +184,11 @@ model_presets:
             async_scheduling: true
             enable_auto_tool_choice: true
             tool_call_parser: qwen3_coder
-      fabv2: *qwen3p6_agentic
+      fabv21: *qwen3p6_agentic
   # --------------------------------------------------------------------------
   # GPT-OSS — harmony format, `openai` tool parser
   # --------------------------------------------------------------------------
-  # Native 131072. fabv2's catalog window is 262144, above that, so the fabv2
+  # Native 131072. fabv21's catalog window is 262144, above that, so the fabv21
   # profile pins the native value rather than letting the catalog raise it.
   gpt_oss_20b:
     model: /hf_models/openai/gpt-oss-20b
@@ -208,7 +208,7 @@ model_presets:
           vllm_serve_kwargs:
             enable_auto_tool_choice: true
             tool_call_parser: openai
-      fabv2: &gpt_oss_fabv2
+      fabv21: &gpt_oss_fabv21
         gym_model:
           vllm_serve_kwargs:
             enable_auto_tool_choice: true
@@ -228,7 +228,7 @@ model_presets:
       max_output_tokens: 32768
     benchmark_models:
       fabv1: *gpt_oss_fabv1
-      fabv2: *gpt_oss_fabv2
+      fabv21: *gpt_oss_fabv21
   # --------------------------------------------------------------------------
   # Nemotron
   # --------------------------------------------------------------------------
@@ -255,7 +255,7 @@ model_presets:
             max_model_len: 131072
             enable_auto_tool_choice: true
             tool_call_parser: qwen3_coder
-      fabv2: &nano_agentic
+      fabv21: &nano_agentic
         gym_model:
           vllm_serve_kwargs:
             max_model_len: 262144
@@ -294,7 +294,7 @@ model_presets:
             max_model_len: 262144
             enable_auto_tool_choice: true
             tool_call_parser: qwen3_coder
-      fabv2: *ultra_agentic
+      fabv21: *ultra_agentic
   # The public BF16 release, on vLLM 0.32 with the reasoning and tool-call
   # parsers its model card names; the cluster config's vllm image should be
   # vLLM 0.32. The other flags size it for many concurrent agentic rollouts at
@@ -339,7 +339,7 @@ model_presets:
             max_model_len: 262144
             enable_auto_tool_choice: true
             tool_call_parser: qwen3_coder
-      fabv2: *super_vl_agentic
+      fabv21: *super_vl_agentic
   # --------------------------------------------------------------------------
   # Gemma — standard chat, no reasoning channel
   # --------------------------------------------------------------------------
@@ -386,7 +386,7 @@ model_presets:
             max_model_len: 262144
             enable_auto_tool_choice: true
             tool_call_parser: kimi_k2
-      fabv2: *kimi_agentic
+      fabv21: *kimi_agentic
   deepseek_v4_flash:
     model: /hf_models/DeepSeek-V4-Flash-0731
     num_gpus: 8
@@ -418,4 +418,4 @@ model_presets:
             max_model_len: 1048576
             enable_auto_tool_choice: true
             tool_call_parser: deepseek_v4
-      fabv2: *deepseek_agentic
+      fabv21: *deepseek_agentic

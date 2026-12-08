@@ -241,6 +241,7 @@ The baseline (NeMo-Gym) catalog is in `eval/base.yaml`. Benchmark keys are what 
 | `secque` | SEC filing comprehension (565 samples) | single-turn QA, equivalence judge |
 | `financebench` | Financial question answering (150 samples) | single-turn QA, equivalence judge |
 | `fabv1` | Vals AI finance-agent v1.1 | multi-turn SEC tool use; public 50-question set |
+| `fabv21` | Vals AI finance-agent v2.1 | multi-turn tool use with Vals's tools; public 27-question set, rubric partial credit |
 
 The agentic benchmarks need a model-specific `tool_call_parser`, so a model only runs them once its parser is declared. Models without one are scoped to the QA benchmarks; see the opt-in comment at the top of `eval/baselines.yaml`.
 
@@ -249,6 +250,10 @@ The agentic benchmarks need a model-specific `tool_call_parser`, so a model only
 `fabv1` offers `sec_filing_search` and `web_search`, as the benchmark specifies; the tool schemas are baked into the prepared data. `web_search` needs `TAVILY_API_KEY` in the job environment, set up the way [Hosted Endpoints](../../../../docs/hosted-endpoints.md) describes for API keys. A tool whose key is unset reports itself unavailable to the model instead of failing the run — so a missing key shows up as a lower score, not an error.
 
 `fabv1_variant` is gone. A campaign config that still sets it is not refused: fabv1 runs with web search all the same and writes under `fabv1/`, so its results don't compare with earlier `fabv1_noweb/` ones. Remove the key.
+
+### fabv21 tools
+
+`fabv21` runs Gym's `benchmarks/finance_agent_v2` config: Vals's web search, EDGAR search, filing reader, price history, calculator and retrieval, each called live with no cache. `edgar_search` queries sec-api.io and fails at startup without `SEC_API_KEY`; `price_history` queries Tiingo and needs `TIINGO_API_KEY`; `web_search` needs `TAVILY_API_KEY`. A hosted GPT-5.5 judge grades each rubric criterion by a majority of 3 verdicts. The reward is Vals's severity-weighted partial credit, reported with `rubric_all_pass`. At 81 answers at once, about 9% of price lookups hit Tiingo's hourly limit, so the catalog runs 32.
 
 Embedded checkpoint eval defaults to the QA benchmarks (SEC-QUE and FinanceBench),
 scored against `eval/embedded.yaml` — the catalog with a locally served QA judge,

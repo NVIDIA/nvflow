@@ -58,18 +58,18 @@ def _nemo_rl_config(command: str) -> dict[str, Any]:
     return yaml.safe_load(base64.b64decode(payload))
 
 
-def test_eval_scores_the_last_checkpoint_on_fabv1_as_the_baselines_are() -> None:
+def test_eval_scores_each_epochs_checkpoint_on_fabv21_as_the_baselines_are() -> None:
     workflow = _workflow()
     training = workflow.stage_runtime_config("training")
     evaluation = workflow.stage_runtime_config("eval")
 
     assert workflow.config["pipeline_stages"][-1] == "eval"
     assert evaluation["dependencies"] == ["training"]
-    assert evaluation["eval_steps"] == [462]
+    assert evaluation["eval_steps"] == [231, 462]
     assert (evaluation["campaign"], evaluation["preset"], evaluation["benchmarks"]) == (
         "base.yaml",
         "nemotron_3_5_super_vl",
-        ["fabv1"],
+        ["fabv21"],
     )
     assert evaluation["eval_data_root"] == "/workspace/outputs/finance/baselines/step-1-eval-data"
     assert evaluation["checkpoint_path"] == (
