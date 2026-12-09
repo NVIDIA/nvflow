@@ -1,10 +1,39 @@
-# VALS 1.1, workflow 2 for the RL set's web_off dataset.
+# VALS 1.1, workflow 2 for the RL set's web_off dataset. After the teacher, the
+# questions with a trace get rubrics and GRPO data.
 _base_: vals11-teacher.yaml
 
 workflow:
   name: "vals11-teacher-rl-web-off"
-  description: "Collect teacher traces for the VALS 1.1 RL set's web_off dataset"
+  description: "Collect teacher traces for the VALS 1.1 RL set's web_off dataset, and build GRPO rubrics from them"
   runnable: true
 
 question_set: rl
 dataset: web_off
+# 20 two-node copies at once, 160 GPUs: about 3,800 questions a chunk.
+teacher_chunks: 20
+
+pipeline_stages:
+  - teacher
+  - select_traces
+  - rubrics
+  - rubric_check
+
+stages:
+  teacher:
+    rollout:
+      # The teacher's chunks are done, so no spare jobs.
+      dependent_jobs: 0
+  rubrics:
+    substages:
+      build:
+        rollout:
+          # About 4,900 of the 29,100 traces a chunk: about 1.5 hours of rubric
+          # writing at web_on's pace.
+          num_chunks: 6
+  rubric_check:
+    substages:
+      judge:
+        rollout:
+          # About 130,000 of the 2.1 million requests a chunk: about 2 hours at
+          # web_on's pace.
+          num_chunks: 16

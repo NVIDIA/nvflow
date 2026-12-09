@@ -1,10 +1,25 @@
-# VALS 1.1, workflow 2 for the RL set's web_on dataset.
+# VALS 1.1, workflow 2 for the RL set's web_on dataset. After the teacher, the
+# questions with a trace get rubrics and GRPO data.
 _base_: vals11-teacher.yaml
 
 workflow:
   name: "vals11-teacher-rl-web-on"
-  description: "Collect teacher traces for the VALS 1.1 RL set's web_on dataset"
+  description: "Collect teacher traces for the VALS 1.1 RL set's web_on dataset, and build GRPO rubrics from them"
   runnable: true
 
 question_set: rl
 dataset: web_on
+teacher_chunks: 13
+
+pipeline_stages:
+  - teacher
+  - select_traces
+  - rubrics
+  - rubric_check
+
+stages:
+  teacher:
+    rollout:
+      # A preempted job is requeued and resumes its chunk, so each chunk keeps
+      # one chained attempt, for a job that fails or outlasts its time limit.
+      dependent_jobs: 1

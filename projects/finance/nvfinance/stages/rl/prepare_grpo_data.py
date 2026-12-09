@@ -20,6 +20,17 @@ the reference answer and instance rubric together in that field and select a
 rubric-aware judge prompt through a Gym config overlay.  This keeps the
 existing, battle-tested finance tool server and its submit-final-result hard
 gate unchanged.
+
+Every row also carries ``rubric``, the checks the verifier's ``reward_mode:
+rubric`` grades: only the criteria that gate the reward, each with its severity
+and marked must-pass, so an answer earns 1 when every one passes and 0
+otherwise. With ``expected_answer_format: reference``, ``expected_answer``
+stays the reference answer, so the same rows train with the binary, scaled, and
+rubric reward modes.
+
+A row with a ``current_date`` also carries it as ``as_of_date`` (YYYY-MM-DD), the
+date the verifier caps the row's searches at with
+``cap_tool_dates_at_as_of_date``.
 """
 
 from __future__ import annotations
@@ -31,12 +42,18 @@ import logging
 import random
 import shlex
 import uuid
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from nvfinance.utils.rl import rubric_check
 from nvflow.stages.data.split_contract import publish_split_marker
 
 logger = logging.getLogger(__name__)
+
+EXPECTED_ANSWER_FORMATS = ("rubric_json", "reference")
+# How prompt templates write a row's current_date: "April 07, 2025", or "2025-04-07".
+_CURRENT_DATE_FORMATS = ("%B %d, %Y", "%Y-%m-%d")
 
 if __name__ != "__main__":
     from nvflow.execution import PlannedExecutionStage
@@ -84,12 +101,55 @@ def _validated_rubric(record: dict[str, Any]) -> list[dict[str, Any]]:
     return rubric
 
 
+def _as_of_date(record: dict[str, Any]) -> str | None:
+    """Return the row's ``current_date`` as YYYY-MM-DD, or None when it has none."""
+    value = record.get("current_date")
+    if not value:
+        return None
+    for form in _CURRENT_DATE_FORMATS:
+        try:
+            return datetime.strptime(str(value), form).date().isoformat()
+        except ValueError:
+            continue
+    raise ValueError(f"Unreadable current_date {value!r} for {_problem(record)[:100]}")
+
+
 def _task_spec(reference_answer: str, rubric: list[dict[str, Any]]) -> str:
     return json.dumps(
         {"reference_answer": reference_answer, "rubric": rubric},
         ensure_ascii=False,
         separators=(",", ":"),
     )
+
+
+def _with_reward_fields(
+    record: dict[str, Any], expected_answer_format: str, criteria: str
+) -> dict[str, Any]:
+    """Add a row's rubric-mode checks, and its ``expected_answer`` in ``expected_answer_format``.
+
+    The row carries only the checks that ``criteria`` gates on, so its rubric-mode
+    reward is 1 when every one passes and 0 otherwise. A row with a ``current_date``
+    also gets ``as_of_date``.
+    """
+    metadata = record["metadata"]
+    reference, rubric = metadata["reference_answer"], metadata["rubric"]
+    gates = [
+        check
+        for check in rubric_check.rubric_checks(rubric, criteria=criteria)
+        if check["modifiers"].get("category") == "must_pass"
+    ]
+    if not gates:
+        raise ValueError(
+            f"The rubric for {record.get('uuid')!r} has no criterion that gates its reward, "
+            "so the reward would always be 0"
+        )
+    record["rubric"] = json.dumps(gates, ensure_ascii=False, separators=(",", ":"))
+    if as_of_date := _as_of_date(record):
+        record["as_of_date"] = as_of_date
+    record["expected_answer"] = (
+        reference if expected_answer_format == "reference" else _task_spec(reference, rubric)
+    )
+    return record
 
 
 def _replace_question(prompt: str, problem: str) -> str:
@@ -119,7 +179,6 @@ def _from_template(rubric_record: dict[str, Any], template: dict[str, Any]) -> d
             "context": "",
             "generation": "",
             "reasoning_content": "",
-            "expected_answer": _task_spec(reference.strip(), rubric),
             "question_type": rubric_record.get("question_type"),
             "difficulty_profile": rubric_record.get("difficulty_profile")
             or record.get("difficulty_profile"),
@@ -145,13 +204,12 @@ def _from_template(rubric_record: dict[str, Any], template: dict[str, Any]) -> d
 
 
 def attach_rubric(base: dict[str, Any], rubric_record: dict[str, Any]) -> dict[str, Any]:
-    """Encode the base reference answer and instance rubric into ``expected_answer``."""
+    """Return a copy of *base* with its reference answer and instance rubric in ``metadata``."""
     rubric = _validated_rubric(rubric_record)
     reference = base.get("expected_answer")
     if not isinstance(reference, str) or not reference.strip():
         raise ValueError(f"Missing expected answer for {_problem(base)[:100]}")
     record = copy.deepcopy(base)
-    record["expected_answer"] = _task_spec(reference.strip(), rubric)
     metadata = dict(record.get("metadata") or {})
     metadata.update(
         {
@@ -220,12 +278,19 @@ def prepare_grpo_data(
     seed: int = 42,
     allow_missing_rubrics: bool = False,
     env_name: str = "finance_sec_search",
+    expected_answer_format: str = "rubric_json",
+    rubric_checks: str = "must_pass",
 ) -> dict[str, int]:
     """Create rubric-aware ``train.jsonl`` and ``val.jsonl`` files.
 
     ``env_name`` is the NeMo-Gym environment the split is written for; training
     resolves its data as ``{data_source_dir}/{env_name}/train.jsonl``.
+    ``rubric_checks`` is ``must_pass`` or ``all``, the criteria each row's
+    rubric-mode reward requires. A row carries only those, so the reward is 1
+    when every one passes and 0 otherwise.
     """
+    if expected_answer_format not in EXPECTED_ANSWER_FORMATS:
+        raise ValueError(f"expected_answer_format must be one of {EXPECTED_ANSWER_FORMATS}")
 
     rubric_files = rubric_file if isinstance(rubric_file, list) else [rubric_file]
     rubrics = [record for path in rubric_files for record in _read_jsonl(path)]
@@ -244,6 +309,9 @@ def prepare_grpo_data(
         records = [_from_template(record, template) for record in rubrics]
     else:
         raise ValueError("base_rl_file or template_rl_file is required")
+    records = [
+        _with_reward_fields(record, expected_answer_format, rubric_checks) for record in records
+    ]
 
     if validation_size < 1 or validation_size >= len(records):
         raise ValueError("validation_size must be between 1 and record_count - 1")
@@ -264,6 +332,7 @@ def prepare_grpo_data(
         "records": len(records),
         "train": len(train),
         "val": len(validation),
+        "with_as_of_date": sum("as_of_date" in record for record in records),
     }
     if base_record_count is not None:
         stats.update(
@@ -293,7 +362,7 @@ if __name__ != "__main__":
             "seed": config.get("seed", 42),
             "env_name": config.get("env_name", "finance_sec_search"),
         }
-        for key in ("base_rl_file", "template_rl_file"):
+        for key in ("base_rl_file", "template_rl_file", "expected_answer_format", "rubric_checks"):
             if config.get(key):
                 flags[key] = config[key]
         command = build_python_cmd("nvfinance.stages.rl.prepare_grpo_data", **flags)
@@ -306,8 +375,6 @@ if __name__ != "__main__":
     class PrepareRubricGRPODataStage(PlannedExecutionStage):
         """Attach validated rubrics to GRPO records for rubric-aware judging."""
 
-        capture_strategy = "run_cmd"
-
         def validate_config(self, config: dict[str, Any]) -> None:
             if not config.get("output_dir"):
                 raise ValueError("'output_dir' is required for the rubric GRPO hand-off")
@@ -317,11 +384,16 @@ if __name__ != "__main__":
                 raise ValueError("rubric_files must contain only non-empty paths")
             if bool(config.get("base_rl_file")) + bool(config.get("template_rl_file")) != 1:
                 raise ValueError("Exactly one of base_rl_file or template_rl_file is required")
+            if config.get("expected_answer_format", "rubric_json") not in EXPECTED_ANSWER_FORMATS:
+                raise ValueError(f"expected_answer_format must be one of {EXPECTED_ANSWER_FORMATS}")
+            if config.get("rubric_checks", "must_pass") not in rubric_check.RUBRIC_CHECKS:
+                raise ValueError(
+                    f"rubric_checks must be one of {sorted(rubric_check.RUBRIC_CHECKS)}"
+                )
 
         def _parameters(self, config: dict[str, Any], cluster: str, expname: str) -> dict[str, Any]:
             parameters: dict[str, Any] = {
                 "cluster": cluster,
-                "num_gpus": 0,
                 "log_dir": config.get("log_dir") or f"{config['output_dir']}/logs",
                 "expname": expname,
             }
@@ -370,6 +442,20 @@ def main() -> None:
         action="store_true",
         help="Drop base rows whose generated rubric failed validation",
     )
+    parser.add_argument(
+        "--expected-answer-format",
+        "--expected_answer_format",
+        choices=EXPECTED_ANSWER_FORMATS,
+        default="rubric_json",
+        help="rubric_json: the reference answer and rubric as JSON; reference: the reference answer",
+    )
+    parser.add_argument(
+        "--rubric-checks",
+        "--rubric_checks",
+        choices=sorted(rubric_check.RUBRIC_CHECKS),
+        default="must_pass",
+        help="The criteria that gate each row's rubric-mode reward",
+    )
     args = parser.parse_args()
     prepare_grpo_data(
         rubric_file=args.rubric_file,
@@ -380,6 +466,8 @@ def main() -> None:
         seed=args.seed,
         allow_missing_rubrics=args.allow_missing_rubrics,
         env_name=args.env_name,
+        expected_answer_format=args.expected_answer_format,
+        rubric_checks=args.rubric_checks,
     )
 
 

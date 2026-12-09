@@ -70,7 +70,7 @@ def _final_answer(item: dict[str, Any]) -> str:
     return str(arguments.get("final_result") or "")
 
 
-def _reasoning_text(item: dict[str, Any]) -> str:
+def reasoning_text(item: dict[str, Any]) -> str:
     parts = item.get("summary") or item.get("content") or []
     texts = [str(part.get("text") or "") for part in parts if isinstance(part, dict)]
     return "\n\n".join(text for text in texts if text) or str(item.get("text") or "")
@@ -111,7 +111,7 @@ def extract_messages(record: dict[str, Any]) -> list[dict[str, Any]] | None:
                 if text:
                     pending.append(str(text))
         elif item_type == "reasoning":
-            text = _reasoning_text(item)
+            text = reasoning_text(item)
             if text:
                 pending.append(text)
         elif item_type == "function_call":

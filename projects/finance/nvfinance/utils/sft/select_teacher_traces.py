@@ -20,8 +20,9 @@ Each dataset's folder holds its Gym collection's analyzed ``rollouts.jsonl`` and
 passes when its reward is 1.0. A question's trace is a passing rollout that
 opened no later filing if it has one, then one that didn't open the web without
 web search, and of those the one with the fewest tool calls, then the fewest
-output tokens: chat messages with the question's uuid, reference answer, and
-as-of date. Writes:
+output tokens. A trace is that rollout as chat messages, from the prompt the
+teacher received to its ``submit_final_result`` call, with the tools it was
+offered and the question's uuid, reference answer, and as-of date. Writes:
 
 - ``traces.jsonl``: one trace for each question a teacher solved;
 - ``questions.jsonl``: every question, with each rollout's outcome and cost;
@@ -57,7 +58,7 @@ from urllib.parse import urlparse
 
 import orjson
 
-from nvfinance.utils.sft.extract_selected_trajectories import extract_messages, tool_arguments
+from nvfinance.utils.sft.extract_selected_trajectories import reasoning_text, tool_arguments
 from nvflow.utils.jsonl import iter_jsonl, write_jsonl
 
 TASK_INDEX = "_ng_task_index"
@@ -81,7 +82,8 @@ _ACCESSION = re.compile(r"/Archives/edgar/data/\d+/(\d{10})(\d{2})(\d{6})(?:/|$)
 _DATE_FORMATS = ("%B %d, %Y", "%Y-%m-%d")
 
 
-def _as_of(value: Any) -> date | None:
+def as_of_date(value: Any) -> date | None:
+    """Return a date written as "April 07, 2025" or "2025-04-07", or None."""
     for form in _DATE_FORMATS:
         try:
             return datetime.strptime(str(value), form).date()
@@ -103,7 +105,7 @@ def _listed_filings(value: Any, found: dict[str, date]) -> None:
         except json.JSONDecodeError:
             return
     if isinstance(value, dict):
-        filed = _as_of(value.get("filedAt"))
+        filed = as_of_date(value.get("filedAt"))
         if isinstance(value.get("filingUrl"), str) and filed is not None:
             found[value["filingUrl"]] = filed
         for nested in value.values():
@@ -136,6 +138,112 @@ def _offered_tools(rollout: dict[str, Any]) -> set[str]:
         for tool in tools
         if isinstance(tool, dict)
     }
+
+
+def _text(content: Any) -> str:
+    if isinstance(content, list):
+        return "".join(str(part.get("text") or "") for part in content if isinstance(part, dict))
+    return str(content or "")
+
+
+def _joined(*texts: str) -> str:
+    return "\n\n".join(text for text in texts if text).strip()
+
+
+def _assistant_content(thinking: str, text: str) -> str:
+    """Return an assistant message's content: its thinking in <think> tags, then its text."""
+    if not thinking:
+        return text
+    return f"<think>\n{thinking}\n</think>" + (f"\n\n{text}" if text else "")
+
+
+def trace_messages(
+    rollout: dict[str, Any], *, submitted_only: bool = True
+) -> list[dict[str, Any]] | None:
+    """Return a rollout as chat messages, or None if it never submitted an answer.
+
+    The prompt is the request's own messages. Each turn's thinking opens the
+    assistant message that makes its calls, followed by any text the teacher
+    wrote, and calls made together share one message. The last message is the
+    ``submit_final_result`` call; calls made alongside it, submitted before their
+    outputs were read, are left out, keeping their thinking and text. Messages in
+    the output from other roles, such as an agent's nudge, are left out. With
+    ``submitted_only`` false, a rollout that ends in text instead keeps that text
+    as its last message, after the turn's thinking, and only one ending in
+    neither is None.
+    """
+    params = rollout.get("responses_create_params") or {}
+    messages: list[dict[str, Any]] = []
+    if params.get("instructions"):
+        messages.append({"role": "system", "content": str(params["instructions"])})
+    messages += [
+        {"role": str(item["role"]), "content": _text(item.get("content"))}
+        for item in params.get("input") or []
+        if isinstance(item, dict) and item.get("role")
+    ]
+    thinking: list[str] = []
+    text: list[str] = []
+    # The thinking and text of each message at the end still waiting for its outputs.
+    waiting: list[tuple[str, str]] = []
+    for item in (rollout.get("response") or {}).get("output") or []:
+        kind = item.get("type")
+        if kind == "reasoning":
+            thinking.append(reasoning_text(item))
+        elif kind == "message" and item.get("role") in (None, "assistant"):
+            text.append(_text(item.get("content")))
+        elif kind == "function_call_output":
+            waiting.clear()
+            messages.append(
+                {
+                    "role": "tool",
+                    "content": str(item.get("output") or ""),
+                    "tool_call_id": str(item.get("call_id") or ""),
+                }
+            )
+        elif kind == "function_call":
+            turn_thinking, turn_text = _joined(*thinking), _joined(*text)
+            thinking.clear()
+            text.clear()
+            name = str(item.get("name") or "")
+            if name == FINAL_ANSWER_TOOL and waiting:
+                del messages[-len(waiting) :]
+                turn_thinking = _joined(*(part for part, _ in waiting), turn_thinking)
+                turn_text = _joined(*(part for _, part in waiting), turn_text)
+                waiting.clear()
+            call = {
+                "type": "function",
+                "id": str(item.get("call_id") or ""),
+                "function": {"name": name, "arguments": tool_arguments(item.get("arguments"))},
+            }
+            if waiting and not (turn_thinking or turn_text):
+                messages[-1]["tool_calls"].append(call)
+            else:
+                content = _assistant_content(turn_thinking, turn_text)
+                messages.append({"role": "assistant", "content": content, "tool_calls": [call]})
+                waiting.append((turn_thinking, turn_text))
+            if name == FINAL_ANSWER_TOOL:
+                return messages
+    answer = _joined(*text)
+    if submitted_only or not answer:
+        return None
+    messages.append(
+        {"role": "assistant", "content": _assistant_content(_joined(*thinking), answer)}
+    )
+    return messages
+
+
+def trace_tools(rollout: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return the tools the teacher was offered, in the shape chat templates take."""
+    tools = []
+    for tool in (rollout.get("responses_create_params") or {}).get("tools") or []:
+        if not isinstance(tool, dict):
+            continue
+        if isinstance(tool.get("function"), dict):
+            tools.append(tool)
+            continue
+        function = {key: tool[key] for key in ("name", "description", "parameters") if key in tool}
+        tools.append({"type": "function", "function": function})
+    return tools
 
 
 def rollout_facts(rollout: dict[str, Any], as_of: date | None) -> dict[str, Any]:
@@ -211,8 +319,8 @@ def _collection(folder: Path) -> tuple[dict[str, dict[str, Any]], Outcomes]:
         task = _task(rollout)
         if task not in rows:
             raise SystemExit(mismatch)
-        facts = rollout_facts(rollout, _as_of(rows[task]["current_date"]))
-        usable = facts["passed"] and extract_messages(rollout) is not None
+        facts = rollout_facts(rollout, as_of_date(rows[task]["current_date"]))
+        usable = facts["passed"] and facts["submitted_answer"]
         outcomes[task].append((facts, offset if usable else None))
     if any(len(outcomes.get(task, ())) != count for task, count in expected.items()):
         raise SystemExit(mismatch)
@@ -281,9 +389,11 @@ def select_teacher_traces(
                         continue
                     facts, offset = best
                     stream.seek(offset)
+                    rollout = orjson.loads(stream.readline())
                     traces.write(
                         {
-                            "messages": extract_messages(orjson.loads(stream.readline())),
+                            "messages": trace_messages(rollout),
+                            "tools": trace_tools(rollout),
                             **row,
                             "dataset": name,
                             "teacher": teacher,

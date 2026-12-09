@@ -1,0 +1,56 @@
+# VALS 1.1, workflow 4's rubric arm: the questions whose submitted answers earned
+# mixed rubric rewards in vals11-rl's collect_rollouts, split easiest first and
+# trained with GRPO on the rubric reward, and the checkpoint eval_steps names
+# scored on fabv1. All use vals11-rl's settings, except those set below.
+_base_: vals11-rl.yaml
+
+workflow:
+  name: "vals11-rl-rubric"
+  description: "GRPO of Nemotron 3.5 Super on the VALS 1.1 RL questions whose submitted answers earned mixed rubric rewards"
+  runnable: true
+
+reward_source_stage: collect_rollouts
+
+pipeline_stages:
+  - train_validation_split
+  - training
+  - eval
+
+directories:
+  step-7-train-validation-split: ${model_output_dir}/rubric/step-7-train-validation-split
+  step-8-training: ${model_output_dir}/rubric/step-8-training
+  step-9-eval: ${model_output_dir}/rubric/step-9-eval
+
+stages:
+  train_validation_split:
+    # vals11-rl runs the profile both arms read; the split checks its
+    # selection's completion record itself.
+    dependencies: []
+  training:
+    # A rubric answer takes about 6.6 judge calls to binary's one, about 6,750 a
+    # step. One judge node graded about 5.5 answers a second, a call each, in
+    # vals11-rl's rejudge: about 20 minutes a step. Two judges, a node each,
+    # which Gym splits the calls between.
+    judge_servers: 2
+    # 8 training nodes and 16 generation nodes.
+    total_gpus: 96
+    overrides:
+      grpo:
+        # One pass over the questions is about 42 steps; the run goes over them
+        # again until it is stopped.
+        max_num_epochs: 100
+        async_grpo:
+          # Generation runs up to two steps ahead, hiding part of each batch's
+          # wait for its slowest answers. That keeps about two batches of 1,024
+          # answers in flight, as many as the 16 generation nodes take at once
+          # (128 each); more would wait on the servers, slowing every answer and
+          # running more of them past the 30-minute budget.
+          max_trajectory_age_steps: 2
+      policy:
+        generation:
+          colocated:
+            resources:
+              num_nodes: 16
+  eval:
+    # One checkpoint per launch: the run's newest at a save_period step.
+    eval_steps: [30]

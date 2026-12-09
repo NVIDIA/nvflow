@@ -1,0 +1,40 @@
+# VALS 1.1, workflow 4's binary arm: the questions whose answers earned mixed
+# binary rewards in vals11-rl's rejudge, split easiest first and trained with
+# GRPO on the binary reward, and the checkpoint eval_steps names scored on
+# fabv1, all with vals11-rl's settings.
+_base_: vals11-rl.yaml
+
+workflow:
+  name: "vals11-rl-binary"
+  description: "GRPO of Nemotron 3.5 Super on the VALS 1.1 RL questions with mixed binary rewards"
+  runnable: true
+
+reward_source_stage: rejudge
+
+pipeline_stages:
+  - train_validation_split
+  - training
+  - eval
+
+directories:
+  step-7-train-validation-split: ${model_output_dir}/binary/step-7-train-validation-split
+  step-8-training: ${model_output_dir}/binary/step-8-training
+  step-9-eval: ${model_output_dir}/binary/step-9-eval
+
+stages:
+  train_validation_split:
+    # vals11-rl runs the profile both arms read; the split checks its
+    # selection's completion record itself.
+    dependencies: []
+  training:
+    environments:
+      finance_sec_search:
+        gym:
+          finance_sec_search_resources_server:
+            resources_servers:
+              finance_sec_search:
+                # The reward the arm's questions were selected with.
+                reward_mode: binary
+  eval:
+    # One checkpoint per launch; this is the run's last.
+    eval_steps: [50]
