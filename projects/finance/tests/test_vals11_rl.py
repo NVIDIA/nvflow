@@ -155,7 +155,7 @@ def test_each_arm_splits_the_questions_its_reward_selected_easiest_first(
 
 
 @pytest.mark.parametrize(("arm", "step", "gpus"), [("rubric", 30, 96), ("binary", 50, 80)])
-def test_each_arm_scores_a_kept_checkpoint_on_fabv21_as_the_baselines_are(
+def test_each_arm_scores_a_kept_checkpoint_on_fabv11_and_fabv21_as_the_baselines_are(
     arm: str, step: int, gpus: int
 ) -> None:
     evaluation = _workflow(f"grpo/vals11-rl-{arm}.yaml").stage_runtime_config("eval")
@@ -165,7 +165,7 @@ def test_each_arm_scores_a_kept_checkpoint_on_fabv21_as_the_baselines_are(
     assert (evaluation["campaign"], evaluation["preset"], evaluation["benchmarks"]) == (
         "base.yaml",
         "nemotron_3_5_super_vl",
-        ["fabv21"],
+        ["fabv11", "fabv21"],
     )
     assert evaluation["eval_data_root"] == "/workspace/outputs/finance/baselines/step-1-eval-data"
     assert (evaluation["format"], evaluation["base_model"]) == (

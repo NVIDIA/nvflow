@@ -453,14 +453,14 @@ stages:
             NCCL_PROTO: Simple
             NRL_REFIT_BUFFER_MEMORY_RATIO: "0.006"
             NRL_REFIT_NUM_BUFFERS: "1"
-  # Each arm scores the checkpoints its eval_steps name on fabv21, in the
-  # campaign the baselines run, so a checkpoint is graded as the base model was:
-  # the same benchmark settings, judge and serving profile. Each checkpoint is
-  # converted to HF first, beside it under hf_models.
+  # Each arm scores the checkpoints its eval_steps name on fabv11 and fabv21,
+  # in the campaign the baselines run, so a checkpoint is graded as the base
+  # model was: the same benchmark settings, judge and serving profile. Each
+  # checkpoint is converted to HF first, beside it under hf_models.
   eval:
     campaign: base.yaml
     preset: nemotron_3_5_super_vl
-    benchmarks: [fabv21]
+    benchmarks: [fabv11, fabv21]
     eval_data_root: /workspace/outputs/finance/baselines/step-1-eval-data  # prepared by eval/baselines
     # Training names its run folder grpo-<model>-<gpus>g-tp<tp>-cp<cp>-seq<len>k.
     checkpoint_path: ${directories.step-8-training}/finance_sec_search/grpo-nemotron-3.5-super-vl-120b-a12b-${stages.training.total_gpus}g-tp2-cp16-seq256k

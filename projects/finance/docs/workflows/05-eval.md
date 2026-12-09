@@ -70,7 +70,7 @@ normalizer used by `nemo_gym.collect`. The provider file named by
 workflow supplies datasets, endpoint ownership, execution settings, and
 run-specific leaf overrides without deleting provider server definitions.
 
-`fabv1` calls its tools live, without a cache, as Gym configures it for
+`fabv11` calls its tools live, without a cache, as Gym configures it for
 evaluation, so no benchmark needs a download workflow run first.
 
 `baselines.yaml` and `demo.yaml` write to different output trees, so the same
@@ -119,7 +119,7 @@ uv run nvflow run --all --config projects/finance/workflows/eval/baselines.yaml 
 uv run nvflow run gpt-oss-120b --config projects/finance/workflows/eval/baselines.yaml --cluster my_cluster
 
 # One model on one benchmark
-uv run nvflow run gpt-oss-120b --config projects/finance/workflows/eval/baselines.yaml --cluster my_cluster -e fabv1
+uv run nvflow run gpt-oss-120b --config projects/finance/workflows/eval/baselines.yaml --cluster my_cluster -e fabv11
 ```
 
 ## Adding a Model
@@ -161,7 +161,7 @@ vLLM ships for the model's tool format, declared per benchmark:
 
 ```yaml
     benchmark_models:
-      fabv1:
+      fabv11:
         gym_model:
           vllm_serve_kwargs:
             enable_auto_tool_choice: true
@@ -240,16 +240,16 @@ The baseline (NeMo-Gym) catalog is in `eval/base.yaml`. Benchmark keys are what 
 |-----|-----------|-------|
 | `secque` | SEC filing comprehension (565 samples) | single-turn QA, equivalence judge |
 | `financebench` | Financial question answering (150 samples) | single-turn QA, equivalence judge |
-| `fabv1` | Vals AI finance-agent v1.1 | multi-turn SEC tool use; public 50-question set |
+| `fabv11` | Vals AI finance-agent v1.1 | multi-turn SEC tool use; public 50-question set |
 | `fabv21` | Vals AI finance-agent v2.1 | multi-turn tool use with Vals's tools; public 27-question set, rubric partial credit |
 
 The agentic benchmarks need a model-specific `tool_call_parser`, so a model only runs them once its parser is declared. Models without one are scoped to the QA benchmarks; see the opt-in comment at the top of `eval/baselines.yaml`.
 
-### fabv1 tools
+### fabv11 tools
 
-`fabv1` offers `sec_filing_search` and `web_search`, as the benchmark specifies; the tool schemas are baked into the prepared data. `web_search` needs `TAVILY_API_KEY` in the job environment, set up the way [Hosted Endpoints](../../../../docs/hosted-endpoints.md) describes for API keys. A tool whose key is unset reports itself unavailable to the model instead of failing the run — so a missing key shows up as a lower score, not an error.
+`fabv11` offers `sec_filing_search` and `web_search`, as the benchmark specifies; the tool schemas are baked into the prepared data. `web_search` needs `TAVILY_API_KEY` in the job environment, set up the way [Hosted Endpoints](../../../../docs/hosted-endpoints.md) describes for API keys. A tool whose key is unset reports itself unavailable to the model instead of failing the run — so a missing key shows up as a lower score, not an error.
 
-`fabv1_variant` is gone. A campaign config that still sets it is not refused: fabv1 runs with web search all the same and writes under `fabv1/`, so its results don't compare with earlier `fabv1_noweb/` ones. Remove the key.
+`fabv1_variant` is gone. A campaign config that still sets it is not refused: fabv11 runs with web search all the same and writes under `fabv11/`, so its results don't compare with earlier `fabv1_noweb/` ones. Remove the key.
 
 ### fabv21 tools
 
@@ -367,7 +367,7 @@ benchmarks:
   secque:
     blade:
       command: blade-tool analyze --benchmark secque ...
-  fabv1:
+  fabv11:
     blade:
       enabled: false
 ```
@@ -438,7 +438,7 @@ outputs/finance/baselines/
 
 Gym computes the metrics, in `outputs/rollouts_aggregate_metrics.json`: accuracy
 (`mean/reward`), its spread across repeats, and whatever the benchmark adds. For
-fabv1, a Gym that reports question types adds balanced accuracy
+fabv11, a Gym that reports question types adds balanced accuracy
 (`mean/balanced_accuracy`, each question type weighed equally) and accuracy by
 question type (`slices/question_type/...`).
 `analysis/nvflow_metrics.json` carries Gym's numbers as Gym wrote them, plus the
@@ -450,8 +450,8 @@ run root:
 
 ```
 outputs/finance/shared-gym-suite-smoke/
-├── step-1-eval-data/{secque,fabv1}/eval.jsonl
-└── qwen3-4b/collect-rollouts/{secque,fabv1}/
+├── step-1-eval-data/{secque,fabv11}/eval.jsonl
+└── qwen3-4b/collect-rollouts/{secque,fabv11}/
 ```
 
 To lay out a whole campaign's `nvflow_metrics.json` in one CSV — a column per

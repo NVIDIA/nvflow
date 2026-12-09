@@ -52,7 +52,7 @@ benchmarks:
   financebench:
     models:
       judge: *judge_gptoss120b
-  fabv1:
+  fabv11:
     models:
       judge: *judge_gptoss120b
   fabv21:

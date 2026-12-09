@@ -59,9 +59,9 @@ def _config() -> dict[str, Any]:
                 },
                 "blade": {"command": "blade secque"},
             },
-            "fabv1": {
+            "fabv11": {
                 "enabled": True,
-                "input_data": "/prepared/fabv1/train.jsonl",
+                "input_data": "/prepared/fabv11/train.jsonl",
                 "output_name": "fabv1_noweb",
                 "agent_name": "finance_agent",
                 "config_paths": [

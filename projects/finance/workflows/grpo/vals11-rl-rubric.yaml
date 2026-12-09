@@ -1,7 +1,8 @@
 # VALS 1.1, workflow 4's rubric arm: the questions whose submitted answers earned
 # mixed rubric rewards in vals11-rl's collect_rollouts, split easiest first and
 # trained with GRPO on the rubric reward, and the checkpoint eval_steps names
-# scored on fabv21. All use vals11-rl's settings, except those set below.
+# scored on fabv11 and fabv21. All use vals11-rl's settings, except those set
+# below.
 _base_: vals11-rl.yaml
 
 workflow:

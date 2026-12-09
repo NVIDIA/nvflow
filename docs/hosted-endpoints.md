@@ -45,7 +45,7 @@ _base_: baselines.yaml
   api_key_env: OPENAI_API_KEY
 
 benchmarks:
-  fabv1: {models: {judge: *openai_judge}}
+  fabv11: {models: {judge: *openai_judge}}
   secque: {models: {judge: *openai_judge}}
   financebench: {models: {judge: *openai_judge}}
 ```
