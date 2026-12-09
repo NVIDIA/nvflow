@@ -84,6 +84,45 @@ Checkpoint evaluation is configured directly in the training configs:
 | `sft/qwen3_14b.yaml` | `stages.eval` with `eval_steps: [2600, 5000, 7408]` |
 | `grpo/qwen3_4b.yaml` | `stages.eval` with `eval_steps: [10]`; `environments.finance_sec_search.eval` applies with `-e finance_sec_search` |
 
+### Finance QA grading
+
+FinanceBench and SECQue use the QA verifier packaged with the finance project.
+The judge compares the full answer to the reference, including requested units,
+sign, and precision. If a policy prompt ends in the adapter instruction
+`Return the final number only.`, the judge sees the preceding question. The
+rollout keeps the original prompt and answer. For those rows,
+`answer_format_compliant` records whether the answer was a bare number, or a
+Boolean for Boolean references. Rows without this instruction have a null
+format metric.
+
+| Terminal judge rating | Meaning | Reward |
+| --- | --- | --- |
+| `[[2]]` | Correct | 1 |
+| `[[1]]` | Partially correct | `partial_reward`, default 0 |
+| `[[0]]` | Incorrect | 0 |
+
+Rollouts retain the primary `judge_rating` and each judge evaluation's verdict
+and parsing diagnostics. A missing, ambiguous, or truncated verdict earns zero
+and has a null rating. Gym's agent metrics include counts by verdict and the
+format compliance rate with its denominator. Set `partial_reward` in the QA
+resource server override to a value from 0 to 1 to change the reward for a
+partial answer.
+
+The finance rollout and rejudge stages source
+`project://scripts/finance_qa_gym.sh` through `installation_command`. It
+registers a node-local plugin directory in `NEMO_GYM_EXTRA_ROOTS` and reuses
+the stock v0.7 equivalence judge's installed environment. The plugin works
+offline from the bundled project source on a read-only worker image.
+
+The revised rubric can change historical grades, including how a judge treats
+requested precision. To compare versions, run the finance `rejudge` stage
+on the same saved answers and choose a fresh output directory. The
+`finance_qa/missing_count` metric includes ungraded answers. Archived rows
+that predate the rating field are excluded from the verdict counts.
+
+The paired regrading study reports full-credit counts by model and the remaining
+precision mismatch on FinanceReasoning Hard. [Cross-model validation](finance-qa-validation/README.md)
+
 ## Usage
 
 ### Training + Evaluation (Recommended)

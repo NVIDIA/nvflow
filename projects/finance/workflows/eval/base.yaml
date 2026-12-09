@@ -51,11 +51,11 @@ gym_path: "/opt/nemo-gym"
 # workflow's checkpoint evaluation moves data_root to the checkpoint's folder, so
 # it sets eval_data_root to the campaign's folder explicitly.
 eval_data_root: ${data_root}/step-1-eval-data
-# Expose the preinstalled Gym CLI only. This command is also forwarded to
-# CPU-only preparation jobs, so it must not build local model environments.
-# Policy vLLM services are launched separately through NeMo-Skills.
+# Rollout and rejudge workers discover the finance verifier from the project bundle.
+# Data preparation only needs the Gym CLI. Policy vLLM services launch separately.
 installation_command: &gym_install |-
   export PATH=/opt/nemo_gym_venv/bin:$PATH
+  source "project://scripts/finance_qa_gym.sh"
 directories:
   # Raw Tiingo / sec-api.io / sec.gov tool responses. Fixed outside
   # ${data_root} so campaigns share it. Leaving it unset is not a no-op: Gym
@@ -205,14 +205,16 @@ benchmarks:
       equivalence_llm_judge:
         resources_servers:
           equivalence_llm_judge:
+            entrypoint: finance_qa_verifier.py
+            partial_reward: 0.0
+            # Strip the adapter footer only from the judge's copy of the question.
+            question_extract_regex: '(?s)\A(.*\S)\s*\nReturn the final number only\.\s*\Z'
             judge_responses_create_params:
               max_output_tokens: 8192
               reasoning:
                 effort: high
             judge_system_message: |
-              Please act as an impartial judge and evaluate the quality of the response provided by an AI assistant to the user question displayed below. You will be given a reference answer and the assistant's answer. Begin your evaluation by comparing the assistant's answer with the reference answer. Identify and correct any mistakes. Be as objective as possible. After providing your explanation, you must rate the response on a scale of 0 to 2 by strictly following this format: [[rating]], for example: The rating is: [[1]], or: My rating is [[0]].
-
-              Note! The answers have to answer the question correctly, but they do not have to be identical, or equally detailed, or equally helpful! You are only measuring equality of correctness, not completeness. Be forgiving of rounding errors, as long as they are not essential, as well as over/under explaining.
+              Act as an impartial judge. Compare the assistant's financial answer with the reference. Grade the conclusion, amounts, units, sign, and requested precision. Accept equivalent units and immaterial rounding. Ignore differences in Markdown, verbosity, and answer-only presentation. Explain the judgment briefly. End with exactly one rating on a line by itself. Use the form [[rating]], replacing the word rating with 0, 1, or 2: [[0]], [[1]], or [[2]].
 
               You should provide a 0 rating when the answer does not match the reference.
               You should provide a 1 rating when the answer is partially correct.
@@ -280,7 +282,7 @@ stages:
     output_dir: ${eval_data_root}
     container: ${container}
     gym_path: ${gym_path}
-    installation_command: *gym_install
+    installation_command: export PATH=/opt/nemo_gym_venv/bin:$PATH
     num_gpus: 0
   # Optional post-hoc judge replacement over an existing model/benchmark
   # rollout tree. A child config must set rollouts_dir and output_dir, then run
@@ -292,7 +294,7 @@ stages:
     output_dir: null
     container: ${container}
     vllm_container: ${vllm_container}
-    installation_command: null
+    installation_command: *gym_install
     environments: {}
     verification:
       # The maintained finance verifiers are not yet marked STATELESS upstream.

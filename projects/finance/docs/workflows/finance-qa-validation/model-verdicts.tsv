@@ -1,0 +1,192 @@
+model	question_id	answer_group	numeric_key_match	number_only_compliant	original_full_A	original_full_B	original_rubric_without_footer_full	original_rubric_without_footer_status	revised_rating_A	revised_rating_B
+Nemotron 3.5 Super VL	test-2003	2	1	1	1	1	1	completed	2	2
+Nemotron 3.5 Super VL	test-2004	1	1	0	0	0	1	completed	2	2
+Nemotron 3.5 Super VL	test-2009	1	1	1	1	1	1	completed	2	2
+Nemotron 3.5 Super VL	test-2012	2	1	1	1	1	1	completed	2	2
+Nemotron 3.5 Super VL	test-2022	1	1	1	1	1	1	completed	2	2
+Nemotron 3.5 Super VL	test-2031	3	1	1	1	1	1	completed	2	2
+Nemotron 3.5 Super VL	test-2040	4	0	1	0	0	0	completed	1	1
+Nemotron 3.5 Super VL	test-2050	2	1	1	1	1	1	completed	2	2
+Nemotron 3.5 Super VL	test-2054	2	1	1	1	1	1	completed	2	2
+Nemotron 3.5 Super VL	test-2059	1	1	1	1	1	1	completed	2	2
+Nemotron 3.5 Super VL	test-2063	2	1	1	1	1	1	completed	2	2
+Nemotron 3.5 Super VL	test-2069	1	1	1	1	1	1	completed	2	2
+Nemotron 3.5 Super VL	test-2076	3	1	1	1	1	1	completed	2	2
+Nemotron 3.5 Super VL	test-2086	2	1	1	1	1	1	completed	2	2
+Nemotron 3.5 Super VL	test-2097	1	1	1	1	1	1	completed	2	2
+Nemotron 3.5 Super VL	test-2112	1	1	1	1	1	1	completed	2	2
+Nemotron 3.5 Super VL	test-2113	1	1	1	1	1	1	completed	2	2
+Nemotron 3.5 Super VL	test-2118	3	1	1	1	1	1	completed	2	2
+Nemotron 3.5 Super VL	test-2175	2	1	1	1	1	1	completed	2	2
+Nemotron 3.5 Super VL	test-2179	3	0	1	0	0	0	completed	0	0
+Nemotron 3.5 Super VL	test-2181	2	1	1	1	1	1	completed	2	2
+Nemotron 3.5 Super VL	test-2188	1	1	1	1	1	1	completed	2	2
+Nemotron 3.5 Super VL	test-2190	1	0	1	0	0	0	incomplete	0	0
+Nemotron 3.5 Super VL	test-2204	2	1	1	1	1	1	completed	2	2
+Nemotron 3.5 Super VL	test-2208	2	1	1	1	1	1	completed	2	2
+Nemotron 3.5 Super VL	test-2211	2	1	1	1	1	1	completed	2	2
+Nemotron 3.5 Super VL	test-2216	4	1	1	1	1	1	completed	2	2
+Nemotron 3.5 Super VL	test-2220	3	1	0	0	0	1	completed	2	2
+Nemotron 3.5 Super VL	test-2223	2	1	1	1	1	1	completed	2	2
+Nemotron 3.5 Super VL	test-2226	2	0	1	0	0	0	completed	0	0
+Nemotron 3.5 Super VL	test-2234	2	1	1	1	1	1	completed	2	2
+Nemotron 3.5 Super VL	test-2236	1	1	1	0	0	0	completed	1	1
+GPT-6.2 Astra	test-2003	2	1	1	1	1	1	completed	2	2
+GPT-6.2 Astra	test-2004	1	1	0	0	0	1	completed	2	2
+GPT-6.2 Astra	test-2009	1	1	1	1	1	1	completed	2	2
+GPT-6.2 Astra	test-2012	2	1	1	1	1	1	completed	2	2
+GPT-6.2 Astra	test-2022	3	1	0	0	0	1	completed	2	2
+GPT-6.2 Astra	test-2031	3	1	1	1	1	1	completed	2	2
+GPT-6.2 Astra	test-2040	4	0	1	0	0	0	completed	1	1
+GPT-6.2 Astra	test-2050	2	1	1	1	1	1	completed	2	2
+GPT-6.2 Astra	test-2054	2	1	1	1	1	1	completed	2	2
+GPT-6.2 Astra	test-2059	1	1	1	1	1	1	completed	2	2
+GPT-6.2 Astra	test-2063	2	1	1	1	1	1	completed	2	2
+GPT-6.2 Astra	test-2069	1	1	1	1	1	1	completed	2	2
+GPT-6.2 Astra	test-2076	3	1	1	1	1	1	completed	2	2
+GPT-6.2 Astra	test-2086	2	1	1	1	1	1	completed	2	2
+GPT-6.2 Astra	test-2097	1	1	1	1	1	1	completed	2	2
+GPT-6.2 Astra	test-2112	1	1	1	1	1	1	completed	2	2
+GPT-6.2 Astra	test-2113	1	1	1	1	1	1	completed	2	2
+GPT-6.2 Astra	test-2118	3	1	1	1	1	1	completed	2	2
+GPT-6.2 Astra	test-2175	2	1	1	1	1	1	completed	2	2
+GPT-6.2 Astra	test-2179	3	0	1	0	0	0	completed	0	0
+GPT-6.2 Astra	test-2181	2	1	1	1	1	1	completed	2	2
+GPT-6.2 Astra	test-2188	3	1	0	0	0	1	completed	2	2
+GPT-6.2 Astra	test-2190	4	0	1	0	0	0	completed	1	0
+GPT-6.2 Astra	test-2204	2	1	1	1	1	1	completed	2	2
+GPT-6.2 Astra	test-2208	2	1	1	1	1	1	completed	2	2
+GPT-6.2 Astra	test-2211	2	1	1	1	1	1	completed	2	2
+GPT-6.2 Astra	test-2216	4	1	1	1	1	1	completed	2	2
+GPT-6.2 Astra	test-2220	3	1	0	0	0	1	completed	2	2
+GPT-6.2 Astra	test-2223	2	1	1	1	1	1	completed	2	2
+GPT-6.2 Astra	test-2226	2	0	1	0	0	0	completed	0	0
+GPT-6.2 Astra	test-2234	2	1	1	1	1	1	completed	2	2
+GPT-6.2 Astra	test-2236	1	1	1	0	0	0	completed	1	1
+Claude Opus 5.5	test-2003	2	1	1	1	1	1	completed	2	2
+Claude Opus 5.5	test-2004	3	1	0	0	0	1	completed	2	2
+Claude Opus 5.5	test-2009	1	1	1	1	1	1	completed	2	2
+Claude Opus 5.5	test-2012	2	1	1	1	1	1	completed	2	2
+Claude Opus 5.5	test-2022	2	1	0	0	0	1	completed	2	2
+Claude Opus 5.5	test-2031	1	1	0	1	0	1	completed	2	2
+Claude Opus 5.5	test-2040	4	0	1	0	0	0	completed	1	1
+Claude Opus 5.5	test-2050	2	1	1	1	1	1	completed	2	2
+Claude Opus 5.5	test-2054	2	1	1	1	1	1	completed	2	2
+Claude Opus 5.5	test-2059	2	1	0	1	1	1	completed	2	2
+Claude Opus 5.5	test-2063	2	1	1	1	1	1	completed	2	2
+Claude Opus 5.5	test-2069	2	1	0	1	1	1	completed	2	2
+Claude Opus 5.5	test-2076	2	1	0	1	0	1	completed	2	2
+Claude Opus 5.5	test-2086	2	1	1	1	1	1	completed	2	2
+Claude Opus 5.5	test-2097	3	1	0	1	0	1	completed	2	2
+Claude Opus 5.5	test-2112	2	1	0	1	1	1	completed	2	2
+Claude Opus 5.5	test-2113	3	1	0	1	1	1	completed	2	2
+Claude Opus 5.5	test-2118	2	1	0	1	1	1	completed	2	2
+Claude Opus 5.5	test-2175	2	1	1	1	1	1	completed	2	2
+Claude Opus 5.5	test-2179	4	0	0	0	0	0	completed	0	0
+Claude Opus 5.5	test-2181	2	1	1	1	1	1	completed	2	2
+Claude Opus 5.5	test-2188	1	1	1	1	1	1	completed	2	2
+Claude Opus 5.5	test-2190	3	0	0	0	0	0	completed	1	1
+Claude Opus 5.5	test-2204	2	1	1	1	1	1	completed	2	2
+Claude Opus 5.5	test-2208	2	1	1	1	1	1	completed	2	2
+Claude Opus 5.5	test-2211	1	1	0	1	1	1	completed	2	2
+Claude Opus 5.5	test-2216	2	1	0	0	0	1	completed	2	2
+Claude Opus 5.5	test-2220	2	1	1	1	1	1	completed	2	2
+Claude Opus 5.5	test-2223	3	1	0	1	1	1	completed	2	2
+Claude Opus 5.5	test-2226	1	0	0	0	0	0	completed	0	0
+Claude Opus 5.5	test-2234	3	1	0	0	1	1	completed	2	2
+Claude Opus 5.5	test-2236	3	1	0	0	0	0	completed	1	1
+Kimi K3.1 Pro	test-2003	2	1	1	1	1	1	completed	2	2
+Kimi K3.1 Pro	test-2004	1	1	0	0	0	1	completed	2	2
+Kimi K3.1 Pro	test-2009	1	1	1	1	1	1	completed	2	2
+Kimi K3.1 Pro	test-2012	2	1	1	1	1	1	completed	2	2
+Kimi K3.1 Pro	test-2022	3	1	0	0	0	1	completed	2	2
+Kimi K3.1 Pro	test-2031	3	1	1	1	1	1	completed	2	2
+Kimi K3.1 Pro	test-2040	2	1	1	1	1	1	completed	2	2
+Kimi K3.1 Pro	test-2050	2	1	1	1	1	1	completed	2	2
+Kimi K3.1 Pro	test-2054	2	1	1	1	1	1	completed	2	2
+Kimi K3.1 Pro	test-2059	1	1	1	1	1	1	completed	2	2
+Kimi K3.1 Pro	test-2063	2	1	1	1	1	1	completed	2	2
+Kimi K3.1 Pro	test-2069	1	1	1	1	1	1	completed	2	2
+Kimi K3.1 Pro	test-2076	3	1	1	1	1	1	completed	2	2
+Kimi K3.1 Pro	test-2086	2	1	1	1	1	1	completed	2	2
+Kimi K3.1 Pro	test-2097	1	1	1	1	1	1	completed	2	2
+Kimi K3.1 Pro	test-2112	1	1	1	1	1	1	completed	2	2
+Kimi K3.1 Pro	test-2113	1	1	1	1	1	1	completed	2	2
+Kimi K3.1 Pro	test-2118	3	1	1	1	1	1	completed	2	2
+Kimi K3.1 Pro	test-2175	2	1	1	1	1	1	completed	2	2
+Kimi K3.1 Pro	test-2179	3	0	1	0	0	0	completed	0	0
+Kimi K3.1 Pro	test-2181	2	1	1	1	1	1	completed	2	2
+Kimi K3.1 Pro	test-2188	3	1	0	0	0	1	completed	2	2
+Kimi K3.1 Pro	test-2190	4	0	1	0	0	0	completed	1	0
+Kimi K3.1 Pro	test-2204	2	1	1	1	1	1	completed	2	2
+Kimi K3.1 Pro	test-2208	2	1	1	1	1	1	completed	2	2
+Kimi K3.1 Pro	test-2211	2	1	1	1	1	1	completed	2	2
+Kimi K3.1 Pro	test-2216	3	1	0	0	0	1	completed	2	2
+Kimi K3.1 Pro	test-2220	3	1	0	0	0	1	completed	2	2
+Kimi K3.1 Pro	test-2223	2	1	1	1	1	1	completed	2	2
+Kimi K3.1 Pro	test-2226	2	0	1	0	0	0	completed	0	0
+Kimi K3.1 Pro	test-2234	2	1	1	1	1	1	completed	2	2
+Kimi K3.1 Pro	test-2236	1	1	1	0	0	0	completed	1	1
+Amazon Ergo	test-2003	2	1	1	1	1	1	completed	2	2
+Amazon Ergo	test-2004	1	1	0	0	0	1	completed	2	2
+Amazon Ergo	test-2009	1	1	1	1	1	1	completed	2	2
+Amazon Ergo	test-2012	2	1	1	1	1	1	completed	2	2
+Amazon Ergo	test-2022	3	1	0	0	0	1	completed	2	2
+Amazon Ergo	test-2031	3	1	1	1	1	1	completed	2	2
+Amazon Ergo	test-2040	3	1	0	0	0	1	completed	2	2
+Amazon Ergo	test-2050	2	1	1	1	1	1	completed	2	2
+Amazon Ergo	test-2054	2	1	1	1	1	1	completed	2	2
+Amazon Ergo	test-2059	1	1	1	1	1	1	completed	2	2
+Amazon Ergo	test-2063	2	1	1	1	1	1	completed	2	2
+Amazon Ergo	test-2069	1	1	1	1	1	1	completed	2	2
+Amazon Ergo	test-2076	3	1	1	1	1	1	completed	2	2
+Amazon Ergo	test-2086	2	1	1	1	1	1	completed	2	2
+Amazon Ergo	test-2097	1	1	1	1	1	1	completed	2	2
+Amazon Ergo	test-2112	1	1	1	1	1	1	completed	2	2
+Amazon Ergo	test-2113	1	1	1	1	1	1	completed	2	2
+Amazon Ergo	test-2118	3	1	1	1	1	1	completed	2	2
+Amazon Ergo	test-2175	3	1	0	0	0	1	completed	2	2
+Amazon Ergo	test-2179	1	0	1	0	0	0	completed	0	0
+Amazon Ergo	test-2181	2	1	1	1	1	1	completed	2	2
+Amazon Ergo	test-2188	3	1	0	0	0	1	completed	2	2
+Amazon Ergo	test-2190	2	0	1	0	0	0	completed	0	0
+Amazon Ergo	test-2204	2	1	1	1	1	1	completed	2	2
+Amazon Ergo	test-2208	2	1	1	1	1	1	completed	2	2
+Amazon Ergo	test-2211	2	1	1	1	1	1	completed	2	2
+Amazon Ergo	test-2216	3	1	0	0	0	1	completed	2	2
+Amazon Ergo	test-2220	3	1	0	0	0	1	completed	2	2
+Amazon Ergo	test-2223	2	1	1	1	1	1	completed	2	2
+Amazon Ergo	test-2226	2	0	1	0	0	0	completed	0	0
+Amazon Ergo	test-2234	2	1	1	1	1	1	completed	2	2
+Qwen4-35B-A3B	test-2003	1	1	0	1	1	1	completed	2	2
+Qwen4-35B-A3B	test-2004	2	1	0	1	1	1	completed	2	2
+Qwen4-35B-A3B	test-2009	2	1	0	0	1	1	completed	2	2
+Qwen4-35B-A3B	test-2012	1	1	0	1	0	1	completed	2	2
+Qwen4-35B-A3B	test-2022	4	1	0	0	0	1	completed	2	2
+Qwen4-35B-A3B	test-2031	2	1	0	1	1	1	completed	2	2
+Qwen4-35B-A3B	test-2040	1	0	0	0	0	0	completed	1	1
+Qwen4-35B-A3B	test-2050	1	0	0	0	0	0	completed	1	1
+Qwen4-35B-A3B	test-2054	1	1	0	0	0	1	completed	2	2
+Qwen4-35B-A3B	test-2059	3	1	0	0	1	1	completed	2	2
+Qwen4-35B-A3B	test-2063	1	1	0	1	1	1	completed	2	2
+Qwen4-35B-A3B	test-2069	3	1	0	1	1	1	completed	2	2
+Qwen4-35B-A3B	test-2076	1	1	0	1	1	1	completed	2	2
+Qwen4-35B-A3B	test-2086	1	1	0	1	1	1	completed	2	2
+Qwen4-35B-A3B	test-2097	2	1	0	0	1	1	completed	2	2
+Qwen4-35B-A3B	test-2112	3	0	0	1	1	1	completed	2	2
+Qwen4-35B-A3B	test-2113	2	1	0	0	0	0	completed	1	2
+Qwen4-35B-A3B	test-2118	1	1	0	1	1	1	completed	2	2
+Qwen4-35B-A3B	test-2175	1	1	0	1	0	1	completed	2	2
+Qwen4-35B-A3B	test-2179	2	0	0	0	0	0	completed	0	0
+Qwen4-35B-A3B	test-2181	1	1	0	1	1	1	completed	2	2
+Qwen4-35B-A3B	test-2188	2	1	0	0	1	1	completed	2	2
+Qwen4-35B-A3B	test-2190	5	0	0	0	0	0	completed	1	1
+Qwen4-35B-A3B	test-2204	1	1	0	1	1	1	completed	2	2
+Qwen4-35B-A3B	test-2208	1	1	0	1	1	1	completed	2	2
+Qwen4-35B-A3B	test-2211	1	1	0	1	1	1	completed	2	2
+Qwen4-35B-A3B	test-2216	1	1	0	1	0	1	completed	2	2
+Qwen4-35B-A3B	test-2220	1	1	0	1	0	1	completed	2	2
+Qwen4-35B-A3B	test-2223	1	1	0	1	1	1	completed	2	2
+Qwen4-35B-A3B	test-2226	1	0	0	0	0	0	completed	0	0
+Qwen4-35B-A3B	test-2234	1	1	0	1	1	1	completed	2	2
+Qwen4-35B-A3B	test-2236	2	0	0	0	0	0	completed	0	0
