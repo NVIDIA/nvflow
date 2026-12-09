@@ -203,8 +203,9 @@ stages:
     uses: project:nvfinance.stages.rl.embedded_eval:GymEmbeddedEvalStage
     dependencies:
       - training
-    # The end of each epoch.
-    eval_steps: [231, 462]
+    # The last checkpoint each epoch saves: NeMo-RL keeps every save_period step
+    # and the last one, and an epoch is 231 steps.
+    eval_steps: [225, 462]
     eval_output_dir: ${directories.step-3-eval}
     campaign: base.yaml
     preset: nemotron_3_5_super_vl

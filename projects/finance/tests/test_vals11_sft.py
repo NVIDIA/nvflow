@@ -31,6 +31,8 @@ from nvflow.execution.target import resolve_target
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / "workflows/sft"
 PASSTHROUGH_TEMPLATE = "{% for message in messages %}{{ message['content'] }}{% endfor %}"
+# 7,417 training records at a global batch of 32.
+STEPS_PER_EPOCH = 231
 
 
 def _workflow() -> WorkflowDefinition:
@@ -65,7 +67,14 @@ def test_eval_scores_each_epochs_checkpoint_on_fabv11_and_fabv21_as_the_baseline
 
     assert workflow.config["pipeline_stages"][-1] == "eval"
     assert evaluation["dependencies"] == ["training"]
-    assert evaluation["eval_steps"] == [231, 462]
+    assert evaluation["eval_steps"] == [225, 462]
+    # NeMo-RL saves only every save_period steps and at the last one.
+    overrides = training["overrides"]
+    last_step = overrides["sft"]["max_num_epochs"] * STEPS_PER_EPOCH
+    assert all(
+        step % overrides["checkpointing"]["save_period"] == 0 or step == last_step
+        for step in evaluation["eval_steps"]
+    )
     assert (evaluation["campaign"], evaluation["preset"], evaluation["benchmarks"]) == (
         "base.yaml",
         "nemotron_3_5_super_vl",
@@ -122,7 +131,7 @@ def test_training_plans_32_gpu_jobs_that_train_every_epoch(tmp_path: Path) -> No
     config = _nemo_rl_config(tasks[0].commands[0].command)
     policy, megatron = config["policy"], config["policy"]["megatron_cfg"]
     assert "defaults" not in config
-    assert config["sft"]["max_num_steps"] > config["sft"]["max_num_epochs"] * 231
+    assert config["sft"]["max_num_steps"] > config["sft"]["max_num_epochs"] * STEPS_PER_EPOCH
     assert megatron["scheduler"]["lr_decay_style"] == "constant"
     assert megatron["scheduler"]["override_opt_param_scheduler"] is True
     data = config["data"]

@@ -28,7 +28,8 @@ forwards secret values to Ray Jobs. See where settings live for
 [Ray](ray/README.md#where-settings-live).
 
 Then point the judge at OpenAI. Finance evals share one judge definition, the
-`.judge_gpt52` anchor in `projects/finance/workflows/eval/base.yaml`. NVFlow
+`.judge_gpt52` anchor in `projects/finance/workflows/eval/base.yaml`, which
+`fabv21`'s `.judge_gpt55` reuses with GPT-5.5. NVFlow
 refuses to run uncommitted project files, so override it in a git-ignored
 `private_*.yaml` overlay next to the workflow instead of editing it. Anchors
 don't cross files, so set the judge on each benchmark that uses it:
@@ -46,6 +47,7 @@ _base_: baselines.yaml
 
 benchmarks:
   fabv11: {models: {judge: *openai_judge}}
+  fabv21: {models: {judge: {<<: *openai_judge, model: "gpt-5.5"}}}
   secque: {models: {judge: *openai_judge}}
   financebench: {models: {judge: *openai_judge}}
 ```

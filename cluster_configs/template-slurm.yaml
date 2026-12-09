@@ -177,10 +177,13 @@ env_vars:
   # - NVIDIA_API_KEY   # hosted judge; see docs/hosted-endpoints.md
   # - OPENAI_API_KEY
 
-  # Tools offered by the agentic eval benchmarks. A tool whose key is unset
-  # reports itself unavailable to the model rather than failing the run, so
-  # missing keys show up as lower scores, not errors.
-  # - TAVILY_API_KEY   # web_search, used by the fabv1 `web` tool set
+  # Tools offered by the agentic eval benchmarks. fabv11's web_search reports
+  # itself unavailable to the model when its key is unset, so a missing key
+  # shows up as lower scores, not errors; fabv21's edgar_search fails at
+  # startup without SEC_API_KEY.
+  # - TAVILY_API_KEY   # web_search: fabv11's `web` tool set, and fabv21
+  # - SEC_API_KEY      # edgar_search, fabv21
+  # - TIINGO_API_KEY   # price_history, fabv21
 
 # =============================================================================
 # Email Notifications (optional)
