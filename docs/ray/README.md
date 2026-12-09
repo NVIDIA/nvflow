@@ -10,7 +10,8 @@ For a Slurm cluster, use [Slurm execution](../slurm/README.md) instead.
 
 ## Runtime profile
 
-This release follows the NeMo-RL 0.8.0 and NeMo-Gym 0.7.0 runtime:
+This release's images, NeMo-RL main at `e96fe9e` and NeMo-Gym main at
+`12dc756`, share one runtime:
 
 - Python `>=3.13.14,<3.14` (`3.13.14` in CI and release images)
 - Ray `2.58.0` exactly on the launcher and every supplied cluster
@@ -119,7 +120,7 @@ ray:
     serving:
       jobs_url: ${oc.env:RAY_VLLM_JOBS_URL}
       credential_env: RAY_VLLM_TOKEN
-      expected_image: nvflow-vllm:v0.29.0
+      expected_image: nvflow-vllm:v0.32.0
       expected_python: "3.13.14"
       expected_ray: "2.58.0"
       gpus_per_node: 8

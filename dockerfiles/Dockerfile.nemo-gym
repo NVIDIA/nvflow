@@ -2,20 +2,24 @@
 # =============================================================================
 # NVFlow NeMo-Gym image (nvflow-nemo-gym)
 # =============================================================================
-# NeMo-Gym 0.7.0 with every Gym component environment NVFlow's workflows use
-# built in, so Gym jobs install nothing at runtime. The base image builds none
-# of them (its build leaves NEMO_GYM_PREFETCH_CONFIGS empty); NVFlow's Gym
-# stages set skip_venv_if_present, so Gym reuses the ones built here.
+# NeMo-Gym at NEMO_GYM_COMMIT with every Gym component environment NVFlow's
+# workflows use built in, so Gym jobs install nothing at runtime. The base image
+# builds none of them (its build leaves NEMO_GYM_PREFETCH_CONFIGS empty);
+# NVFlow's Gym stages set skip_venv_if_present, so Gym reuses the ones built
+# here.
+#
+# nemo-gym-base is NeMo-Gym's release image at NEMO_GYM_COMMIT, which
+# docker-bake.hcl builds from github.com/NVIDIA-NeMo/Gym.
 #
 # Build (dual architecture; see docker_instructions.md):
 #   REGISTRY=<registry-host>/<namespace> scripts/build_images.sh nemo-gym
 # =============================================================================
-ARG NEMO_GYM_IMAGE=nvcr.io/nvidia/nemo-gym:v0.7.0
+ARG NEMO_GYM_COMMIT=12dc7562cd7476772ca73b5bbe555e5f701f2146
 
-FROM ${NEMO_GYM_IMAGE}
-ARG NEMO_GYM_IMAGE
+FROM nemo-gym-base
+ARG NEMO_GYM_COMMIT
 ARG TARGETARCH
-LABEL org.opencontainers.image.base.name="${NEMO_GYM_IMAGE}"
+LABEL org.opencontainers.image.base.name="https://github.com/NVIDIA-NeMo/Gym@${NEMO_GYM_COMMIT}"
 USER root
 
 # The upstream image is a CLI image (`ENTRYPOINT ["gym"]`). NVFlow submits
@@ -25,22 +29,37 @@ WORKDIR /opt/nemo-gym
 ENV PATH="/opt/nemo_gym_venv/bin:${PATH}" \
     UV_OFFLINE=true
 
-# Gym's local vLLM server, in its own layer because it is the largest. Gym pins
-# vllm==0.25.1 and lets uv pick torch for the build host's GPU driver, which a
-# GPU-less build resolves to CPU torch; as NeMo-RL's Dockerfile does for Gym,
-# install vLLM's prebuilt CUDA 13 wheel with CUDA 13 torch. Removing any
-# inherited tree keeps Gym's setup guard from accepting an incomplete one.
+# Every Ray cluster NVFlow joins runs Ray 2.58.0 (nvflow/execution/runtime_profile.py),
+# which NeMo-Gym accepts (ray>=2.58.0,<2.60) though its lock picks 2.59.1. Gym
+# pins each component environment to the Ray it runs with, so they follow.
 RUN <<'EOF' bash -eux -o pipefail
 unset UV_OFFLINE
-case "${TARGETARCH}" in arm64) wheel_arch=aarch64 ;; *) wheel_arch=x86_64 ;; esac
-printf 'vllm @ https://github.com/vllm-project/vllm/releases/download/v0.25.1/vllm-0.25.1-cp38-abi3-manylinux_2_28_%s.whl\n' \
-  "${wheel_arch}" > /tmp/gym-vllm.txt
+uv pip install --python /opt/nemo_gym_venv/bin/python --no-cache "ray[default]==2.58.0"
+/opt/nemo_gym_venv/bin/python -c "import ray; assert ray.__version__ == '2.58.0', ray.__version__"
+EOF
+
+# Gym's local vLLM server, in its own layer because it is the largest. Gym pins
+# vllm==0.29.0 and lets uv pick torch for the build host's GPU driver, which a
+# GPU-less build resolves to CPU torch; as NeMo-RL's Dockerfile does for Gym,
+# install vLLM's prebuilt CUDA 13 wheel, checked against its SHA-256, with CUDA
+# 13 torch. Removing any inherited tree keeps Gym's setup guard from accepting
+# an incomplete one.
+RUN <<'EOF' bash -eux -o pipefail
+unset UV_OFFLINE
+case "${TARGETARCH}" in
+  arm64) wheel_arch=aarch64 sha256=e6b0dfc2b6fd307315e9b34b73cd2bfe7b6b08958eda721828e61732bba426b0 ;;
+  *) wheel_arch=x86_64 sha256=09d48617fc2be9c6cdcd5db480651ab0d84817b257204f2cc2e3ecbb70bbb635 ;;
+esac
+wheel="/tmp/vllm-0.29.0-cp38-abi3-manylinux_2_28_${wheel_arch}.whl"
+curl -fsSL -o "${wheel}" "https://wheels.vllm.ai/98dff2a81d747d1dba01a47f939f48c3526d4206/${wheel##*/}"
+echo "${sha256}  ${wheel}" | sha256sum -c -
+printf 'vllm @ file://%s\n' "${wheel}" > /tmp/gym-vllm.txt
 local_component=responses_api_models/local_vllm_model
 rm -rf "$local_component/.venv"
 UV_TORCH_BACKEND=cu130 UV_OVERRIDE=/tmp/gym-vllm.txt gym env prefetch \
   --config responses_api_models/local_vllm_model/configs/local_vllm_model.yaml \
   +policy_model_name=unused
-rm /tmp/gym-vllm.txt
+rm /tmp/gym-vllm.txt "${wheel}"
 
 "$local_component/.venv/bin/python" - <<'PY'
 import platform
@@ -49,7 +68,7 @@ from importlib.metadata import version
 import torch
 from vllm.reasoning import ReasoningParserManager
 
-expected = {"vllm": "0.25.1", "ray": "2.58.0", "openai": "2.44.0"}
+expected = {"vllm": "0.29.0", "ray": "2.58.0", "openai": "2.45.0"}
 actual = {package: version(package) for package in expected}
 assert actual == expected, (actual, expected)
 assert platform.python_version() == "3.13.14", platform.python_version()
@@ -99,6 +118,16 @@ done
 EOF
 
 RUN <<'EOF' bash -eux -o pipefail
+# Ray refuses to join a cluster on a different Ray version, so Gym's environment
+# and every component environment that has Ray must have the one pinned above.
+test "$(/opt/nemo_gym_venv/bin/python -c 'import ray; print(ray.__version__)')" = 2.58.0
+components=(/opt/nemo-gym/*/*/.venv/bin/python)
+test -x "${components[0]}"
+for python in "${components[@]}"; do
+  ray=$("${python}" -c "import ray; print(ray.__version__)" 2>/dev/null || true)
+  test -z "${ray}" || test "${ray}" = 2.58.0
+done
+
 # Gym requires uvicorn's worker-health timeout argument.
 python -c "import inspect,uvicorn; assert 'timeout_worker_healthcheck' in inspect.signature(uvicorn.run).parameters"
 

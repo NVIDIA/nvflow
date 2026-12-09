@@ -50,7 +50,7 @@ Before you start, verify:
 - nvflow repo checked out on the launcher/host; run commands from the repo root (`ls projects/finance` works). At runtime this code ships to workers via the nemo-run packaged snapshot (`/nemo_run/code`) — it is not mounted.
 - Cluster config exists (`ls cluster_configs/my_cluster.yaml`)
 - `nemo-gym` image staged (`ls` the `.sqsh` path under your target's `containers.nemo-gym`) —
-  `nvflow-nemo-gym:v0.7.0`, with Gym at `/opt/nemo-gym` and its component
+  `nvflow-nemo-gym:12dc756`, with Gym at `/opt/nemo-gym` and its component
   environments built in
 - Model weights mounted (`ls /hf_models/openai/gpt-oss-120b` and `ls /hf_models/Qwen/Qwen3-235B-A22B-Instruct-2507`)
 - `nvflow --help` works
