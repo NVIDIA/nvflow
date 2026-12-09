@@ -220,7 +220,7 @@ def _slurm_status(
     class Tunnel:
         def run(self, command: str, hide: bool):
             commands.append(command)
-            return SimpleNamespace(stdout="".join("|".join(row) + "\n" for row in rows))
+            return SimpleNamespace(stdout="".join("\x1f".join(row) + "\n" for row in rows))
 
     monkeypatch.setattr(
         "nvflow.integrations.nemo_skills.load_target_config",
@@ -245,11 +245,12 @@ def test_slurm_status_reads_the_users_queue_through_the_target_tunnel(
     label = "nvflow,workflow=demo:eval/small,stage=model-a,experiment=eval-model-a-bench"
     rows = (
         # In squeue's own order: one labeled job, two components of a heterogeneous job of
-        # which only the first reports the label, and an unlabeled job whose name contains "|".
+        # which only the first reports the label, and an unlabeled job whose name and
+        # command contain "|".
         ("20302316+1", "PENDING", "0:00", "batch", "1", "1", "gres/gpu:h100:4", "acct", "76449")
         + ("N/A", "(None)", "(null)", "job-0-judge-1", "(null)"),
         ("19352777", "PENDING", "0:00", "cpu", "1", "4", "N/A", "acct", "1")
-        + ("N/A", "(Dependency)", "(null)", "prepare|data", "(null)"),
+        + ("N/A", "(Dependency)", "bash -c 'a | b'", "prepare|data", "(null)"),
         ("20302316+0", "PENDING", "0:00", "batch", "1", "1", "gres/gpu:h100:4", "acct", "76449")
         + ("N/A", "(None)", "(null)", "job-0-policy-0", label),
         ("19352776", "RUNNING", "4:03", "batch", "2", "16", "gres/gpu:8", "acct", "76452")
@@ -259,7 +260,8 @@ def test_slurm_status_reads_the_users_queue_through_the_target_tunnel(
     listing, commands = _slurm_status(rows, tmp_path, monkeypatch)
 
     assert commands == [
-        "squeue --me --noheader '--format=%i|%T|%M|%P|%D|%C|%b|%a|%Q|%S|%R|%o|%j|%k'"
+        "squeue --me --noheader '--format=%i\x1f%T\x1f%M\x1f%P\x1f%D\x1f%C\x1f%b"
+        "\x1f%a\x1f%Q\x1f%S\x1f%R\x1f%o\x1f%j\x1f%k'"
     ]
     labeled: dict[str, Any] = {
         "workflow": "demo:eval/small",
@@ -319,8 +321,9 @@ def test_slurm_status_labels_an_unlabeled_job_as_the_jobs_submitted_with_it(
     exemption = '{"OccupiedIdleGPUsJobReaper":{"exemptIdleTimeMins":"120"}}'
     queued = ("PENDING", "0:00", "batch", "1", "4", "gres/gpu:4", "acct", "1", "N/A", "(None)")
     rows = (
-        # A GRPO job whose comment is the cluster's exemption, and the judge and cleanup jobs
-        # submitted with it; an unrelated unlabeled job; and a folder whose jobs disagree.
+        # A GRPO job whose comment is the cluster's exemption, and the judge submitted with
+        # it; a labeled cleanup job and an unlabeled job, neither with a batch script; and a
+        # folder whose jobs carry different labels.
         ("1", *queued, "/jobs/rl/rl_1/nemo-run_sbatch.sh", "rl-grpo-0", exemption),
         ("2", *queued, "/jobs/rl/rl_1/nemo-run_1_sbatch.sh", "rl-judge-0", label("rl")),
         ("3", *queued, "(null)", "rl-judge-cleanup-0", label("rl")),

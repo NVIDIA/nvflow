@@ -45,8 +45,10 @@ from nvflow.execution.job_labels import JobLabel, task_label
 from nvflow.execution.receipts import SubmissionReceipt, discover_submission_receipt
 from nvflow.execution.target import ResolvedTarget
 
-# The name and comment come last so a name containing "|" stays whole.
-_SQUEUE_FORMAT = "|".join(
+# Fields are split on the unit separator, which no job name, comment or command
+# holds, unlike "|".
+_SQUEUE_SEPARATOR = "\x1f"
+_SQUEUE_FORMAT = _SQUEUE_SEPARATOR.join(
     ("%i", "%T", "%M", "%P", "%D", "%C", "%b", "%a", "%Q", "%S", "%R", "%o", "%j", "%k")
 )
 
@@ -184,11 +186,10 @@ class DirectSlurmEngine(ExecutionEngine):
                 output = subprocess.run(command, check=True, capture_output=True, text=True).stdout
         rows = []
         for row in output.splitlines():
-            fields = row.split("|", 12)
-            if len(fields) != 13:
+            fields = row.split(_SQUEUE_SEPARATOR)
+            if len(fields) != 14:
                 continue
-            name, _, comment = fields[12].rpartition("|")
-            rows.append((fields[:12], name, JobLabel.from_comment(comment)))
+            rows.append((fields[:12], fields[12], JobLabel.from_comment(fields[13])))
         # A heterogeneous job's components share one label.
         labels = {
             fields[0].partition("+")[0]: label for fields, _, label in rows if label is not None
