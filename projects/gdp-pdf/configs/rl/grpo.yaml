@@ -1,0 +1,500 @@
+# NeMo-RL configuration of rl/grpo.yaml: GRPO on generated tasks, one turn per answer, with the settings
+# of the RL run this project reports (64 updates of 32 tasks x 8 answers, a save every 16 updates, an answer
+# cut off at the output limit keeps its reward). It is a NeMo-RL config file, read by NeMo-RL's
+# examples/run_grpo_single_controller.py inside the trainer image (docs/rl.md): `${...}` values are
+# NeMo-RL's interpolations, resolved in the job.
+#
+# The workflow replaces the values marked [workflow] on the command line: paths, and the node counts that
+# follow from the GPUs of the job. rl/smoke.yaml lists the values it changes for its short check.
+
+grpo:
+  # One update: 32 tasks, 8 answers each.
+  num_prompts_per_step: 32
+  num_generations_per_prompt: 8
+  val_num_generations_per_prompt: 1
+  max_rollout_turns: 1
+  max_num_epochs: 100
+  # 64 updates: two passes over about 1,000 tasks.
+  max_num_steps: 64
+  # Rewards are used as they are; an answer's baseline is the mean reward of the task's other answers.
+  adv_estimator:
+    name: grpo
+    normalize_rewards: false
+    use_leave_one_out_baseline: true
+  normalize_rewards: false
+  # No validation during training; saves are evaluated with workflows/eval.
+  val_period: 0
+  val_start_at: -1
+  val_at_start: false
+  val_at_end: false
+  # An answer cut off at the output limit stays in the batch with the reward the environment gives it (0 when
+  # it has no final answer), so running over the limit costs reward. With `true` such answers are left out of
+  # the loss, and answers then grew longer from update to update.
+  overlong_filtering: false
+  advantage_clip_low: -50
+  advantage_clip_high: 50
+  max_val_samples: null
+  stop_at_validation_metric: null
+  stop_at_validation_threshold: null
+  val_batch_size: 150
+  seed: 42
+  # The rollout loop is `async_rl` below, not this one.
+  async_grpo: null
+  batch_multiplier: 1
+  use_dynamic_sampling: false
+  reward_shaping:
+    enabled: false
+  reward_scaling:
+    enabled: false
+  seq_logprob_error_threshold: 2
+  invalid_tool_call_advantage: null
+  malformed_thinking_advantage: null
+  zero_variance_prompt_filtering: false
+  # The answers of one task share the document's page images; keep one copy per task.
+  deduplicate_multimodal_data: true
+  debug_payload_metrics: false
+  skip_reference_policy_logprobs_calculation: true
+
+loss_fn:
+  reference_policy_kl_penalty: 0
+  reference_policy_kl_type: k3
+  kl_input_clamp_value: null
+  kl_output_clamp_value: null
+  ratio_clip_min: 0.2
+  ratio_clip_max: 0.28
+  ratio_clip_c: null
+  use_on_policy_kl_approximation: true
+  # Answers may come from weights a few updates old; the importance ratio is truncated to [0.5, 2].
+  use_importance_sampling_correction: true
+  sequence_level_importance_ratios: false
+  token_level_loss: false
+  truncated_importance_sampling_ratio: 2.0
+  truncated_importance_sampling_type: tis
+  truncated_importance_sampling_ratio_min: 0.5
+
+checkpointing:
+  enabled: true
+  checkpoint_dir: results/gdp-pdf-rl/checkpoints # [workflow]
+  metric_name: null
+  higher_is_better: true
+  # A save every 16 updates (16, 32, 48, 64), all four kept; a save for resuming every 10, the newest two kept.
+  keep_top_k: 4
+  save_period: 16
+  ft_save_period: 10
+  ft_keep_latest_k: 2
+  # For a job of 4 hours. NVFlow replaces it with the deadline of your partition's time limit.
+  checkpoint_must_save_by: 00:03:40:00
+  save_optimizer: true
+  save_data_plane: true
+
+policy:
+  model_name: nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16 # [workflow]
+  tokenizer:
+    name: ${policy.model_name}
+    chat_template: ${policy.model_name}/chat_template.jinja
+  # 32 tasks x 8 answers: one optimizer step per update.
+  train_global_batch_size: 256
+  train_micro_batch_size: 1
+  generation_batch_size: 64
+  logprob_batch_size: 1
+  # Prompt and answer together. An answer may use 32,768 tokens, which leaves 229,376 for the document.
+  max_total_sequence_length: 262144
+  precision: bfloat16
+  logprob_chunk_size: 2048
+  megatron_cfg:
+    enabled: true
+    checkpoint:
+      async_save: false
+      fully_parallel_load: false
+    empty_unused_memory_level: 2
+    activation_checkpointing: true
+    bias_activation_fusion: false
+    # One copy of the model spans 32 GPUs (tensor 4 x context 8); the experts are spread over 16.
+    tensor_model_parallel_size: 4
+    expert_tensor_parallel_size: 1
+    expert_model_parallel_size: 16
+    pipeline_model_parallel_size: 1
+    num_layers_in_first_pipeline_stage: null
+    num_layers_in_last_pipeline_stage: null
+    context_parallel_size: 8
+    pipeline_dtype: ${policy.precision}
+    sequence_parallel: true
+    freeze_moe_router: true
+    moe_router_dtype: fp32
+    moe_router_load_balancing_type: none
+    moe_router_bias_update_rate: 0.001
+    moe_permute_fusion: true
+    moe_enable_deepep: false
+    moe_token_dispatcher_type: alltoall
+    moe_aux_loss_coeff: 0.0
+    moe_router_enable_expert_bias: true
+    apply_rope_fusion: true
+    defer_fp32_logits: true
+    track_moe_metrics: true
+    moe_per_layer_logging: false
+    moe_shared_expert_overlap: false
+    gradient_accumulation_fusion: false
+    use_fused_weighted_squared_relu: false
+    optimizer:
+      optimizer: adam
+      lr: 1.0e-06
+      min_lr: 1.0e-06
+      weight_decay: 0.0
+      bf16: true
+      fp16: false
+      params_dtype: float32
+      adam_beta1: 0.9
+      adam_beta2: 0.99
+      adam_eps: 1.0e-08
+      sgd_momentum: 0.9
+      clip_grad: ${policy.max_grad_norm}
+      use_distributed_optimizer: true
+      use_precision_aware_optimizer: true
+      optimizer_cpu_offload: false
+      optimizer_offload_fraction: 0
+      overlap_cpu_optimizer_d2h_h2d: false
+    scheduler:
+      use_checkpoint_opt_param_scheduler: true
+      start_weight_decay: ${policy.megatron_cfg.optimizer.weight_decay}
+      end_weight_decay: ${policy.megatron_cfg.optimizer.weight_decay}
+      weight_decay_incr_style: constant
+      lr_decay_style: constant
+      lr_decay_iters: null
+      lr_warmup_iters: 5
+      lr_warmup_init: 1.0e-07
+    distributed_data_parallel_config:
+      grad_reduce_in_fp32: false
+      overlap_grad_reduce: false
+      overlap_param_gather: false
+      average_in_collective: false
+      use_custom_fsdp: false
+      data_parallel_sharding_strategy: optim_grads_params
+    env_vars:
+      NCCL_ALGO: Ring
+      NCCL_PROTO: Simple
+      NRL_REFIT_BUFFER_MEMORY_RATIO: "0.006"
+      NRL_REFIT_NUM_BUFFERS: "1"
+    # The checkpoint's extra next-token head is not trained, and nothing but the language model is.
+    mtp_num_layers: 0
+    mtp_loss_scaling_factor: 0.0
+    radio_force_cpe_eval_mode: true
+    freeze_vision_model: true
+    freeze_vision_projection: true
+    freeze_sound_encoder: true
+    freeze_sound_projection: true
+    train_iters: 64
+  draft:
+    enabled: false
+    model_name: null
+    loss_weight: 0.1
+    num_layers: null
+    aux_layer_indices: null
+  dynamic_batching:
+    enabled: false
+    train_mb_tokens: ${mul:${policy.max_total_sequence_length}, ${policy.train_micro_batch_size}}
+    logprob_mb_tokens: ${mul:${policy.max_total_sequence_length}, ${policy.logprob_batch_size}}
+    sequence_length_round: 64
+  sequence_packing:
+    enabled: true
+    train_mb_tokens: ${mul:${policy.max_total_sequence_length}, ${policy.train_micro_batch_size}}
+    logprob_mb_tokens: ${mul:${policy.max_total_sequence_length}, ${policy.logprob_batch_size}}
+    algorithm: modified_first_fit_decreasing
+    microbatch_order: largest_first
+    sequence_length_round: 64
+  # context parallel 8 x 2 x tensor parallel 4.
+  make_sequence_length_divisible_by: ${mul:${policy.megatron_cfg.context_parallel_size}, ${mul:2, ${policy.megatron_cfg.tensor_model_parallel_size}}}
+  max_grad_norm: 1.0
+  optimizer: null
+  scheduler: null
+  offload_optimizer_for_logprob: false
+  # Before new weights go to the rollout servers: the policy stays on its GPUs, the optimizer state moves
+  # to host memory.
+  offload_policy_before_refit: false
+  offload_optimizer_for_refit: true
+  generation:
+    port_range_low: 3000
+    port_range_high: 4999
+    backend: vllm
+    model_name: ${policy.model_name}
+    max_new_tokens: 32768
+    temperature: 1.0
+    top_p: 1.0
+    top_k: null
+    val_temperature: ${.temperature}
+    val_top_p: ${.top_p}
+    val_top_k: ${.top_k}
+    stop_token_ids: null
+    stop_strings: null
+    # Unused with `backend: vllm`.
+    mcore_generation_config:
+      max_model_len: ${policy.max_total_sequence_length}
+      transformer_impl: inference_optimized
+      cuda_graph_impl: local
+      inference_cuda_graph_scope: block
+      activation_checkpointing: false
+      mamba_inference_ssm_states_dtype: float32
+      inference_grouped_gemm_backend: vllm
+      moe_router_num_groups: null
+      moe_router_group_topk: null
+      pipeline_model_parallel_size: 1
+      expert_tensor_parallel_size: 1
+      expert_model_parallel_size: 8
+      sequence_parallel: true
+      context_parallel_size: 1
+      tensor_model_parallel_size: 2
+      buffer_size_gb: 20
+      num_cuda_graphs: -1
+      block_size_tokens: 256
+      use_cuda_graphs_for_non_decode_steps: true
+      enable_chunked_prefill: true
+      max_tokens: ${policy.max_total_sequence_length}
+      kv_cache_management_mode: persist
+      materialize_only_last_token_logits: true
+      num_speculative_tokens: 0
+      refit_backend: nccl
+      expose_http_server: true
+      enable_prefix_caching: true
+      parsers:
+        - deepseek-r1-reasoning
+        - qwen3-coder-tool
+    vllm_cfg:
+      async_engine: true
+      kv_cache_dtype: auto
+      precision: ${policy.precision}
+      # One rollout server per 4 GPUs.
+      tensor_parallel_size: 4
+      pipeline_parallel_size: 1
+      expert_parallel_size: 4
+      gpu_memory_utilization: 0.85
+      max_model_len: ${policy.max_total_sequence_length}
+      enforce_eager: false
+      use_deep_gemm: false
+      num_last_layers_in_bf16: 0
+      num_first_layers_in_bf16: 0
+      # NeMo Gym reaches the rollout servers over HTTP.
+      expose_http_server: true
+      reasoning_parser_plugin: null
+      http_server_serving_chat_kwargs:
+        enable_auto_tools: true
+        tool_parser: qwen3_coder
+        reasoning_parser: deepseek_r1
+        chat_template: ${policy.model_name}/chat_template.jinja
+        chat_template_content_format: openai
+      load_format: auto
+      enable_prefix_caching: false
+      skip_tokenizer_init: false
+      logprobs_mode: raw_logprobs
+      enable_vllm_metrics_logger: true
+      vllm_metrics_logger_interval: 5
+      env_vars:
+        NCCL_ALGO: Ring
+        NCCL_PROTO: Simple
+        NRL_REFIT_BUFFER_MEMORY_RATIO: "0.006"
+        NRL_REFIT_NUM_BUFFERS: "1"
+        VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
+        VLLM_DISABLE_COMPILE_CACHE: "1"
+        VLLM_USE_AOT_COMPILE: "1"
+    vllm_kwargs:
+      mamba_cache_mode: align
+      speculative_config: null
+      mamba_ssm_cache_dtype: float32
+      compilation_config:
+        backend: inductor
+        cudagraph_mode: FULL_AND_PIECEWISE
+        cudagraph_capture_sizes: [1, 2, 4, 8, 16, 32, 64, 128, 256]
+      moe_backend: flashinfer_cutlass
+      kernel_config:
+        enable_flashinfer_autotune: false
+      # A document is sent as up to 200 page images.
+      limit_mm_per_prompt:
+        image: 200
+      mm_processor_cache_gb: 0
+      max_num_batched_tokens: 32768
+      max_num_seqs: 256
+      skip_mm_profiling: true
+      disable_custom_all_reduce: true
+      attention_backend: FLASH_ATTN
+      attention_config:
+        use_trtllm_attention: false
+      enable_chunked_prefill: true
+    # The rollout servers run on their own nodes: this many of the job's nodes, the trainer on the rest.
+    colocated:
+      enabled: false
+      resources:
+        gpus_per_node: 8 # [workflow]
+        num_nodes: 8 # [workflow]
+    # The model must not write image placeholders into an answer.
+    bad_words:
+      - <image>
+      - <img>
+      - </img>
+      - <so_embedding>
+      - <so_start>
+      - <so_end>
+  is_vlm: true
+
+data:
+  max_input_seq_length: 229376
+  # Tasks are taken in the order of the training file (nvgdp_pdf.rl_tasks writes it).
+  shuffle: false
+  num_workers: 1
+  use_multiple_dataloader: false
+  multiprocessing_context: spawn
+  train:
+    data_path: train.jsonl # [workflow]
+    repeat: 1
+  validation: null
+  default:
+    dataset_name: NemoGymDataset
+    env_name: nemo_gym
+    prompt_file: null
+    system_prompt_file: null
+    processor: nemo_gym_data_processor
+
+env:
+  should_use_nemo_gym: true
+  should_log_nemo_gym_responses: true
+  # An answer the environment marks as not gradable is left out of the loss.
+  should_mask_flagged_samples: true
+  nemo_gym:
+    port_range_low: 5000
+    port_range_high: 5999
+    config_paths:
+      - responses_api_models/vllm_model/configs/vllm_model_for_training.yaml
+      - resources_servers/gdp_pdf/configs/gdp_pdf.yaml
+    # The document may use this many tokens of the prompt; the agent shrinks the page images to fit.
+    policy_max_input_tokens: 229376
+    skip_venv_if_present: true
+    # [workflow] sets uv_venv_dir, where NeMo Gym keeps its servers' Python environments.
+    # Page images differ in size from page to page.
+    pad_dynamic_image_shapes: true
+    tokenizer_config:
+      name: ${policy.model_name}
+      chat_template: ${policy.model_name}/chat_template.jinja
+    policy_model:
+      responses_api_models:
+        vllm_model:
+          uses_reasoning_parser: true
+          # A prompt that does not fit is an error the agent sees, so it can shrink the page images and retry.
+          propagate_context_overflow_errors: true
+          extra_body:
+            bad_words:
+              - <image>
+              - <img>
+              - </img>
+              - <so_embedding>
+              - <so_start>
+              - <so_end>
+            chat_template_kwargs:
+              enable_thinking: true
+    gdp_pdf_simple_agent:
+      responses_api_agents:
+        gdp_pdf_agent:
+          # [workflow] sets documents_base_dir.
+          include_images: true
+          include_text: true
+          max_pages: null
+          max_images: null
+          # The trainer needs the page images the model saw.
+          strip_images_from_output: false
+    # The hosted judge. The model server reads the key from the environment variable named here, when it
+    # starts; the key is never written into a config.
+    judge_model:
+      responses_api_models:
+        openai_model:
+          entrypoint: app.py
+          openai_base_url: https://inference-api.nvidia.com/v1
+          openai_api_key: supplied-from-environment-at-server-start
+          openai_api_key_env_var: NVIDIA_API_KEY
+          openai_model: openai/openai/gpt-5.6-luna
+          max_concurrent_requests: 128
+          max_connection_retries: 0
+          request_timeout_seconds: 300
+          retry_budget_exceeded: true
+          budget_retry_delay_seconds: 30
+          max_http_attempts: 8
+    gdp_pdf:
+      resources_servers:
+        gdp_pdf:
+          # Reward = half the share of criteria passed + half "every criterion passed".
+          reward_mode: mixed
+          mixed_reward_alpha: 0.5
+          # One judge call per criterion; every criterion counts the same.
+          rubric_grading: individual
+          dodged_bullet_weight: 1.0
+          judge_endpoint_max_concurrency: 128
+          judge_chat_create_params:
+            messages: []
+            reasoning_effort: medium
+            max_tokens: null
+            max_completion_tokens: 16384
+
+logger:
+  # Metrics go to TensorBoard files under the log folder; the hosted trackers stay off.
+  log_dir: logs/gdp-pdf-rl # [workflow]
+  num_val_samples_to_print: 0
+  tensorboard_enabled: true
+  tensorboard: {}
+  wandb_enabled: false
+  wandb:
+    project: gdp-pdf
+    name: gdp-pdf-grpo
+  mlflow_enabled: false
+  swanlab_enabled: false
+  monitor_gpus: true
+  gpu_monitoring:
+    collection_interval: 10
+    flush_interval: 10
+
+cluster:
+  gpus_per_node: 8 # [workflow]
+  num_nodes: 24 # [workflow]
+  segment_size: null
+  master_port_range_low: 1400
+  master_port_range_high: 1999
+
+# The rollout loop: an update trains on the tasks whose answers are ready first. Answers may be up to 2
+# updates old, and up to 96 tasks (3 updates' worth) are out for answers or waiting at any time.
+async_rl:
+  sampler:
+    name: ready_first
+    max_staleness_versions: 2
+  min_groups_for_streaming_train: 8
+  max_inflight_prompts: 96
+  max_buffered_rollouts: 96
+  recompute_kv_cache_after_weight_updates: false
+  diagnostics: false
+  # A task whose rollouts fail for infrastructure reasons is tried 3 times; no task may be skipped.
+  rollout_failure:
+    max_infra_attempts_per_prompt: 3
+    max_data_attempts_per_prompt: 1
+    max_skipped_prompts: 0
+    max_consecutive_dropped_prompts: 0
+    min_step_batch_fraction: 1.0
+    on_dropped_prompt: shrink
+    nemo_gym:
+      max_row_attempts: 1
+      rollout_timeout_s: 3600
+  # The run stops when nothing has progressed for 65 minutes.
+  stall_watchdog:
+    interval_s: 30
+    stall_timeout_s: 3900
+    stall_action: abort
+    gym_subprocess_check: true
+
+# Where finished rollouts wait for the trainer.
+data_plane:
+  enabled: true
+  impl: transfer_queue
+  backend: simple
+  claim_meta_poll_interval_s: 0.5
+  simple:
+    storage_capacity: 1000000
+    num_storage_units: 96
+
+token_capture:
+  enabled: false
+
+rollout_checkpointing:
+  snapshot_attempt_interval_s: null
+  telemetry_interval_s: 30

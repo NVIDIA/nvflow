@@ -1,0 +1,30 @@
+# Failure conditioning: the three short texts around the sweeps of probe-questions.yaml (student_probe).
+#
+# reread   the author model answers its own sweeps again without their parts ({questions}: the numbered sweeps).
+# student  what precedes a sweep in the student's probe row.
+# judge    the judge scores one answer part by part ({request}, {parts}, {result}, {answer}).
+reread: |-
+  Answer each request below about the attached document. Its page images and its extracted text are attached. Read the page images wherever the answer is on a drawing, map, chart, photo, form or table. Give the complete list or result each request asks for.
+
+  {questions}
+
+  Return only JSON: {"answers": [{"n": 1, "answer": "the full answer as text"}]}
+student: "Answer the request below from the document. Give the complete list or result it asks for; no explanation is needed.\n\n"
+judge: |-
+  A reader answered a request about a document. The reference answer is a list of parts and, sometimes, a result. For each reference part decide whether the reader's answer gives it correctly.
+  - correct: the same value, label or verdict for that item (formatting, extra words, or a value inside a range the reference gives do not matter).
+  - wrong: the item is there with another value, label or verdict.
+  - missing: the item is not in the answer.
+  Give what the reader said for the part in at most 8 words (empty if missing). Judge the result the same way (not_applicable when there is no reference result). Count the items the reader added that the reference does not have and that look wrong.
+
+  REQUEST
+  {request}
+
+  REFERENCE PARTS
+  {parts}
+
+  REFERENCE RESULT
+  {result}
+
+  READER'S ANSWER
+  {answer}

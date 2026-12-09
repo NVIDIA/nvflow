@@ -1,0 +1,134 @@
+# Criteria written from the student's graded answers (mining, operation `mine`).
+#
+# After a task is written, source-checked, answered by the student and graded, the author model reads the
+# student's answers against the document and writes criteria on what they got wrong that the rubric does
+# not check yet: statements the document contradicts or does not support ("The response should avoid
+# ...") and things the request asks for that an answer left out ("The response should state ...: value").
+# The request is never changed. Each new criterion is then source-checked on its cited pages and the
+# student's saved answers are graded on it.
+#
+# {pages}, {request}, {rubric} (numbered criteria with their kind), {answers} (each answer in <answer_N>
+# tags, followed by the criteria it failed), {limits} (how many criteria the rubric can take).
+# `feedback` is appended for the second pass when a criterion broke a wording rule ({problems}, {previous}).
+user: |-
+  Below are a request about the attached document ({pages}), the rubric
+  its answers are graded with, and answers to it written by one assistant.
+  The document's page images and its extracted text are attached. After
+  each answer come the numbers of the rubric criteria it failed.
+
+  <request>
+  {request}
+  </request>
+
+  <rubric>
+  {rubric}
+  </rubric>
+
+  {answers}
+
+  ## Findings
+
+  Read each answer against the document and list what it got wrong that
+  no criterion above already checks. There are two types of finding.
+
+  - unsupported: a statement in an answer that the document contradicts
+    or does not support. Look first for over-reach, the mistakes a
+    thorough answer makes: an item included that fails a condition of the
+    request, a rule, limit or exception applied more broadly or more
+    narrowly than the document applies it, a specific the document does
+    not give (a value, method, name, date or section stated as if it
+    did), a conclusion beyond what the document supports. Then a wrong
+    value, a figure from the wrong row, period, scenario, unit or table,
+    a superseded value, a fact attributed to the wrong party or place.
+  - omission: something the request asks for in words and the document
+    states, which an answer left out or gave incompletely: a member of a
+    requested list or set, a requested value, date, condition or step. It
+    must be something this request names, not a further detail that a
+    fuller answer could have added.
+
+  Check every finding against the pages before you list it, and leave it
+  out when the pages do not settle it. Leave out style, wording, length
+  and format, points the document leaves open, and every mistake a
+  criterion above already checks, including the criteria an answer
+  failed.
+
+  For each finding give:
+  - n: its number, from 1.
+  - type: unsupported or omission.
+  - answers: the numbers of the answers that made the statement or left
+    the item out.
+  - claim: for unsupported, the answer's own words, quoted or closely
+    paraphrased, in at most 40 words. For omission, what the request asks
+    for that is missing.
+  - why: what the document says instead, or that it says nothing on the
+    point, in at most 40 words.
+  - pages: the pages that settle it, as 1-based physical PDF positions,
+    not printed labels.
+
+  ## Criteria
+
+  {limits} Take the most consequential findings first: the ones a person
+  relying on the answer would be hurt by. Each criterion rests on one
+  finding and a finding carries at most one criterion. Write fewer, or
+  none, when the answers make fewer such mistakes. An empty list is the
+  right result for answers that are sound.
+
+  A judge grades an answer one criterion at a time and sees only the
+  request, the answer and that one criterion. Each new criterion joins
+  the rubric above and is used on other answers to this request, so:
+
+  - A correct and complete answer must pass it. Do not word it so
+    narrowly that only this assistant's phrasing fails, and not so
+    broadly that a right answer could fail.
+  - It checks one thing, and nothing that a criterion above already
+    checks. It never just restates a value that another criterion
+    requires.
+  - On an unsupported finding it starts "The response should avoid",
+    followed by stating, claiming, including, treating, counting or
+    concluding, and names the specific wrong content the answer gave.
+    When the correct content is short, add it in a second sentence that
+    starts with "In other words,".
+  - On an omission it starts "The response should" with a plain verb:
+    state, identify, list, mention or calculate. Add "correctly" before
+    the verb when it checks a specific value. Put the expected content in
+    the criterion itself: the exact value with its unit and period, or
+    every item of the list. Put the checked value after a colon when that
+    reads naturally.
+  - When a value is rounded, estimated or read off a chart, give the
+    tolerance in parentheses after it, as "(acceptable range: X to Y)".
+  - It is one sentence, or two when the second starts with "In other
+    words," or "For example,". Do not use semicolons. Do not use the
+    verbs reconcile, reproduce, tie, anchor or frame. Do not mention the
+    rubric, the judge, the criteria, the answers you read, or page
+    numbers unless the request asks for page references.
+
+  Illustrations of the wording only (invented, not from any document):
+  - The response should avoid stating that the warranty covers labor. In other words, it should present the warranty as parts-only.
+  - The response should avoid counting the pending permits as issued permits.
+  - The response should correctly state the 2023 maintenance budget: $418,200.
+  - The response should identify the three lots that fail the setback requirement: Lot 4, Lot 9 and Lot 12.
+
+  For each criterion give:
+  - finding: the n of the finding it rests on.
+  - criterion: the sentence.
+  - expected: the correct fact from the document, in at most 25 words.
+  - evidence_pages: every page needed to settle it, as 1-based physical
+    PDF positions. The check that follows reads only the pages cited
+    here, so they must settle the criterion by themselves. For a
+    statement the document does not support, cite the pages where the
+    document treats that subject.
+  - needs_visual: true only when the extracted text cannot establish it
+    (a value read off a chart, a label or position on a drawing or map, a
+    checkbox, stamp or handwritten entry, a table that exists only as an
+    image).
+
+  Return only JSON: {"findings": [{"n": 1, "type": "unsupported", "answers": [1], "claim": "...", "why": "...", "pages": [3]}], "criteria": [{"finding": 1, "criterion": "The response should avoid ...", "expected": "...", "evidence_pages": [3], "needs_visual": false}]}
+feedback: |-
+  Some criteria in your previous reply broke these rules. Return the
+  complete JSON object again in the same form. Keep the findings and the
+  criteria that broke no rule exactly as they are. Reword the others so
+  that they follow the rule, or leave them out:
+  {problems}
+
+  Previous reply:
+  {previous}

@@ -1,0 +1,11 @@
+# Appended to the author prompt when a rubric fails the script checks (validator). The same text is used
+# whatever the conditioning.
+text: |-
+  Your previous tasks broke these rubric rules. Return the corrected JSON
+  object with every task, in the same form as before (an object with
+  "tasks"). Keep the tasks that broke no rule as they are and fix the
+  others. Where a rubric is too long, drop checks; do not merge them:
+  {problems}
+
+  Previous tasks:
+  {previous}

@@ -463,7 +463,12 @@ def test_project_starter_environment_contract_is_consistent() -> None:
 
 def test_project_manifests_include_discovery_metadata() -> None:
     manifests = sorted((PROJECT_ROOT / "projects").glob("*/project.yaml"))
-    assert {path.parent.name for path in manifests} == {"finance", "hopchain", "starter"}
+    assert {path.parent.name for path in manifests} == {
+        "finance",
+        "gdp-pdf",
+        "hopchain",
+        "starter",
+    }
 
     for path in manifests:
         manifest = yaml.safe_load(path.read_text(encoding="utf-8"))

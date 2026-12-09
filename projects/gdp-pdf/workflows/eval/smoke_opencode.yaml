@@ -1,0 +1,21 @@
+# Short check of the evaluation with tools: the first 4 benchmark tasks, 1 answer each, 10 agent steps. It
+# exercises the sandbox, tool calls, the judge and the report; its scores mean nothing. See docs/smokes.md.
+#
+#   uv run nvflow run --all --workflow gdp-pdf:eval/smoke_opencode --cluster my_cluster
+_base_: benchmark_opencode.yaml
+
+workflow:
+  name: gdp-pdf-eval-opencode-smoke
+  type: evaluation
+  description: "Smoke test of the GDP.pdf evaluation with tools: 4 tasks, 1 answer each"
+
+run_dir: /workspace/outputs/gdp-pdf/smoke/eval-opencode
+answers_per_task: 1
+max_tasks: 4
+agent_steps: 10
+
+stages:
+  generate:
+    time: "01:00:00"
+    rollout:
+      num_chunks: 1

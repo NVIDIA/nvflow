@@ -15,6 +15,7 @@ Choose the path that matches your role.
 3. [Run the starter workflow](getting-started/first-workflow.md).
 4. Choose another maintained project:
    - [Finance](../projects/finance/README.md)
+   - [GDP.pdf](../projects/gdp-pdf/README.md)
    - [HopChain](../projects/hopchain/README.md)
 5. [Copy the project starter](../projects/starter/README.md) for a new project.
 
