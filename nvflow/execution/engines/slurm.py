@@ -47,7 +47,7 @@ from nvflow.execution.target import ResolvedTarget
 
 # The name and comment come last so a name containing "|" stays whole.
 _SQUEUE_FORMAT = "|".join(
-    ("%i", "%T", "%M", "%P", "%D", "%C", "%b", "%a", "%Q", "%S", "%R", "%j", "%k")
+    ("%i", "%T", "%M", "%P", "%D", "%C", "%b", "%a", "%Q", "%S", "%R", "%o", "%j", "%k")
 )
 
 
@@ -184,14 +184,24 @@ class DirectSlurmEngine(ExecutionEngine):
                 output = subprocess.run(command, check=True, capture_output=True, text=True).stdout
         rows = []
         for row in output.splitlines():
-            fields = row.split("|", 11)
-            if len(fields) != 12:
+            fields = row.split("|", 12)
+            if len(fields) != 13:
                 continue
-            name, _, comment = fields[11].rpartition("|")
-            rows.append((fields[:11], name, JobLabel.from_comment(comment)))
+            name, _, comment = fields[12].rpartition("|")
+            rows.append((fields[:12], name, JobLabel.from_comment(comment)))
         # A heterogeneous job's components share one label.
         labels = {
             fields[0].partition("+")[0]: label for fields, _, label in rows if label is not None
+        }
+        # An unlabeled job, such as one whose own comment holds a cluster exemption, takes the
+        # label of the jobs submitted with it, whose batch scripts NeMo-Run writes to one
+        # folder, when they all carry the same one.
+        folder_labels: dict[str, set[JobLabel]] = {}
+        for fields, _, label in rows:
+            if label is not None and (folder := _script_folder(fields[11])):
+                folder_labels.setdefault(folder, set()).add(label)
+        shared = {
+            folder: next(iter(found)) for folder, found in folder_labels.items() if len(found) == 1
         }
         jobs = []
         for fields, name, label in rows:
@@ -207,8 +217,14 @@ class DirectSlurmEngine(ExecutionEngine):
                 priority,
                 start,
                 reason,
+                script,
             ) = fields
-            label = label or labels.get(job_id.partition("+")[0]) or JobLabel()
+            label = (
+                label
+                or labels.get(job_id.partition("+")[0])
+                or shared.get(_script_folder(script) or "")
+                or JobLabel()
+            )
             jobs.append(
                 ActiveJob(
                     job_id,
@@ -240,6 +256,14 @@ def _reported(value: str) -> str | None:
     """Return a squeue field, or None where squeue reports nothing."""
     value = value.strip()
     return None if value in {"", "N/A", "(null)"} else value
+
+
+def _script_folder(script: str) -> str | None:
+    """Return the folder of the batch script squeue reports, or None without one."""
+    path = _reported(script)
+    if path is None:
+        return None
+    return path.rpartition("/")[0] or None
 
 
 def _count(value: str) -> int | None:

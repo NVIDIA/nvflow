@@ -297,7 +297,7 @@ stages:
     # The cluster's reaper cancels a job whose GPUs sit idle for 30 minutes, and a V1
     # async step first waits for its batch's slowest answers. The cluster's
     # exemption, which needs all three fields, replaces NVFlow's label in the
-    # job comment, so nvflow status doesn't list this job.
+    # job comment; nvflow status labels this job as its judge jobs are.
     stage_kwargs:
       sbatch_kwargs:
         comment: '{"OccupiedIdleGPUsJobReaper":{"exemptIdleTimeMins":"120","reason":"other","description":"NeMo-RL async GRPO training GPUs wait for rollouts"}}'

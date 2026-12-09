@@ -338,11 +338,12 @@ shows them. Select a workflow with `--workflow` or `--config`, optionally with
 stage names, or a recipe with `--recipe`, to list only those jobs. Unlabeled
 jobs, such as ones submitted before labeling, appear only when nothing is
 selected. On Slurm, a comment the target's `extra_sbatch_args` or a stage's
-`sbatch_kwargs` sets is kept instead of the label. `--verbose` adds nodes, GPUs
-per node, CPUs, start time, account, and priority; Ray reports only the planned
-nodes and GPUs. Ray's controller submits a step once its dependencies finish,
-so `status` lists the steps still waiting, from the run records, as `PENDING`
-with reason `Dependency`, as Slurm shows them.
+`sbatch_kwargs` sets is kept instead of the label, and `status` gives that job
+the label of the jobs submitted with it, when they all carry the same one.
+`--verbose` adds nodes, GPUs per node, CPUs, start time, account, and priority;
+Ray reports only the planned nodes and GPUs. Ray's controller submits a step
+once its dependencies finish, so `status` lists the steps still waiting, from
+the run records, as `PENDING` with reason `Dependency`, as Slurm shows them.
 
 ### Output streams
 

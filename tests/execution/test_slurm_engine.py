@@ -34,7 +34,7 @@ from nvflow.execution import (
     TaskPlan,
 )
 from nvflow.execution.contracts import SLURM_GROUP_JOBS, ExecutionGraph, StageExecution
-from nvflow.execution.engines.base import ActiveJob
+from nvflow.execution.engines.base import ActiveJob, JobListing
 from nvflow.execution.engines.slurm import (
     DirectSlurmEngine,
     _apply_resources,
@@ -209,25 +209,13 @@ def test_planned_gpu_count_replaces_an_explicit_none() -> None:
     assert parameters["num_gpus"] == 0
 
 
-@pytest.mark.requires_nemo
-def test_slurm_status_reads_the_users_queue_through_the_target_tunnel(
+def _slurm_status(
+    rows: tuple[tuple[str, ...], ...],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-) -> None:
+) -> tuple[JobListing, list[str]]:
+    """Return the jobs the engine lists from a queue that reports *rows*, and its commands."""
     commands: list[str] = []
-    label = "nvflow,workflow=demo:eval/small,stage=model-a,experiment=eval-model-a-bench"
-    rows = (
-        # In squeue's own order: one labeled job, two components of a heterogeneous job of
-        # which only the first reports the label, and an unlabeled job whose name contains "|".
-        ("20302316+1", "PENDING", "0:00", "batch", "1", "1", "gres/gpu:h100:4", "acct", "76449")
-        + ("N/A", "(None)", "job-0-judge-1", "(null)"),
-        ("19352777", "PENDING", "0:00", "cpu", "1", "4", "N/A", "acct", "1")
-        + ("N/A", "(Dependency)", "prepare|data", "(null)"),
-        ("20302316+0", "PENDING", "0:00", "batch", "1", "1", "gres/gpu:h100:4", "acct", "76449")
-        + ("N/A", "(None)", "job-0-policy-0", label),
-        ("19352776", "RUNNING", "4:03", "batch", "2", "16", "gres/gpu:8", "acct", "76452")
-        + ("2026-10-15T16:00:00", "node[01-02]", "answer_generation-rs0-chunk0", label),
-    )
 
     class Tunnel:
         def run(self, command: str, hide: bool):
@@ -246,10 +234,33 @@ def test_slurm_status_reads_the_users_queue_through_the_target_tunnel(
         fingerprint="sha256:target",
         source_path=tmp_path / "cluster.yaml",
     )
+    return DirectSlurmEngine().active_jobs(target), commands
 
-    listing = DirectSlurmEngine().active_jobs(target)
 
-    assert commands == ["squeue --me --noheader '--format=%i|%T|%M|%P|%D|%C|%b|%a|%Q|%S|%R|%j|%k'"]
+@pytest.mark.requires_nemo
+def test_slurm_status_reads_the_users_queue_through_the_target_tunnel(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    label = "nvflow,workflow=demo:eval/small,stage=model-a,experiment=eval-model-a-bench"
+    rows = (
+        # In squeue's own order: one labeled job, two components of a heterogeneous job of
+        # which only the first reports the label, and an unlabeled job whose name contains "|".
+        ("20302316+1", "PENDING", "0:00", "batch", "1", "1", "gres/gpu:h100:4", "acct", "76449")
+        + ("N/A", "(None)", "(null)", "job-0-judge-1", "(null)"),
+        ("19352777", "PENDING", "0:00", "cpu", "1", "4", "N/A", "acct", "1")
+        + ("N/A", "(Dependency)", "(null)", "prepare|data", "(null)"),
+        ("20302316+0", "PENDING", "0:00", "batch", "1", "1", "gres/gpu:h100:4", "acct", "76449")
+        + ("N/A", "(None)", "(null)", "job-0-policy-0", label),
+        ("19352776", "RUNNING", "4:03", "batch", "2", "16", "gres/gpu:8", "acct", "76452")
+        + ("2026-10-15T16:00:00", "node[01-02]", "(null)", "answer_generation-rs0-chunk0", label),
+    )
+
+    listing, commands = _slurm_status(rows, tmp_path, monkeypatch)
+
+    assert commands == [
+        "squeue --me --noheader '--format=%i|%T|%M|%P|%D|%C|%b|%a|%Q|%S|%R|%o|%j|%k'"
+    ]
     labeled: dict[str, Any] = {
         "workflow": "demo:eval/small",
         "stage": "model-a",
@@ -295,6 +306,41 @@ def test_slurm_status_reads_the_users_queue_through_the_target_tunnel(
         ActiveJob("20302316+1", "job-0-judge-1", "PENDING", "0:00", "batch", **labeled, **pending),
     )
     assert listing.unreachable == {}
+
+
+@pytest.mark.requires_nemo
+def test_slurm_status_labels_an_unlabeled_job_as_the_jobs_submitted_with_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def label(name: str) -> str:
+        return f"nvflow,workflow=demo:grpo/{name},stage=training,experiment={name}"
+
+    exemption = '{"OccupiedIdleGPUsJobReaper":{"exemptIdleTimeMins":"120"}}'
+    queued = ("PENDING", "0:00", "batch", "1", "4", "gres/gpu:4", "acct", "1", "N/A", "(None)")
+    rows = (
+        # A GRPO job whose comment is the cluster's exemption, and the judge and cleanup jobs
+        # submitted with it; an unrelated unlabeled job; and a folder whose jobs disagree.
+        ("1", *queued, "/jobs/rl/rl_1/nemo-run_sbatch.sh", "rl-grpo-0", exemption),
+        ("2", *queued, "/jobs/rl/rl_1/nemo-run_1_sbatch.sh", "rl-judge-0", label("rl")),
+        ("3", *queued, "(null)", "rl-judge-cleanup-0", label("rl")),
+        ("4", *queued, "(null)", "interactive", "(null)"),
+        ("5", *queued, "/jobs/mixed/mixed_1/nemo-run_sbatch.sh", "a-0", label("a")),
+        ("6", *queued, "/jobs/mixed/mixed_1/nemo-run_1_sbatch.sh", "b-0", label("b")),
+        ("7", *queued, "/jobs/mixed/mixed_1/nemo-run_2_sbatch.sh", "grpo-0", exemption),
+    )
+
+    listing, _ = _slurm_status(rows, tmp_path, monkeypatch)
+
+    assert [(job.job_id, job.workflow, job.stage, job.experiment) for job in listing.jobs] == [
+        ("1", "demo:grpo/rl", "training", "rl"),
+        ("2", "demo:grpo/rl", "training", "rl"),
+        ("3", "demo:grpo/rl", "training", "rl"),
+        ("4", None, None, None),
+        ("5", "demo:grpo/a", "training", "a"),
+        ("6", "demo:grpo/b", "training", "b"),
+        ("7", None, None, None),
+    ]
 
 
 def test_slurm_status_lists_jobs_in_submission_order() -> None:

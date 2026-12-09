@@ -29,7 +29,9 @@ attempt supersedes. Jobs therefore never wait on the jobs recorded in
 
 Jobs created inside :func:`job_comment` carry its comment, which ``nvflow status``
 reads to tell the workflow and stage of each job. A comment the cluster's
-``extra_sbatch_args`` or the task's ``sbatch_kwargs`` already set wins.
+``extra_sbatch_args`` or the task's ``sbatch_kwargs`` already set wins; ``status``
+then gives such a job the label of the jobs submitted with it, when they all carry
+the same one.
 
 This module patches ``nemo_skills.pipeline.utils.exp.get_executor``, the
 single funnel through which all ``SlurmExecutor`` instances are created.
