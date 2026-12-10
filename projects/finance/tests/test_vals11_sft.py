@@ -67,14 +67,10 @@ def test_eval_scores_each_epochs_checkpoint_on_agentic_benchmarks_as_the_baselin
 
     assert workflow.config["pipeline_stages"][-1] == "eval"
     assert evaluation["dependencies"] == ["training"]
-    assert evaluation["eval_steps"] == [225, 462]
-    # NeMo-RL saves only every save_period steps and at the last one.
-    overrides = training["overrides"]
-    last_step = overrides["sft"]["max_num_epochs"] * STEPS_PER_EPOCH
-    assert all(
-        step % overrides["checkpointing"]["save_period"] == 0 or step == last_step
-        for step in evaluation["eval_steps"]
-    )
+    # Each epoch's last step: the first epoch trains as its own job, and NeMo-RL
+    # keeps a job's last step.
+    epochs = training["overrides"]["sft"]["max_num_epochs"]
+    assert evaluation["eval_steps"] == [STEPS_PER_EPOCH * epoch for epoch in range(1, epochs + 1)]
     assert (evaluation["campaign"], evaluation["preset"], evaluation["benchmarks"]) == (
         "base.yaml",
         "nemotron_3_5_super_vl",
