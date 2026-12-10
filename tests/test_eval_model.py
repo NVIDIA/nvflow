@@ -45,12 +45,12 @@ CATALOG = {
         "agent_name": "secque_agent",
         "repeats": 5,
     },
-    "fabv1": {
-        "input_data": "/data/fabv1.jsonl",
+    "fabv11": {
+        "input_data": "/data/fabv11.jsonl",
         "config_paths": ["resources_servers/finance/config.yaml"],
         "agent_name": "finance_agent",
         "repeats": 3,
-        "output_name": "fabv1_rerun",
+        "output_name": "fabv11_rerun",
         "models": {"policy": {"gym_model": {"vllm_serve_kwargs": {"max_model_len": 131072}}}},
     },
 }
@@ -128,14 +128,14 @@ def test_per_benchmark_overrides_merge_into_that_benchmark_only():
             model={
                 "model": "/m",
                 "benchmark_models": {
-                    "fabv1": {"gym_model": {"vllm_serve_kwargs": {"tool_call_parser": "hermes"}}}
+                    "fabv11": {"gym_model": {"vllm_serve_kwargs": {"tool_call_parser": "hermes"}}}
                 },
             }
         )
     )
-    fabv1 = got["environments"]["fabv1"]["models"]["policy"]["gym_model"]["vllm_serve_kwargs"]
-    assert fabv1["tool_call_parser"] == "hermes"
-    assert fabv1["max_model_len"] == 131072
+    fabv11 = got["environments"]["fabv11"]["models"]["policy"]["gym_model"]["vllm_serve_kwargs"]
+    assert fabv11["tool_call_parser"] == "hermes"
+    assert fabv11["max_model_len"] == 131072
     assert "models" not in got["environments"]["secque"]
 
 
@@ -145,12 +145,12 @@ def test_the_shared_catalog_is_never_mutated():
         model={
             "model": "/m",
             "benchmark_models": {
-                "fabv1": {"gym_model": {"vllm_serve_kwargs": {"tool_call_parser": "hermes"}}}
+                "fabv11": {"gym_model": {"vllm_serve_kwargs": {"tool_call_parser": "hermes"}}}
             },
         }
     )
     build_gym_model_config(config)
-    assert config["environments"]["fabv1"]["models"]["policy"]["gym_model"] == {
+    assert config["environments"]["fabv11"]["models"]["policy"]["gym_model"] == {
         "vllm_serve_kwargs": {"max_model_len": 131072}
     }
 
@@ -170,8 +170,8 @@ def test_chat_template_kwargs_are_carried_on_the_policy_block():
 
 
 def test_benchmark_filter_is_forwarded_to_the_matrix():
-    got = build_gym_model_config(_model_config(_environment=["fabv1"]))
-    assert got["_environment"] == ["fabv1"]
+    got = build_gym_model_config(_model_config(_environment=["fabv11"]))
+    assert got["_environment"] == ["fabv11"]
 
 
 def test_no_filter_means_no_key_so_the_full_catalog_runs():
@@ -211,10 +211,10 @@ def test_output_name_names_the_directory_and_the_job(monkeypatch):
     run_gym_eval_matrix(build_gym_model_config(_model_config()), "cluster", "exp")
 
     by_name = {c["expname"]: c for c in calls}
-    assert set(by_name) == {"exp-secque", "exp-fabv1_rerun"}
-    assert by_name["exp-fabv1_rerun"]["config"]["output_dir"].endswith("/fabv1_rerun")
+    assert set(by_name) == {"exp-secque", "exp-fabv11_rerun"}
+    assert by_name["exp-fabv11_rerun"]["config"]["output_dir"].endswith("/fabv11_rerun")
     # The catalog key is what the environment is still called inside the job.
-    assert list(by_name["exp-fabv1_rerun"]["config"]["environments"]) == ["fabv1"]
+    assert list(by_name["exp-fabv11_rerun"]["config"]["environments"]) == ["fabv11"]
 
 
 @pytest.mark.requires_nemo
@@ -223,10 +223,10 @@ def test_benchmark_repeat_count_does_not_change_outer_chunks(monkeypatch):
     run_gym_eval_matrix(build_gym_model_config(_model_config()), "cluster", "exp")
 
     repeats = {c["expname"]: c["config"]["rollout"]["num_repeats"] for c in calls}
-    assert repeats == {"exp-secque": 5, "exp-fabv1_rerun": 3}
+    assert repeats == {"exp-secque": 5, "exp-fabv11_rerun": 3}
     assert {c["expname"]: c["config"]["rollout"]["num_chunks"] for c in calls} == {
         "exp-secque": 1,
-        "exp-fabv1_rerun": 1,
+        "exp-fabv11_rerun": 1,
     }
 
 
@@ -237,7 +237,7 @@ def test_benchmark_can_override_or_disable_campaign_blade(monkeypatch):
         _model_config(blade={"enabled": True, "command": "blade default"})
     )
     config["environments"]["secque"]["blade"] = {"enabled": False}
-    config["environments"]["fabv1"]["blade"] = {"command": "blade fabv1"}
+    config["environments"]["fabv11"]["blade"] = {"command": "blade fabv11"}
 
     run_gym_eval_matrix(config, "cluster", "exp")
     by_name = {call["expname"]: call["config"]["blade"] for call in calls}
@@ -246,9 +246,9 @@ def test_benchmark_can_override_or_disable_campaign_blade(monkeypatch):
         "enabled": False,
         "command": "blade default",
     }
-    assert by_name["exp-fabv1_rerun"] == {
+    assert by_name["exp-fabv11_rerun"] == {
         "enabled": True,
-        "command": "blade fabv1",
+        "command": "blade fabv11",
     }
 
 
@@ -258,9 +258,9 @@ def test_benchmark_policy_profile_layers_over_the_model(monkeypatch):
     run_gym_eval_matrix(build_gym_model_config(_model_config()), "cluster", "exp")
 
     policies = {c["expname"]: c["config"]["rollout"]["models"]["policy"] for c in calls}
-    assert policies["exp-fabv1_rerun"]["gym_model"]["vllm_serve_kwargs"]["max_model_len"] == 131072
+    assert policies["exp-fabv11_rerun"]["gym_model"]["vllm_serve_kwargs"]["max_model_len"] == 131072
     assert policies["exp-secque"]["gym_model"]["vllm_serve_kwargs"]["max_model_len"] == 40960
-    assert policies["exp-fabv1_rerun"]["num_gpus"] == 4  # model default is kept
+    assert policies["exp-fabv11_rerun"]["num_gpus"] == 4  # model default is kept
 
 
 @pytest.mark.requires_nemo
@@ -332,13 +332,13 @@ def test_output_budget_inside_the_window_is_allowed(monkeypatch):
 
 @pytest.mark.requires_nemo
 def test_budget_is_checked_against_the_benchmark_window_not_the_model_default(monkeypatch):
-    """fabv1 widens the window, so a budget too large for QA is fine there."""
+    """fabv11 widens the window, so a budget too large for QA is fine there."""
     calls = _capture_rollout(monkeypatch)
     config = build_gym_model_config(
         _model_config(
             environments={
-                "fabv1": {
-                    **CATALOG["fabv1"],
+                "fabv11": {
+                    **CATALOG["fabv11"],
                     "models": {
                         "policy": {"gym_model": {"vllm_serve_kwargs": {"max_model_len": 262144}}}
                     },
@@ -380,7 +380,7 @@ def test_out_of_scope_model_submits_nothing(monkeypatch):
     calls = _capture_rollout(monkeypatch)
     config = build_gym_model_config(_model_config())
     config["environments"] = {"secque": CATALOG["secque"]}
-    config["_environment"] = "fabv1"
+    config["_environment"] = "fabv11"
 
     run_gym_eval_matrix(config, "cluster", "exp")
     assert calls == []

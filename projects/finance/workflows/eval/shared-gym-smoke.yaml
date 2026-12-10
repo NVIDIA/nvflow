@@ -20,13 +20,13 @@ workflow:
 data_root: /workspace/outputs/finance/shared-gym-suite-smoke
 
 benchmarks:
-  fabv1:
+  fabv11:
     repeats: 2
   secque:
     repeats: 2
 
 environments:
-  fabv1: ${benchmarks.fabv1}
+  fabv11: ${benchmarks.fabv11}
   secque: ${benchmarks.secque}
 
 models:
@@ -50,7 +50,7 @@ stages:
       - benchmark: finance_sec_search/config_web_search
         prepared_file: benchmarks/finance_sec_search/data/finance_sec_search_benchmark_web_search.jsonl
         prompt_config: null
-        output_file: fabv1/eval.jsonl
+        output_file: fabv11/eval.jsonl
 
 pipeline_stages:
   - eval_data

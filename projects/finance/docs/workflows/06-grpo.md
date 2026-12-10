@@ -390,7 +390,7 @@ full-text index built by [Download SEC Filings](01-download-sec.md) and reads
 filing bodies from the downloaded corpus, so rollouts need no network.
 `sec_filing_search` looks up filing metadata by ticker, served from the cache
 that the download workflow's `prefetch_cache` warms. In evaluation, the agentic
-`fabv1` benchmark offers `sec_filing_search` and `web_search`, and the shipped
+`fabv11` benchmark offers `sec_filing_search` and `web_search`, and the shipped
 checkpoint evals score only the QA benchmarks.
 
 #### Image prerequisite

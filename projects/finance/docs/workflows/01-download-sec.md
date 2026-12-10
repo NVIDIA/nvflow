@@ -546,7 +546,7 @@ the run still completes, just without filing search.
 
 - GRPO demo reads the demo scope's cache
 - GRPO sp500 reads the sp500 scope's cache
-- Evaluation reads no cache: `fabv1` calls its tools live
+- Evaluation reads no cache: `fabv11` calls its tools live
 
 #### Supplementary tickers
 

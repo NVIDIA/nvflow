@@ -56,14 +56,8 @@ eval_data_root: ${data_root}/step-1-eval-data
 # Policy vLLM services are launched separately through NeMo-Skills.
 installation_command: &gym_install |-
   export PATH=/opt/nemo_gym_venv/bin:$PATH
-directories:
-  # Raw Tiingo / sec-api.io / sec.gov tool responses. Fixed outside
-  # ${data_root} so campaigns share it. Leaving it unset is not a no-op: Gym
-  # keeps use_cache on and falls back to a container-local path that is
-  # discarded when the job ends, so every run re-fetches.
-  cache-finance-agent-v2: /workspace/outputs/finance/cache/finance_agent_v2
-# One hosted judge for every benchmark here, so scores stay comparable across
-# them. Its external endpoint reserves no Slurm GPUs.
+# One hosted judge for every benchmark here but fabv21, so scores stay
+# comparable across them. Its external endpoint reserves no Slurm GPUs.
 # Requires NVIDIA_API_KEY in the job environment; see docs/hosted-endpoints.md.
 # For OpenAI: "https://api.openai.com/v1" + "gpt-5.2" + "$OPENAI_API_KEY".
 # Other providers: docs/hosted-endpoints.md.
@@ -73,6 +67,10 @@ directories:
   base_url: "https://inference-api.nvidia.com/v1"
   api_key_env: NVIDIA_API_KEY
   deployment: external
+# fabv21's rubric judge, through the same endpoint and key.
+.judge_gpt55: &judge_gpt55
+  <<: *judge_gpt52
+  model: "openai/openai/gpt-5.5"
 # ----------------------------------------------------------------------------
 # Rollout defaults (forwarded; per-model overrides go under models.<m>.model).
 # ----------------------------------------------------------------------------
@@ -119,7 +117,7 @@ benchmarks:
   # config sets it: grading, tools, turn limit, time budget and prompts all come
   # from the Gym build the cluster provides. NVFlow only binds the models, the
   # tool keys and the prepared questions.
-  fabv1:
+  fabv11:
     config_paths:
       - resources_servers/finance_sec_search/configs/finance_sec_search.yaml
     agent_name: finance_agent
@@ -139,9 +137,9 @@ benchmarks:
       # tool reporting itself unavailable instead of failing the run.
       sec_api_key: \${oc.env:SEC_API_KEY,null}
       tavily_api_key: \${oc.env:TAVILY_API_KEY,null}
-      # Gym's own fabv1 benchmark configs set this overlay of tickers SEC has
-      # retired, so sec_filing_search still resolves them. Builds that don't
-      # read it ignore it.
+      # Gym's own finance_sec_search benchmark configs set this overlay of
+      # tickers SEC has retired, so sec_filing_search still resolves them.
+      # Builds that don't read it ignore it.
       supplementary_tickers_fpath: ${gym_path}/benchmarks/finance_sec_search/data/supplementary_tickers.json
       # No output budget for the judge or for retrieve_information, which runs
       # on the policy with its thinking: each reply gets what its model allows.
@@ -159,37 +157,49 @@ benchmarks:
             judge_call_timeout: 3600
       finance_agent:
         responses_api_agents:
-          finance_agent:
-            # Large rather than unlimited: a tool or model call that never
-            # returns would otherwise hold its answer, and the run, forever.
+          # Large rather than unlimited: a tool or model call that never
+          # returns would otherwise hold its answer, and the run, forever.
+          finance_agent: &agent_call_timeouts
             tool_call_timeout: 3600
             model_call_timeout: 3600
     num_samples_in_parallel: 32
-    input_data: ${eval_data_root}/fabv1/eval.jsonl
-  # --- Agentic: Vals AI finance-agent v2 (27-question public set) ------------
-  fabv2:
+    input_data: ${eval_data_root}/fabv11/eval.jsonl
+  # --- Agentic: Vals AI finance-agent v2.1 (27-question public set) ----------
+  # Gym's own benchmark config: Vals's tools, live EDGAR search, a 7200 s clock
+  # and up to 1000 steps per answer, and each rubric criterion decided by a
+  # majority of 3 judge verdicts.
+  fabv21:
     config_paths:
-      - resources_servers/finance_agent_v2/configs/finance_agent_v2.yaml
-    agent_name: finance_agent_v2
+      - benchmarks/finance_agent_v2/config.yaml
+    agent_name: finance_agent_v2_benchmark_agent
     gym:
-      finance_agent_v2_resources_server:
+      finance_agent_v2_benchmark_resources_server:
         resources_servers:
           finance_agent_v2:
-            # edgar_search calls sec-api.io; live mode fails at startup without SEC_API_KEY.
-            edgar_search_mode: live
-            use_cache: true
-            cache_dir: ${directories.cache-finance-agent-v2}
+            # Every tool is called live. edgar_search fails at startup without
+            # SEC_API_KEY; price_history needs TIINGO_API_KEY.
+            use_cache: false
+            # No output budget for the judge; Gym's benchmark config already
+            # leaves retrieve_information without one.
+            judge_responses_create_params:
+              max_output_tokens: null
+            # Large rather than unlimited, as for fabv11.
+            judge_call_timeout: 3600
+      finance_agent_v2_benchmark_agent:
+        responses_api_agents:
+          finance_agent: *agent_call_timeouts
     models:
-      judge: *judge_gpt52
+      judge: *judge_gpt55
       policy:
         gym_model:
           vllm_serve_kwargs:
             max_model_len: 262144
     repeats: 3
-    num_samples_in_parallel: 16
-    input_data: ${eval_data_root}/fabv2/eval.jsonl
+    # At 81 at once, about 9% of price lookups hit Tiingo's hourly limit (HTTP 429).
+    num_samples_in_parallel: 32
+    input_data: ${eval_data_root}/fabv21/eval.jsonl
     responses_create_params:
-      max_output_tokens: 32768
+      max_output_tokens: 65536
   # --- Closed/open-book QA (single-turn simple agent + equivalence judge) ----
   # Data and prompt template come from Gym. Judge behavior is kept inline so
   # the workflow is the complete source of its expanded Gym configuration.
@@ -272,11 +282,15 @@ stages:
       - benchmark: finance_sec_search/config_web_search
         prepared_file: benchmarks/finance_sec_search/data/finance_sec_search_benchmark_web_search.jsonl
         prompt_config: null # prompt + tool schemas are baked in at prepare time
-        output_file: fabv1/eval.jsonl
-      - benchmark: finance_agent_v2
+        output_file: fabv11/eval.jsonl
+      # FAB v2's questions, which sdg/vals11-prepare.yaml decontaminates against.
+      - &fab_v2_data
+        benchmark: finance_agent_v2
         prepared_file: benchmarks/finance_agent_v2/data/vals_v2_public_27q.jsonl
         prompt_config: null
         output_file: fabv2/eval.jsonl
+      - <<: *fab_v2_data
+        output_file: fabv21/eval.jsonl
     output_dir: ${eval_data_root}
     container: ${container}
     gym_path: ${gym_path}

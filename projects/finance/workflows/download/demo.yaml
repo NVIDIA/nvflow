@@ -11,6 +11,6 @@ stages:
     config: project://configs/demo.yaml
 
   prefetch_cache:
-    # eval/demo's fabv1 reads this cache too, so load the tickers its questions
+    # eval/demo's fabv11 reads this cache too, so load the tickers its questions
     # ask about that SEC's company_tickers.json does not resolve.
     supplementary_tickers: /opt/nemo-gym/benchmarks/finance_sec_search/data/supplementary_tickers.json

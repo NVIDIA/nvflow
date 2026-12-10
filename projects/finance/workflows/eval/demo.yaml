@@ -5,14 +5,14 @@
 # standard chat (Gemma), and MoE (GPT-OSS) families.
 #
 # All benchmarks use the same NVFlow-managed local judge. The agentic benchmark,
-# fabv1, calls live SEC tools and web search, which needs TAVILY_API_KEY.
+# fabv11, calls live SEC tools and web search, which needs TAVILY_API_KEY.
 # Pick the scope with `-e`:
 #
 #   # QA only
 #   uv run nvflow run --all -c .../demo.yaml --cluster my_cluster -e secque -e financebench
 #
 #   # Agentic only
-#   uv run nvflow run --all -c .../demo.yaml --cluster my_cluster -e fabv1
+#   uv run nvflow run --all -c .../demo.yaml --cluster my_cluster -e fabv11
 #
 #   # Everything
 #   uv run nvflow run --all -c .../demo.yaml --cluster my_cluster
@@ -34,7 +34,7 @@ data_root: /workspace/outputs/finance/demo/workflow-1-baseline-eval
 environments:
   secque: ${benchmarks.secque}
   financebench: ${benchmarks.financebench}
-  fabv1: ${benchmarks.fabv1}
+  fabv11: ${benchmarks.fabv11}
 .qa_only: &qa_only
   secque: ${benchmarks.secque}
   financebench: ${benchmarks.financebench}
@@ -62,7 +62,7 @@ stages:
       - benchmark: finance_sec_search/config_web_search
         prepared_file: benchmarks/finance_sec_search/data/finance_sec_search_benchmark_web_search.jsonl
         prompt_config: null # prompt + tool schemas are baked in at prepare time
-        output_file: fabv1/eval.jsonl
+        output_file: fabv11/eval.jsonl
 pipeline_stages:
   - eval_data
   - qwen3-4b

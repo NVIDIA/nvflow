@@ -180,7 +180,7 @@ def test_every_finance_eval_environment_uses_the_shared_normalizer(monkeypatch) 
         for environment in selected_environments(base_config)
     }
 
-    assert set(operations) == {"fabv1", "secque", "financebench"}
+    assert set(operations) == {"fabv11", "secque", "financebench"}
     assert all(operation.policy.nvflow_deployed for operation in operations.values())
     assert all(operation.agent_name for operation in operations.values())
     assert all(operation.config_paths for operation in operations.values())

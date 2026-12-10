@@ -209,11 +209,11 @@ uv run nvflow run eval_data --workflow finance:eval/demo --cluster my_cluster
 uv run nvflow status --cluster my_cluster   # wait until the job finishes
 ```
 
-The stage prepares the two QA benchmarks and the agentic Vals set, `fabv1`.
+The stage prepares the two QA benchmarks and the agentic Vals set, `fabv11`.
 Verify the data is ready:
 ```bash
 wc -l $WORKSPACE/outputs/finance/demo/workflow-1-baseline-eval/step-1-eval-data/*/eval.jsonl
-# Expected: 565 secque, 150 financebench, 50 fabv1
+# Expected: 565 secque, 150 financebench, 50 fabv11
 ```
 
 **eval_data output:**
@@ -223,7 +223,7 @@ outputs/finance/demo/workflow-1-baseline-eval/step-1-eval-data/   # also read by
 │   └── eval.jsonl
 ├── financebench/
 │   └── eval.jsonl
-├── fabv1/
+├── fabv11/
 │   └── eval.jsonl
 └── logs/                              # eval_data job logs
 ```
@@ -280,18 +280,18 @@ Qwen3-4B and GPT-OSS 20B leverage reasoning (thinking mode and Harmony format re
 
 <a id="agentic-demo" name="agentic-demo"></a>
 **Agentic benchmark.** The same config also runs the multi-turn tool-use
-benchmark `fabv1`. The quickstart uses NVFlow/NeMo-Skills-managed
-vLLM services for both policy and judge. `fabv1` calls sec.gov and its other
+benchmark `fabv11`. The quickstart uses NVFlow/NeMo-Skills-managed
+vLLM services for both policy and judge. `fabv11` calls sec.gov and its other
 tools live, without a cache, so it needs no download step first.
 
-`fabv1` also offers web search, which needs `TAVILY_API_KEY` in the job
+`fabv11` also offers web search, which needs `TAVILY_API_KEY` in the job
 environment, set up the way [Hosted model endpoints](../../../docs/hosted-endpoints.md)
-describes for API keys; see [fabv1 tools](workflows/05-eval.md#fabv1-tools).
+describes for API keys; see [fabv11 tools](workflows/05-eval.md#fabv11-tools).
 
 ```bash
 uv run nvflow run --all --workflow finance:eval/demo \
   --cluster my_cluster \
-  -e fabv1
+  -e fabv11
 ```
 
 Gemma 3 4B IT is skipped here: the agentic benchmark needs a tool-call parser

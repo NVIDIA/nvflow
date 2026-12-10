@@ -34,7 +34,7 @@ from nvflow.integrations.nemo_gym.environments import (
 CATALOG = {
     "secque": {"input_data": "/data/secque.jsonl"},
     "financebench": {"input_data": "/data/financebench.jsonl"},
-    "fabv1": {"input_data": "/data/fabv1.jsonl"},
+    "fabv11": {"input_data": "/data/fabv11.jsonl"},
 }
 
 
@@ -48,8 +48,8 @@ def test_scoped_no_filter_returns_everything():
 
 
 def test_scoped_string_filter_selects_one():
-    got = resolve_scoped_environments({"environments": CATALOG, "_environment": "fabv1"})
-    assert list(got) == ["fabv1"]
+    got = resolve_scoped_environments({"environments": CATALOG, "_environment": "fabv11"})
+    assert list(got) == ["fabv11"]
 
 
 def test_scoped_list_filter_preserves_selection_order():
@@ -60,16 +60,16 @@ def test_scoped_list_filter_preserves_selection_order():
 
 
 def test_scoped_drops_names_outside_this_stage():
-    """A stage scoped to fabv1 selected with -e secque yields nothing, not an error."""
+    """A stage scoped to fabv11 selected with -e secque yields nothing, not an error."""
     got = resolve_scoped_environments(
-        {"environments": {"fabv1": CATALOG["fabv1"]}, "_environment": ["secque", "fabv1"]}
+        {"environments": {"fabv11": CATALOG["fabv11"]}, "_environment": ["secque", "fabv11"]}
     )
-    assert list(got) == ["fabv1"]
+    assert list(got) == ["fabv11"]
 
 
 def test_scoped_returns_empty_when_nothing_matches():
     got = resolve_scoped_environments(
-        {"environments": {"fabv1": CATALOG["fabv1"]}, "_environment": "secque"}
+        {"environments": {"fabv11": CATALOG["fabv11"]}, "_environment": "secque"}
     )
     assert got == {}
 
