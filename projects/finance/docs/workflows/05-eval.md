@@ -242,8 +242,12 @@ The baseline (NeMo-Gym) catalog is in `eval/base.yaml`. Benchmark keys are what 
 | `financebench` | Financial question answering (150 samples) | single-turn QA, equivalence judge |
 | `fabv11` | Vals AI finance-agent v1.1 | multi-turn SEC tool use; public 50-question set |
 | `fabv21` | Vals AI finance-agent v2.1 | multi-turn tool use with Vals's tools; public 27-question set, rubric partial credit |
+| `bfb` | BigFinanceBench | multi-turn research with the upstream harness's tools; public 50-question set, rubric points |
+| `frontier_finance` | FrontierFinance | multi-turn investor research with the Finance Agent v2 tools; 220 public queries, rubric items graded by a three-judge panel |
 
 The agentic benchmarks need a model-specific `tool_call_parser`, so a model only runs them once its parser is declared. Models without one are scoped to the QA benchmarks; see the opt-in comment at the top of `eval/baselines.yaml`.
+
+`bfb` and `frontier_finance` need a Gym build from main, as the template's `nemo-gym` image is: no Gym release ships them yet.
 
 ### fabv11 tools
 
@@ -254,6 +258,14 @@ The agentic benchmarks need a model-specific `tool_call_parser`, so a model only
 ### fabv21 tools
 
 `fabv21` runs Gym's `benchmarks/finance_agent_v2` config: Vals's web search, EDGAR search, filing reader, price history, calculator and retrieval, each called live with no cache. `edgar_search` queries sec-api.io and fails at startup without `SEC_API_KEY`; `price_history` queries Tiingo and needs `TIINGO_API_KEY`; `web_search` needs `TAVILY_API_KEY`. A hosted GPT-5.5 judge grades each rubric criterion by a majority of 3 verdicts. The reward is Vals's severity-weighted partial credit, reported with `rubric_all_pass`. At 81 answers at once, about 9% of price lookups hit Tiingo's hourly limit, so the catalog runs 32.
+
+### bfb tools
+
+`bfb` runs Gym's `benchmarks/big_finance` config: the upstream harness's web search, SEC EDGAR search, page fetch, Python and final-answer tools, each called live, with up to 50 steps per answer. `web_search` needs `TAVILY_API_KEY`. The EDGAR tools need `SEC_EDGAR_USER_AGENT`, the "Name email" contact SEC asks of every client; without it they're missing, which shows up as a lower score, not an error. A hosted Claude Opus 4.7 judge grades each answer: the reward is final-answer accuracy, and the headline score is `rubric_points_fraction`. eval_data downloads the 50 questions from the benchmark's public GitHub repository at a pinned commit (CC BY 4.0).
+
+### frontier_finance tools
+
+`frontier_finance` runs Gym's `benchmarks/frontier_finance` config: fabv21's tools and keys, with every dated call capped at the query's as-of date. The benchmark's judge panel, Claude Sonnet 4.6, Gemini 3.1 Pro and GPT-5.4, grades every rubric item through the hosted endpoint; Gym sets the panel with its `frontier_finance_judge_*` variables, not `models.judge`. The headline scores are `macro_avg_qualification_rate_on_all_queries` and its must-have variant. eval_data downloads the 220 queries from the gated Hugging Face dataset `samaya-ai/FrontierFinance` at a pinned revision (CC BY 4.0), with an `HF_TOKEN` whose account has accepted the dataset's terms. The 660 answers, up to two hours each, can outlast one Slurm job; `rollout.dependent_jobs` adds follow-up jobs that resume the run.
 
 Embedded checkpoint eval defaults to the QA benchmarks (SEC-QUE and FinanceBench),
 scored against `eval/embedded.yaml` — the catalog with a locally served QA judge,

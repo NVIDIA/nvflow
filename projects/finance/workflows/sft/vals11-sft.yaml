@@ -6,7 +6,8 @@
 # the validation file, in the chat format data intake reads. rendered_sft_data
 # renders them once with Super's chat template, and training fine-tunes
 # Nemotron 3.5 Super on the rendered turns. eval scores the checkpoints
-# eval_steps names on fabv11 and fabv21, as the baselines are scored.
+# eval_steps names on fabv11, fabv21, bfb and frontier_finance, as the
+# baselines are scored.
 #
 # Stage              What runs                                  Container, Slurm jobs
 # sft_data           merge the sets, drop repeated questions    nemo-skills: 1 CPU job
@@ -17,8 +18,8 @@
 #                    longer than the training length
 # training           2 epochs at 256K tokens on 32 GPUs         nemo-rl: 1 GPU job
 # eval               convert the checkpoints eval_steps names   nemo-rl: 1 GPU node per
-#                    to HF, then score them on fabv11 and       checkpoint, then
-#                    fabv21                                     nemo-gym: 1 GPU node and
+#                    to HF, then score them on fabv11,          checkpoint, then
+#                    fabv21, bfb and frontier_finance           nemo-gym: 1 GPU node and
 #                                                               a CPU job per checkpoint
 #                                                               and benchmark
 
@@ -194,12 +195,13 @@ stages:
             # with other epochs takes the new length instead of failing the
             # checkpoint's scheduler check.
             override_opt_param_scheduler: true
-  # Scores the checkpoints eval_steps names on fabv11 and fabv21, in the
-  # campaign the baselines run, so a checkpoint is graded as the base model was:
-  # the same benchmark settings, judge and serving profile. Each checkpoint is
-  # converted to HF first, beside it under hf_models.
+  # Scores the checkpoints eval_steps names on fabv11, fabv21, bfb and
+  # frontier_finance, in the campaign the baselines run, so a checkpoint is
+  # graded as the base model was: the same benchmark settings, judges and
+  # serving profile. Each checkpoint is converted to HF first, beside it under
+  # hf_models.
   eval:
-    description: "Convert the checkpoints eval_steps names to HF, then score them on fabv11 and fabv21 as the baselines are scored"
+    description: "Convert the checkpoints eval_steps names to HF, then score them on fabv11, fabv21, bfb and frontier_finance as the baselines are scored"
     uses: project:nvfinance.stages.rl.embedded_eval:GymEmbeddedEvalStage
     dependencies:
       - training
@@ -209,7 +211,7 @@ stages:
     eval_output_dir: ${directories.step-3-eval}
     campaign: base.yaml
     preset: nemotron_3_5_super_vl
-    benchmarks: [fabv11, fabv21]
+    benchmarks: [fabv11, fabv21, bfb, frontier_finance]
     eval_data_root: /workspace/outputs/finance/baselines/step-1-eval-data  # prepared by eval/baselines
     # Training names its run folder model-<model>-<gpus>g-tp<tp>-pp<pp>-cp<cp>-seq<len>k.
     checkpoint_path: ${directories.step-2-training}/model-nemotron-3.5-super-vl-120b-a12b-${stages.training.total_gpus}g-tp2-pp1-cp16-seq256k

@@ -58,3 +58,8 @@ benchmarks:
   fabv21:
     models:
       judge: *judge_gptoss120b
+  bfb:
+    models:
+      judge: *judge_gptoss120b
+  # frontier_finance keeps its hosted judge panel and needs NVIDIA_API_KEY: Gym
+  # sets the panel with its own variables, not models.judge.

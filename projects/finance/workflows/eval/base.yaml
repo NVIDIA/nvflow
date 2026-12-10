@@ -56,21 +56,26 @@ eval_data_root: ${data_root}/step-1-eval-data
 # Policy vLLM services are launched separately through NeMo-Skills.
 installation_command: &gym_install |-
   export PATH=/opt/nemo_gym_venv/bin:$PATH
-# One hosted judge for every benchmark here but fabv21, so scores stay
-# comparable across them. Its external endpoint reserves no Slurm GPUs.
+# One hosted judge for every benchmark here but fabv21, bfb and
+# frontier_finance, so scores stay comparable across them. Its external
+# endpoint reserves no Slurm GPUs.
 # Requires NVIDIA_API_KEY in the job environment; see docs/hosted-endpoints.md.
 # For OpenAI: "https://api.openai.com/v1" + "gpt-5.2" + "$OPENAI_API_KEY".
 # Other providers: docs/hosted-endpoints.md.
 .judge_gpt52: &judge_gpt52
   model_type: openai_model
   model: "openai/openai/gpt-5.2"
-  base_url: "https://inference-api.nvidia.com/v1"
+  base_url: &inference_hub "https://inference-api.nvidia.com/v1"
   api_key_env: NVIDIA_API_KEY
   deployment: external
 # fabv21's rubric judge, through the same endpoint and key.
 .judge_gpt55: &judge_gpt55
   <<: *judge_gpt52
   model: "openai/openai/gpt-5.5"
+# bfb's judge, through the same endpoint and key.
+.judge_opus47: &judge_opus47
+  <<: *judge_gpt52
+  model: "aws/anthropic/bedrock-claude-opus-4-7"
 # ----------------------------------------------------------------------------
 # Rollout defaults (forwarded; per-model overrides go under models.<m>.model).
 # ----------------------------------------------------------------------------
@@ -190,7 +195,7 @@ benchmarks:
           finance_agent: *agent_call_timeouts
     models:
       judge: *judge_gpt55
-      policy:
+      policy: &policy_262k
         gym_model:
           vllm_serve_kwargs:
             max_model_len: 262144
@@ -198,8 +203,82 @@ benchmarks:
     # At 81 at once, about 9% of price lookups hit Tiingo's hourly limit (HTTP 429).
     num_samples_in_parallel: 32
     input_data: ${eval_data_root}/fabv21/eval.jsonl
-    responses_create_params:
+    responses_create_params: &max_output_65536
       max_output_tokens: 65536
+  # --- Agentic: BigFinanceBench (public 50-question set) ---------------------
+  # Gym's own benchmark config: the upstream harness's tools, each called live,
+  # and up to 50 steps per answer. The reward is the final answer; the judge
+  # also scores the rubric, reported as rubric_points_fraction. web_search needs
+  # TAVILY_API_KEY; without SEC_EDGAR_USER_AGENT ("Name email") Gym registers no
+  # EDGAR tool.
+  bfb:
+    config_paths:
+      - benchmarks/big_finance/config.yaml
+    agent_name: big_finance_benchmark_agent
+    gym:
+      big_finance_benchmark_resources_server:
+        resources_servers:
+          big_finance:
+            # No output budget for the judge, as for fabv21.
+            judge_responses_create_params:
+              max_output_tokens: null
+            # Large rather than unlimited, as for fabv11.
+            judge_call_timeout_s: 3600
+      big_finance_benchmark_agent:
+        responses_api_agents:
+          finance_agent: *agent_call_timeouts
+    models:
+      # Required: without it, NVFlow points this benchmark's judge at the policy.
+      judge: *judge_opus47
+      policy: *policy_262k
+    repeats: 3
+    num_samples_in_parallel: 32
+    input_data: ${eval_data_root}/bfb/eval.jsonl
+    responses_create_params: *max_output_65536
+  # --- Agentic: FrontierFinance (220 public investor-research queries) -------
+  # Gym's own benchmark config: fabv21's Finance Agent v2 tools and keys, with
+  # every dated call capped at the query's as_of_date, and every rubric item
+  # graded by the benchmark's three-judge panel. Its 660 answers, up to two
+  # hours each, can outlast one Slurm job: rollout.dependent_jobs adds
+  # follow-up jobs that resume it.
+  frontier_finance:
+    config_paths:
+      - benchmarks/frontier_finance/config.yaml
+    agent_name: frontier_finance_benchmark_agent
+    gym:
+      # The panel, through the hosted judge's endpoint and key. Gym sets it with
+      # these variables rather than models.judge; the key is escaped so Gym
+      # reads it in the job.
+      frontier_finance_judge_base_url: *inference_hub
+      frontier_finance_judge_api_key: \${oc.env:NVIDIA_API_KEY,unset}
+      frontier_finance_judge_claude_model: "azure/anthropic/claude-sonnet-4-6"
+      frontier_finance_judge_gemini_model: "gcp/google/gemini-3.1-pro-preview"
+      frontier_finance_judge_gpt_model: "openai/openai/gpt-5.4"
+      frontier_finance_benchmark_resources_server:
+        resources_servers:
+          finance_agent_v2:
+            # Every tool is called live, as for fabv21.
+            use_cache: false
+            # retrieve_information runs on the policy and counts toward Gym's
+            # 300 s tool-time budget, which nearly every answer would reach.
+            max_tool_time_seconds: null
+            # No output budget for retrieve_information, as for fabv11.
+            retrieval_max_output_tokens: null
+            # Large rather than unlimited, as for fabv11.
+            frontier_finance_grader:
+              judge_call_timeout: 3600
+      frontier_finance_benchmark_agent:
+        responses_api_agents:
+          finance_agent:
+            <<: *agent_call_timeouts
+            # Two hours per answer, as fabv21 allows.
+            max_time_seconds: 7200
+    models:
+      policy: *policy_262k
+    repeats: 3
+    num_samples_in_parallel: 32
+    input_data: ${eval_data_root}/frontier_finance/eval.jsonl
+    responses_create_params: *max_output_65536
   # --- Closed/open-book QA (single-turn simple agent + equivalence judge) ----
   # Data and prompt template come from Gym. Judge behavior is kept inline so
   # the workflow is the complete source of its expanded Gym configuration.
@@ -291,6 +370,16 @@ stages:
         output_file: fabv2/eval.jsonl
       - <<: *fab_v2_data
         output_file: fabv21/eval.jsonl
+      - benchmark: big_finance
+        prepared_file: benchmarks/big_finance/data/big_finance_public_50.jsonl
+        prompt_config: null
+        output_file: bfb/eval.jsonl
+      # Gated on Hugging Face: prepare downloads it with HF_TOKEN, whose account
+      # must have accepted the dataset's terms.
+      - benchmark: frontier_finance
+        prepared_file: benchmarks/frontier_finance/data/frontier_finance_220q.jsonl
+        prompt_config: null
+        output_file: frontier_finance/eval.jsonl
     output_dir: ${eval_data_root}
     container: ${container}
     gym_path: ${gym_path}

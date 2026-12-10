@@ -144,6 +144,22 @@ def test_eval_reasoning_presets_declare_matching_gym_contract(monkeypatch) -> No
         assert bool(gym_model.get("uses_reasoning_parser")) == has_parser, name
 
 
+def test_eval_tool_calling_presets_declare_a_parser_for_every_agentic_benchmark(
+    monkeypatch,
+) -> None:
+    # Served without one, a model's tool calls come back as plain text and the
+    # benchmark scores near zero, with no error.
+    definition = _finance_definition(monkeypatch, "workflows/eval/smoke.yaml")
+
+    for name, preset in definition.config["model_presets"].items():
+        profiles = preset.get("benchmark_models")
+        if not profiles:
+            continue
+        for benchmark in ("fabv11", "fabv21", "bfb", "frontier_finance"):
+            serve = profiles.get(benchmark, {}).get("gym_model", {}).get("vllm_serve_kwargs", {})
+            assert serve.get("tool_call_parser"), (name, benchmark)
+
+
 def test_vals_agentic_thinking_options_live_on_the_policy_model(monkeypatch) -> None:
     definition = _finance_definition(
         monkeypatch,
