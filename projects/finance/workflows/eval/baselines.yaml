@@ -4,9 +4,10 @@
 # The full evaluation matrix, graded by the hosted judge. This is the config to
 # extend when you want more models -- see projects/finance/docs/workflows/05-eval.md.
 #
-# Every model here runs all four benchmarks. The agentic ones, fabv11 and
-# fabv21, need a model-specific tool-call parser, so a model that cannot
-# tool-call is narrowed to the QA pair -- see "Scoping a model" below.
+# Every model here runs all six benchmarks. The agentic ones, fabv11, fabv21,
+# bfb and frontier_finance, need a model-specific tool-call parser, so a
+# model that cannot tool-call is narrowed to the QA pair -- see "Scoping a
+# model" below.
 #
 # How each model is served lives in eval_presets.yaml; this file only chooses
 # the roster and the benchmark scope.
@@ -30,11 +31,13 @@ environments:
   financebench: ${benchmarks.financebench}
   fabv11: ${benchmarks.fabv11}
   fabv21: ${benchmarks.fabv21}
+  bfb: ${benchmarks.bfb}
+  frontier_finance: ${benchmarks.frontier_finance}
 # Scoping a model:
 #   The agentic benchmarks need a tool_call_parser that vLLM ships for the
 #   model's tool format. A model whose preset declares one runs everything; a
-#   model without one is given `environments: *qa_only` here and skips fabv11
-#   and fabv21.
+#   model without one is given `environments: *qa_only` here and skips the
+#   agentic benchmarks.
 .qa_only: &qa_only
   secque: ${benchmarks.secque}
   financebench: ${benchmarks.financebench}

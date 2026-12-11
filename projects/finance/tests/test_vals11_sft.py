@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import base64
 import re
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -60,25 +61,28 @@ def _nemo_rl_config(command: str) -> dict[str, Any]:
     return yaml.safe_load(base64.b64decode(payload))
 
 
-def test_eval_scores_each_epochs_checkpoint_on_fabv11_and_fabv21_as_the_baselines_are() -> None:
+def test_eval_scores_each_epochs_checkpoint_on_agentic_benchmarks_as_the_baselines_are() -> None:
     workflow = _workflow()
     training = workflow.stage_runtime_config("training")
     evaluation = workflow.stage_runtime_config("eval")
 
     assert workflow.config["pipeline_stages"][-1] == "eval"
     assert evaluation["dependencies"] == ["training"]
-    assert evaluation["eval_steps"] == [225, 462]
-    # NeMo-RL saves only every save_period steps and at the last one.
     overrides = training["overrides"]
-    last_step = overrides["sft"]["max_num_epochs"] * STEPS_PER_EPOCH
+    epochs = overrides["sft"]["max_num_epochs"]
+    assert evaluation["eval_steps"] == [STEPS_PER_EPOCH * epoch for epoch in range(1, epochs + 1)]
+    # NeMo-RL saves only every save_period or ft_save_period steps and at the last one.
+    checkpointing = overrides["checkpointing"]
     assert all(
-        step % overrides["checkpointing"]["save_period"] == 0 or step == last_step
+        step % checkpointing["save_period"] == 0
+        or step % checkpointing["ft_save_period"] == 0
+        or step == epochs * STEPS_PER_EPOCH
         for step in evaluation["eval_steps"]
     )
     assert (evaluation["campaign"], evaluation["preset"], evaluation["benchmarks"]) == (
         "base.yaml",
         "nemotron_3_5_super_vl",
-        ["fabv11", "fabv21"],
+        ["fabv11", "fabv21", "bfb", "frontier_finance"],
     )
     assert evaluation["eval_data_root"] == "/workspace/outputs/finance/baselines/step-1-eval-data"
     assert evaluation["checkpoint_path"] == (
@@ -101,6 +105,15 @@ def test_eval_converts_the_checkpoint_on_one_node_of_the_target(tmp_path: Path) 
     assert [(r.nodes, r.gpus_per_node) for r in convert.resources] == [(1, 4)]
     assert "examples/converters/convert_megatron_to_hf.py" in convert.commands[0].command
     assert "--no-strict" not in convert.commands[0].command
+
+
+@pytest.mark.requires_nemo
+def test_eval_gives_frontier_finance_three_follow_up_jobs(tmp_path: Path) -> None:
+    tasks = _planned_tasks(_workflow(), ["eval"], tmp_path)
+
+    attempt = re.compile(r"-step462-(\w+)-job-0-collect-rollouts-chunk-0-attempt-")
+    attempts = Counter(match.group(1) for task in tasks if (match := attempt.search(task.name)))
+    assert attempts == {"fabv11": 1, "fabv21": 1, "bfb": 1, "frontier_finance": 4}
 
 
 def test_training_reads_the_rendered_turns_at_their_length() -> None:
@@ -132,6 +145,7 @@ def test_training_plans_32_gpu_jobs_that_train_every_epoch(tmp_path: Path) -> No
     policy, megatron = config["policy"], config["policy"]["megatron_cfg"]
     assert "defaults" not in config
     assert config["sft"]["max_num_steps"] > config["sft"]["max_num_epochs"] * STEPS_PER_EPOCH
+    assert config["checkpointing"]["ft_save_period"] == STEPS_PER_EPOCH
     assert megatron["scheduler"]["lr_decay_style"] == "constant"
     assert megatron["scheduler"]["override_opt_param_scheduler"] is True
     data = config["data"]

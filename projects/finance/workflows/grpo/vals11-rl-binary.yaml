@@ -1,7 +1,7 @@
 # VALS 1.1, workflow 4's binary arm: the questions whose answers earned mixed
 # binary rewards in vals11-rl's rejudge, split easiest first and trained with
 # GRPO on the binary reward, and the checkpoint eval_steps names scored on
-# fabv11 and fabv21, all with vals11-rl's settings.
+# fabv11, fabv21, bfb and frontier_finance, all with vals11-rl's settings.
 _base_: vals11-rl.yaml
 
 workflow:

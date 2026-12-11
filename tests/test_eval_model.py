@@ -231,6 +231,21 @@ def test_benchmark_repeat_count_does_not_change_outer_chunks(monkeypatch):
 
 
 @pytest.mark.requires_nemo
+def test_benchmark_follow_up_jobs_apply_to_that_benchmark_only(monkeypatch):
+    calls = _capture_rollout(monkeypatch)
+    config = build_gym_model_config(_model_config())
+    config["rollout"]["dependent_jobs"] = 0
+    config["environments"]["fabv11"]["dependent_jobs"] = 1
+
+    run_gym_eval_matrix(config, "cluster", "exp")
+
+    assert {c["expname"]: c["config"]["rollout"]["dependent_jobs"] for c in calls} == {
+        "exp-secque": 0,
+        "exp-fabv11_rerun": 1,
+    }
+
+
+@pytest.mark.requires_nemo
 def test_benchmark_can_override_or_disable_campaign_blade(monkeypatch):
     calls = _capture_rollout(monkeypatch)
     config = build_gym_model_config(

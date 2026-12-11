@@ -85,6 +85,8 @@ model_presets:
                 rope_type: yarn
                 factor: 3.2
                 original_max_position_embeddings: 40960
+      bfb: *qwen3_yarn_fabv21
+      frontier_finance: *qwen3_yarn_fabv21
   # A checkpoint trained with YaRN, such as finance_sec_search GRPO, keeps it on
   # every benchmark.
   qwen3_4b_yarn:
@@ -109,6 +111,8 @@ model_presets:
     benchmark_models:
       fabv11: *qwen3_yarn_fabv11
       fabv21: *qwen3_yarn_fabv21
+      bfb: *qwen3_yarn_fabv21
+      frontier_finance: *qwen3_yarn_fabv21
   qwen3_14b:
     model: /hf_models/Qwen/Qwen3-14B
     num_gpus: 4
@@ -126,6 +130,8 @@ model_presets:
     benchmark_models:
       fabv11: *qwen3_yarn_fabv11
       fabv21: *qwen3_yarn_fabv21
+      bfb: *qwen3_yarn_fabv21
+      frontier_finance: *qwen3_yarn_fabv21
   qwen3_30b_a3b:
     model: /hf_models/Qwen/Qwen3-30B-A3B
     num_gpus: 4
@@ -143,6 +149,8 @@ model_presets:
     benchmark_models:
       fabv11: *qwen3_yarn_fabv11
       fabv21: *qwen3_yarn_fabv21
+      bfb: *qwen3_yarn_fabv21
+      frontier_finance: *qwen3_yarn_fabv21
   qwen3_32b:
     model: /hf_models/Qwen/Qwen3-32B
     num_gpus: 4
@@ -160,6 +168,8 @@ model_presets:
     benchmark_models:
       fabv11: *qwen3_yarn_fabv11
       fabv21: *qwen3_yarn_fabv21
+      bfb: *qwen3_yarn_fabv21
+      frontier_finance: *qwen3_yarn_fabv21
   # Native 262144, so the agentic profiles need no rope-scaling.
   qwen3p6_35b_a3b:
     model: /hf_models/Qwen/Qwen3.6-35B-A3B
@@ -185,11 +195,14 @@ model_presets:
             enable_auto_tool_choice: true
             tool_call_parser: qwen3_coder
       fabv21: *qwen3p6_agentic
+      bfb: *qwen3p6_agentic
+      frontier_finance: *qwen3p6_agentic
   # --------------------------------------------------------------------------
   # GPT-OSS — harmony format, `openai` tool parser
   # --------------------------------------------------------------------------
-  # Native 131072. fabv21's catalog window is 262144, above that, so the fabv21
-  # profile pins the native value rather than letting the catalog raise it.
+  # Native 131072. The catalog window for fabv21, bfb and frontier_finance is
+  # 262144, above that, so their profile pins the native value rather than
+  # letting the catalog raise it.
   gpt_oss_20b:
     model: /hf_models/openai/gpt-oss-20b
     num_gpus: 4
@@ -214,6 +227,8 @@ model_presets:
             enable_auto_tool_choice: true
             tool_call_parser: openai
             max_model_len: 131072
+      bfb: *gpt_oss_fabv21
+      frontier_finance: *gpt_oss_fabv21
   gpt_oss_120b:
     model: /hf_models/openai/gpt-oss-120b
     num_gpus: 4
@@ -229,6 +244,8 @@ model_presets:
     benchmark_models:
       fabv11: *gpt_oss_fabv11
       fabv21: *gpt_oss_fabv21
+      bfb: *gpt_oss_fabv21
+      frontier_finance: *gpt_oss_fabv21
   # --------------------------------------------------------------------------
   # Nemotron
   # --------------------------------------------------------------------------
@@ -261,6 +278,8 @@ model_presets:
             max_model_len: 262144
             enable_auto_tool_choice: true
             tool_call_parser: qwen3_coder
+      bfb: *nano_agentic
+      frontier_finance: *nano_agentic
   # NVFP4 550B MoE. reasoning_parser_plugin loads an out-of-tree parser, so the
   # path must stay valid inside the container's /workspace mount.
   nemotron_ultra:
@@ -295,6 +314,8 @@ model_presets:
             enable_auto_tool_choice: true
             tool_call_parser: qwen3_coder
       fabv21: *ultra_agentic
+      bfb: *ultra_agentic
+      frontier_finance: *ultra_agentic
   # The public BF16 release, on vLLM 0.32 with the reasoning and tool-call
   # parsers its model card names; the cluster config's vllm image should be
   # vLLM 0.32. The other flags size it for many concurrent agentic rollouts at
@@ -340,6 +361,8 @@ model_presets:
             enable_auto_tool_choice: true
             tool_call_parser: qwen3_coder
       fabv21: *super_vl_agentic
+      bfb: *super_vl_agentic
+      frontier_finance: *super_vl_agentic
   # --------------------------------------------------------------------------
   # Gemma — standard chat, no reasoning channel
   # --------------------------------------------------------------------------
@@ -387,6 +410,8 @@ model_presets:
             enable_auto_tool_choice: true
             tool_call_parser: kimi_k2
       fabv21: *kimi_agentic
+      bfb: *kimi_agentic
+      frontier_finance: *kimi_agentic
   deepseek_v4_flash:
     model: /hf_models/DeepSeek-V4-Flash-0731
     num_gpus: 8
@@ -419,3 +444,5 @@ model_presets:
             enable_auto_tool_choice: true
             tool_call_parser: deepseek_v4
       fabv21: *deepseek_agentic
+      bfb: *deepseek_agentic
+      frontier_finance: *deepseek_agentic

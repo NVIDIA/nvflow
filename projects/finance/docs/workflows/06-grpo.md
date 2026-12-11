@@ -1123,6 +1123,7 @@ Both SFT and GRPO workflow YAML select this project class for their `eval` alias
 | `preset` | string | Serving profile from `eval/eval_presets.yaml` | Required |
 | `benchmarks` | list | Catalog entries to run | `[secque, financebench]` |
 | `repeats` | int | Override the catalog repeat count for every selected benchmark | Optional |
+| `dependent_jobs` | mapping | Follow-up jobs for the benchmarks it names, such as `{frontier_finance: 3}`, replacing the catalog's count | Optional |
 
 #### Outputs
 

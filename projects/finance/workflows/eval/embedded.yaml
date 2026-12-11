@@ -58,3 +58,6 @@ benchmarks:
   fabv21:
     models:
       judge: *judge_gptoss120b
+  # bfb and frontier_finance keep their hosted judges and need NVIDIA_API_KEY.
+  # bfb's judge reads the whole trace, which outgrows this judge's 32K window;
+  # Gym sets frontier_finance's panel with its own variables, not models.judge.

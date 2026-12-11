@@ -242,8 +242,12 @@ The baseline (NeMo-Gym) catalog is in `eval/base.yaml`. Benchmark keys are what 
 | `financebench` | Financial question answering (150 samples) | single-turn QA, equivalence judge |
 | `fabv11` | Vals AI finance-agent v1.1 | multi-turn SEC tool use; public 50-question set |
 | `fabv21` | Vals AI finance-agent v2.1 | multi-turn tool use with Vals's tools; public 27-question set, rubric partial credit |
+| `bfb` | BigFinanceBench | multi-turn research with the upstream harness's tools; public 50-question set, rubric points |
+| `frontier_finance` | FrontierFinance | multi-turn investor research with the Finance Agent v2 tools; 220 public queries, rubric items graded by a three-judge panel |
 
 The agentic benchmarks need a model-specific `tool_call_parser`, so a model only runs them once its parser is declared. Models without one are scoped to the QA benchmarks; see the opt-in comment at the top of `eval/baselines.yaml`.
+
+`bfb` and `frontier_finance` need a Gym build from main, as the template's `nemo-gym` image is: no Gym release ships them yet.
 
 ### fabv11 tools
 
@@ -255,9 +259,18 @@ The agentic benchmarks need a model-specific `tool_call_parser`, so a model only
 
 `fabv21` runs Gym's `benchmarks/finance_agent_v2` config: Vals's web search, EDGAR search, filing reader, price history, calculator and retrieval, each called live with no cache. `edgar_search` queries sec-api.io and fails at startup without `SEC_API_KEY`; `price_history` queries Tiingo and needs `TIINGO_API_KEY`; `web_search` needs `TAVILY_API_KEY`. A hosted GPT-5.5 judge grades each rubric criterion by a majority of 3 verdicts. The reward is Vals's severity-weighted partial credit, reported with `rubric_all_pass`. At 81 answers at once, about 9% of price lookups hit Tiingo's hourly limit, so the catalog runs 32.
 
+### bfb tools
+
+`bfb` runs Gym's `benchmarks/big_finance` config: the upstream harness's web search, SEC EDGAR search, page fetch, Python and final-answer tools, each called live, with up to 50 steps per answer. `web_search` needs `TAVILY_API_KEY`. The EDGAR tools need `SEC_EDGAR_USER_AGENT`, the "Name email" contact SEC asks of every client; without it they're missing, which shows up as a lower score, not an error. A hosted Claude Opus 4.7 judge grades each answer: the reward is final-answer accuracy, and the headline score is `rubric_points_fraction`. eval_data downloads the 50 questions from the benchmark's public GitHub repository at a pinned commit (CC BY 4.0).
+
+### frontier_finance tools
+
+`frontier_finance` runs Gym's `benchmarks/frontier_finance` config: fabv21's tools and keys, with every dated call capped at the query's as-of date. The benchmark's judge panel, Claude Sonnet 4.6, Gemini 3.1 Pro and GPT-5.4, grades every rubric item through the hosted endpoint; Gym sets the panel with its `frontier_finance_judge_*` variables, not `models.judge`. The headline scores are `macro_avg_qualification_rate_on_all_queries` and its must-have variant. eval_data downloads the 220 queries from the gated Hugging Face dataset `samaya-ai/FrontierFinance` at a pinned revision (CC BY 4.0), with an `HF_TOKEN` whose account has accepted the dataset's terms. The 660 answers, up to two hours each, can outlast one Slurm job, so the catalog gives the benchmark a follow-up job that resumes the run; a checkpoint eval can allow more with `dependent_jobs`, as `sft/vals11-sft.yaml` does.
+
 Embedded checkpoint eval defaults to the QA benchmarks (SEC-QUE and FinanceBench),
 scored against `eval/embedded.yaml` — the catalog with a locally served QA judge,
-so a training pipeline needs no hosted-API key.
+so a training pipeline needs no hosted-API key. `bfb` and `frontier_finance` keep
+their hosted judges there, and need `NVIDIA_API_KEY`.
 
 ## Eval Stage Configuration (in Training YAMLs)
 
@@ -560,6 +573,10 @@ benchmarks) or copied as-is (the agentic benchmarks, which bake prompts and tool
 schemas in at prepare time).
 
 The job is idempotent: re-running when the data already exists is a fast no-op.
+It prepares the benchmarks one after another, so one that fails stops the stage.
+`frontier_finance`'s dataset is gated on Hugging Face: without an `HF_TOKEN`
+whose account has accepted its terms, `eval_data` fails, and so does every model
+stage that depends on it, including those scoped to the QA benchmarks.
 
 #### Inputs
 
@@ -664,6 +681,7 @@ stages:
 | `preset` | str | Serving profile from `eval/eval_presets.yaml` |
 | `benchmarks` | list[str] | Catalog entries to run; defaults to `[secque, financebench]` |
 | `repeats` | int | Override the catalog repeat count for every selected benchmark |
+| `dependent_jobs` | mapping | Follow-up jobs for the benchmarks it names, such as `{frontier_finance: 3}`, replacing the catalog's count |
 
 #### Behavior
 
@@ -700,6 +718,7 @@ NeMo-Gym path, configured by the benchmark catalog in `eval/base.yaml`.
 | `environments` | dict | Catalog subset a campaign runs |
 | `rollout.num_repeats` | int | Default rollouts per task; each catalog benchmark's `repeats` overrides it |
 | `rollout.num_chunks` | int | NVFlow's outer Slurm chunks |
+| `rollout.dependent_jobs` | int | Default follow-up jobs per chunk, each resuming a run that outlasts one Slurm job; each catalog benchmark's `dependent_jobs` overrides it |
 
 #### Judge endpoint configuration (`models.judge`)
 
