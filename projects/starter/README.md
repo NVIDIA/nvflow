@@ -100,3 +100,25 @@ complete workflow.
 The minimal starter intentionally defines no recipe. `uv sync` creates only the
 lightweight project bootstrap; the first command that imports project Python
 prepares the full isolated environment in the NVFlow cache.
+
+## Compare policies and replay a judge
+
+The `gym-benchmark` workflow uses two short-answer questions in `data/short-answers.jsonl` and the Gym `equivalence_llm_judge` environment. Both policies see the same questions with the same agent, response budget and judge. A separate stage grades policy A's saved responses with a second judge.
+
+In `workflows/gym-benchmark.yaml`, set `endpoint` to a Responses API service reachable from the workers, enter the two policy IDs and both judge IDs, and set `base_output_dir` to a writable shared path. Set `BENCHMARK_API_KEY` in the job environment through your target. Provide the target's `nemo-gym` image with Gym and its component environments installed at `/opt/nemo-gym`. Use an output directory dedicated to this experiment.
+
+Run from the NVFlow repository root:
+
+```bash
+uv run nvflow validate --workflow starter:gym-benchmark
+uv run nvflow plan --workflow starter:gym-benchmark --cluster my_cluster
+uv run nvflow run --all --workflow starter:gym-benchmark --cluster my_cluster
+```
+
+`render` writes Gym requests to the shared output directory and fingerprints the input rows and template. `prepare` collates those requests. `collect_a` and `collect_b` write separate completed bundles. `compare_policies` writes the Gym comparison under `comparison/`. `replay_a` reads policy A's completed bundle and compares its original and updated grades under `replayed-a/`. To try another judge after collection, change `replay_judge_model` and the replay output directory and submit only that stage:
+
+```bash
+uv run nvflow run replay_a --workflow starter:gym-benchmark --cluster my_cluster
+```
+
+To onboard a dataset, supply rows that match its Gym verifier and change the environment's source, component configuration and agent name together. For a harness comparison, give each harness its own named configuration and output directory and hold the policy, question set and response budget fixed. The two example questions exercise the workflow and produce no meaningful model ranking.

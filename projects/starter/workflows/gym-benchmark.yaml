@@ -1,0 +1,100 @@
+workflow:
+  name: gym_benchmark
+  type: evaluation
+cluster: my_cluster
+base_output_dir: /workspace/outputs/starter/gym-benchmark
+endpoint: https://example.invalid/v1
+policy_a_model: policy-a
+policy_b_model: policy-b
+judge_model: judge
+replay_judge_model: alternate-judge
+
+# The same task set, harness, sampling budget and original judge serve both policies.
+benchmark_environment: &environment
+  short_answers:
+    enabled: true
+    output_name: short-answers
+    source_data: ${base_output_dir}/inputs/short-answers.jsonl
+    input_data: ${base_output_dir}/prepared/short-answers/example.jsonl
+    config_paths:
+      - resources_servers/equivalence_llm_judge/configs/equivalence_llm_judge.yaml
+    agent_name: equivalence_llm_judge_simple_agent
+    responses_create_params: {max_output_tokens: 128}
+
+external_model: &external
+  deployment: external
+  model_type: openai_model
+  base_url: ${endpoint}
+  api_key_env: BENCHMARK_API_KEY
+
+# These are the canonical analyzed bundles published by the shared collect stage.
+analysis_path: short-answers/jobs/job-1-analyze-rollouts
+pipeline_stages: [render, prepare, collect_a, collect_b, compare_policies, replay_a]
+stages:
+  render:
+    uses: nemo_gym.render
+    contract_version: 1
+    container: nemo-gym
+    output_dir: ${base_output_dir}/inputs
+    renders:
+      short-answers:
+        input_file: project://data/short-answers.jsonl
+        prompt: project://prompts/short-answer.yaml
+
+  prepare:
+    dependencies: [render]
+    uses: nemo_gym.collate
+    contract_version: 1
+    mode: example_validation
+    gym_path: /opt/nemo-gym
+    container: nemo-gym
+    output_dir: ${base_output_dir}/prepared
+    environments: *environment
+
+  collect_a: &collect
+    uses: nemo_gym.collect
+    contract_version: 1
+    dependencies: [prepare]
+    container: nemo-gym
+    output_dir: ${base_output_dir}/policy-a
+    environments: *environment
+    rollout: &rollout
+      num_repeats: 1
+      num_chunks: 1
+      dependent_jobs: 0
+      models:
+        policy: {<<: *external, model: "${policy_a_model}"}
+        judge: &judge {<<: *external, model: "${judge_model}"}
+
+  collect_b:
+    <<: *collect
+    output_dir: ${base_output_dir}/policy-b
+    rollout:
+      <<: *rollout
+      models:
+        policy: {<<: *external, model: "${policy_b_model}"}
+        judge: *judge
+
+  compare_policies:
+    uses: nemo_gym.compare
+    contract_version: 1
+    dependencies: [collect_a, collect_b]
+    container: nemo-gym
+    baseline_completion: ${base_output_dir}/policy-a/${analysis_path}/completion.json
+    baseline_rollouts: ${base_output_dir}/policy-a/${analysis_path}/outputs/rollouts.jsonl
+    candidate_completion: ${base_output_dir}/policy-b/${analysis_path}/completion.json
+    candidate_rollouts: ${base_output_dir}/policy-b/${analysis_path}/outputs/rollouts.jsonl
+    output_dir: ${base_output_dir}/comparison
+
+  replay_a:
+    uses: nemo_gym.rejudge
+    contract_version: 1
+    dependencies: [collect_a]
+    container: nemo-gym
+    rollouts_dir: ${base_output_dir}/policy-a
+    output_dir: ${base_output_dir}/replayed-a
+    environments: *environment
+    verification:
+      mode: fallback
+      models:
+        judge: {<<: *external, model: "${replay_judge_model}"}
