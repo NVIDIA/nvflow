@@ -187,6 +187,7 @@ def test_eval_block_sets_follow_up_jobs_for_the_benchmarks_it_names(
     [
         (3, "maps benchmarks to follow-up job counts"),
         ({"fabv21": 3}, "names benchmark(s) not in eval.benchmarks: fabv21"),
+        ({"financebench": -1}, "eval.dependent_jobs.financebench must be an integer of at least 0"),
     ],
 )
 def test_eval_block_follow_up_jobs_must_map_selected_benchmarks(

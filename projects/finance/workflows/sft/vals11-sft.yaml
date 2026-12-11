@@ -134,13 +134,16 @@ stages:
         # resumes from the latest checkpoint at the same rate.
         max_num_epochs: 2
         # On 320 of the 327 validation records. save_period is a multiple of
-        # it, so every kept checkpoint has a validation loss.
+        # it, so every save_period checkpoint has a validation loss.
         val_period: 25
         val_batches: 10
       checkpointing:
         # Every save_period checkpoint stays, for evals, and so does the latest.
         keep_top_k: null
         save_period: 25
+        # Also each epoch's last step, which eval scores: 231 isn't a multiple
+        # of 25.
+        ft_save_period: 231
       data:
         # The rendered turns hold every special token.
         add_bos: false
@@ -205,8 +208,7 @@ stages:
     uses: project:nvfinance.stages.rl.embedded_eval:GymEmbeddedEvalStage
     dependencies:
       - training
-    # The ends of the two epochs. NeMo-RL keeps a job's last step, so the first
-    # epoch trains as its own job (max_num_epochs: 1, then 2) to keep step 231.
+    # The ends of the two epochs, which ft_save_period saves.
     eval_steps: [231, 462]
     eval_output_dir: ${directories.step-3-eval}
     campaign: base.yaml

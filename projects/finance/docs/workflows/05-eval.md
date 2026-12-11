@@ -269,7 +269,8 @@ The agentic benchmarks need a model-specific `tool_call_parser`, so a model only
 
 Embedded checkpoint eval defaults to the QA benchmarks (SEC-QUE and FinanceBench),
 scored against `eval/embedded.yaml` — the catalog with a locally served QA judge,
-so a training pipeline needs no hosted-API key.
+so a training pipeline needs no hosted-API key. `bfb` and `frontier_finance` keep
+their hosted judges there, and need `NVIDIA_API_KEY`.
 
 ## Eval Stage Configuration (in Training YAMLs)
 
@@ -572,6 +573,10 @@ benchmarks) or copied as-is (the agentic benchmarks, which bake prompts and tool
 schemas in at prepare time).
 
 The job is idempotent: re-running when the data already exists is a fast no-op.
+It prepares the benchmarks one after another, so one that fails stops the stage.
+`frontier_finance`'s dataset is gated on Hugging Face: without an `HF_TOKEN`
+whose account has accepted its terms, `eval_data` fails, and so does every model
+stage that depends on it, including those scoped to the QA benchmarks.
 
 #### Inputs
 

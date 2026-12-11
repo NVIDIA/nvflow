@@ -68,10 +68,17 @@ def test_eval_scores_each_epochs_checkpoint_on_agentic_benchmarks_as_the_baselin
 
     assert workflow.config["pipeline_stages"][-1] == "eval"
     assert evaluation["dependencies"] == ["training"]
-    # Each epoch's last step: the first epoch trains as its own job, and NeMo-RL
-    # keeps a job's last step.
-    epochs = training["overrides"]["sft"]["max_num_epochs"]
+    overrides = training["overrides"]
+    epochs = overrides["sft"]["max_num_epochs"]
     assert evaluation["eval_steps"] == [STEPS_PER_EPOCH * epoch for epoch in range(1, epochs + 1)]
+    # NeMo-RL saves only every save_period or ft_save_period steps and at the last one.
+    checkpointing = overrides["checkpointing"]
+    assert all(
+        step % checkpointing["save_period"] == 0
+        or step % checkpointing["ft_save_period"] == 0
+        or step == epochs * STEPS_PER_EPOCH
+        for step in evaluation["eval_steps"]
+    )
     assert (evaluation["campaign"], evaluation["preset"], evaluation["benchmarks"]) == (
         "base.yaml",
         "nemotron_3_5_super_vl",
@@ -138,6 +145,7 @@ def test_training_plans_32_gpu_jobs_that_train_every_epoch(tmp_path: Path) -> No
     policy, megatron = config["policy"], config["policy"]["megatron_cfg"]
     assert "defaults" not in config
     assert config["sft"]["max_num_steps"] > config["sft"]["max_num_epochs"] * STEPS_PER_EPOCH
+    assert config["checkpointing"]["ft_save_period"] == STEPS_PER_EPOCH
     assert megatron["scheduler"]["lr_decay_style"] == "constant"
     assert megatron["scheduler"]["override_opt_param_scheduler"] is True
     data = config["data"]

@@ -194,6 +194,8 @@ def _scope_environments(
             f"{', '.join(unselected)}"
         )
     for name, count in follow_ups.items():
+        if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+            raise ValueError(f"eval.dependent_jobs.{name} must be an integer of at least 0")
         scoped[name]["dependent_jobs"] = count
     return scoped
 

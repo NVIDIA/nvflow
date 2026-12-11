@@ -56,9 +56,10 @@ Run it as `--workflow finance:eval/private_baselines`.
 
 `bfb`'s `.judge_opus47` is Claude Opus 4.7, which OpenAI doesn't serve.
 `frontier_finance` grades with Gym's three-judge panel instead of
-`models.judge`: to move a judge off the hub, set its
-`frontier_finance_judge_<claude|gemini|gpt>_base_url`, `_api_key` and `_model`
-under the benchmark's `gym:`.
+`models.judge`. The panel reads `NVIDIA_API_KEY` in the job, so a missing key
+shows up only as failed judge calls during the run. To move a judge off the
+hub, set its `frontier_finance_judge_<claude|gemini|gpt>_base_url`, `_api_key`
+and `_model` under the benchmark's `gym:`.
 
 `api_key_env` names the variable rather than holding the secret.
 `deployment: external` reserves no GPUs because neither Gym nor NVFlow launches
