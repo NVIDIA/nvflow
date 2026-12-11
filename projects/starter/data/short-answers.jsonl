@@ -1,2 +1,2 @@
-{"responses_create_params":{"input":[{"role":"user","content":"Which secondary color does mixing blue and yellow paint usually produce? Answer with one word."}]},"expected_answer":"green"}
-{"responses_create_params":{"input":[{"role":"user","content":"How many seconds are in three minutes? Answer with a number."}]},"expected_answer":"180"}
+{"question":"Which secondary color does mixing blue and yellow paint usually produce? Answer with one word.","expected_answer":"green"}
+{"question":"How many seconds are in three minutes? Answer with a number.","expected_answer":"180"}

@@ -14,7 +14,7 @@ benchmark_environment: &environment
   short_answers:
     enabled: true
     output_name: short-answers
-    source_data: project://data/short-answers.jsonl
+    source_data: ${base_output_dir}/inputs/short-answers.jsonl
     input_data: ${base_output_dir}/prepared/short-answers/example.jsonl
     config_paths:
       - resources_servers/equivalence_llm_judge/configs/equivalence_llm_judge.yaml
@@ -29,9 +29,20 @@ external_model: &external
 
 # These are the canonical analyzed bundles published by the shared collect stage.
 analysis_path: short-answers/jobs/job-1-analyze-rollouts
-pipeline_stages: [prepare, collect_a, collect_b, compare_policies, replay_a]
+pipeline_stages: [render, prepare, collect_a, collect_b, compare_policies, replay_a]
 stages:
+  render:
+    uses: nemo_gym.render
+    contract_version: 1
+    container: nemo-gym
+    output_dir: ${base_output_dir}/inputs
+    renders:
+      short-answers:
+        input_file: project://data/short-answers.jsonl
+        prompt: project://prompts/short-answer.yaml
+
   prepare:
+    dependencies: [render]
     uses: nemo_gym.collate
     contract_version: 1
     mode: example_validation

@@ -115,7 +115,7 @@ uv run nvflow plan --workflow starter:gym-benchmark --cluster my_cluster
 uv run nvflow run --all --workflow starter:gym-benchmark --cluster my_cluster
 ```
 
-`prepare` collates the supplied questions. `collect_a` and `collect_b` write separate completed bundles. `compare_policies` writes the Gym comparison under `comparison/`. `replay_a` reads policy A's completed bundle and compares its original and updated grades under `replayed-a/`. To try another judge after collection, change `replay_judge_model` and the replay output directory and submit only that stage:
+`render` writes Gym requests to the shared output directory and fingerprints the input rows and template. `prepare` collates those requests. `collect_a` and `collect_b` write separate completed bundles. `compare_policies` writes the Gym comparison under `comparison/`. `replay_a` reads policy A's completed bundle and compares its original and updated grades under `replayed-a/`. To try another judge after collection, change `replay_judge_model` and the replay output directory and submit only that stage:
 
 ```bash
 uv run nvflow run replay_a --workflow starter:gym-benchmark --cluster my_cluster
