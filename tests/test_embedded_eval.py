@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import copy
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -166,6 +167,36 @@ def test_benchmarks_come_from_eval_block(monkeypatch: pytest.MonkeyPatch) -> Non
     )
 
     assert set(captured["checkpoint"][0].config["environments"]) == {"secque"}
+
+
+def test_eval_block_sets_follow_up_jobs_for_the_benchmarks_it_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured = _plan_with_captured_entries(
+        monkeypatch,
+        config=_eval_config(dependent_jobs={"financebench": 3}),
+    )
+
+    environments = captured["checkpoint"][0].config["environments"]
+    assert environments["financebench"]["dependent_jobs"] == 3
+    assert "dependent_jobs" not in environments["secque"]
+
+
+@pytest.mark.parametrize(
+    ("dependent_jobs", "message"),
+    [
+        (3, "maps benchmarks to follow-up job counts"),
+        ({"fabv21": 3}, "names benchmark(s) not in eval.benchmarks: fabv21"),
+    ],
+)
+def test_eval_block_follow_up_jobs_must_map_selected_benchmarks(
+    monkeypatch: pytest.MonkeyPatch, dependent_jobs: Any, message: str
+) -> None:
+    with pytest.raises(ValueError, match=re.escape(message)):
+        _plan_with_captured_entries(
+            monkeypatch,
+            config=_eval_config(dependent_jobs=dependent_jobs),
+        )
 
 
 def test_campaign_settings_reach_checkpoint_plan(

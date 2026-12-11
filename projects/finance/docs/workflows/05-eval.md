@@ -265,7 +265,7 @@ The agentic benchmarks need a model-specific `tool_call_parser`, so a model only
 
 ### frontier_finance tools
 
-`frontier_finance` runs Gym's `benchmarks/frontier_finance` config: fabv21's tools and keys, with every dated call capped at the query's as-of date. The benchmark's judge panel, Claude Sonnet 4.6, Gemini 3.1 Pro and GPT-5.4, grades every rubric item through the hosted endpoint; Gym sets the panel with its `frontier_finance_judge_*` variables, not `models.judge`. The headline scores are `macro_avg_qualification_rate_on_all_queries` and its must-have variant. eval_data downloads the 220 queries from the gated Hugging Face dataset `samaya-ai/FrontierFinance` at a pinned revision (CC BY 4.0), with an `HF_TOKEN` whose account has accepted the dataset's terms. The 660 answers, up to two hours each, can outlast one Slurm job; `rollout.dependent_jobs` adds follow-up jobs that resume the run.
+`frontier_finance` runs Gym's `benchmarks/frontier_finance` config: fabv21's tools and keys, with every dated call capped at the query's as-of date. The benchmark's judge panel, Claude Sonnet 4.6, Gemini 3.1 Pro and GPT-5.4, grades every rubric item through the hosted endpoint; Gym sets the panel with its `frontier_finance_judge_*` variables, not `models.judge`. The headline scores are `macro_avg_qualification_rate_on_all_queries` and its must-have variant. eval_data downloads the 220 queries from the gated Hugging Face dataset `samaya-ai/FrontierFinance` at a pinned revision (CC BY 4.0), with an `HF_TOKEN` whose account has accepted the dataset's terms. The 660 answers, up to two hours each, can outlast one Slurm job, so the catalog gives the benchmark a follow-up job that resumes the run; a checkpoint eval can allow more with `dependent_jobs`, as `sft/vals11-sft.yaml` does.
 
 Embedded checkpoint eval defaults to the QA benchmarks (SEC-QUE and FinanceBench),
 scored against `eval/embedded.yaml` — the catalog with a locally served QA judge,
@@ -676,6 +676,7 @@ stages:
 | `preset` | str | Serving profile from `eval/eval_presets.yaml` |
 | `benchmarks` | list[str] | Catalog entries to run; defaults to `[secque, financebench]` |
 | `repeats` | int | Override the catalog repeat count for every selected benchmark |
+| `dependent_jobs` | mapping | Follow-up jobs for the benchmarks it names, such as `{frontier_finance: 3}`, replacing the catalog's count |
 
 #### Behavior
 
@@ -712,6 +713,7 @@ NeMo-Gym path, configured by the benchmark catalog in `eval/base.yaml`.
 | `environments` | dict | Catalog subset a campaign runs |
 | `rollout.num_repeats` | int | Default rollouts per task; each catalog benchmark's `repeats` overrides it |
 | `rollout.num_chunks` | int | NVFlow's outer Slurm chunks |
+| `rollout.dependent_jobs` | int | Default follow-up jobs per chunk, each resuming a run that outlasts one Slurm job; each catalog benchmark's `dependent_jobs` overrides it |
 
 #### Judge endpoint configuration (`models.judge`)
 

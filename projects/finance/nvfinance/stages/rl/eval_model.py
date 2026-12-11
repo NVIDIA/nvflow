@@ -269,6 +269,8 @@ def run_gym_eval_matrix(
             env_rollout["num_repeats"] = repeats
         if env_cfg.get("num_samples_in_parallel") is not None:
             env_rollout["num_samples_in_parallel"] = env_cfg["num_samples_in_parallel"]
+        if env_cfg.get("dependent_jobs") is not None:
+            env_rollout["dependent_jobs"] = env_cfg["dependent_jobs"]
         env_config["rollout"] = env_rollout
 
         # A benchmark may name its own output subtree, so two runs of the same

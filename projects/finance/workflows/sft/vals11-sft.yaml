@@ -212,6 +212,9 @@ stages:
     campaign: base.yaml
     preset: nemotron_3_5_super_vl
     benchmarks: [fabv11, fabv21, bfb, frontier_finance]
+    # These checkpoints answer FrontierFinance about three times slower than the
+    # base model, so they need more than the two jobs the catalog allows.
+    dependent_jobs: {frontier_finance: 3}
     eval_data_root: /workspace/outputs/finance/baselines/step-1-eval-data  # prepared by eval/baselines
     # Training names its run folder model-<model>-<gpus>g-tp<tp>-pp<pp>-cp<cp>-seq<len>k.
     checkpoint_path: ${directories.step-2-training}/model-nemotron-3.5-super-vl-120b-a12b-${stages.training.total_gpus}g-tp2-pp1-cp16-seq256k

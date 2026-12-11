@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import base64
 import re
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -97,6 +98,15 @@ def test_eval_converts_the_checkpoint_on_one_node_of_the_target(tmp_path: Path) 
     assert [(r.nodes, r.gpus_per_node) for r in convert.resources] == [(1, 4)]
     assert "examples/converters/convert_megatron_to_hf.py" in convert.commands[0].command
     assert "--no-strict" not in convert.commands[0].command
+
+
+@pytest.mark.requires_nemo
+def test_eval_gives_frontier_finance_three_follow_up_jobs(tmp_path: Path) -> None:
+    tasks = _planned_tasks(_workflow(), ["eval"], tmp_path)
+
+    attempt = re.compile(r"-step462-(\w+)-job-0-collect-rollouts-chunk-0-attempt-")
+    attempts = Counter(match.group(1) for task in tasks if (match := attempt.search(task.name)))
+    assert attempts == {"fabv11": 1, "fabv21": 1, "bfb": 1, "frontier_finance": 4}
 
 
 def test_training_reads_the_rendered_turns_at_their_length() -> None:

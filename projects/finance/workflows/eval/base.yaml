@@ -238,9 +238,7 @@ benchmarks:
   # --- Agentic: FrontierFinance (220 public investor-research queries) -------
   # Gym's own benchmark config: fabv21's Finance Agent v2 tools and keys, with
   # every dated call capped at the query's as_of_date, and every rubric item
-  # graded by the benchmark's three-judge panel. Its 660 answers, up to two
-  # hours each, can outlast one Slurm job: rollout.dependent_jobs adds
-  # follow-up jobs that resume it.
+  # graded by the benchmark's three-judge panel.
   frontier_finance:
     config_paths:
       - benchmarks/frontier_finance/config.yaml
@@ -277,6 +275,9 @@ benchmarks:
       policy: *policy_262k
     repeats: 3
     num_samples_in_parallel: 32
+    # The 660 answers, up to two hours each, can outlast one Slurm job; a
+    # follow-up job resumes the run, and ends at once if the run is done.
+    dependent_jobs: 1
     input_data: ${eval_data_root}/frontier_finance/eval.jsonl
     responses_create_params: *max_output_65536
   # --- Closed/open-book QA (single-turn simple agent + equivalence judge) ----

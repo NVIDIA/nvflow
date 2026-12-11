@@ -27,6 +27,7 @@ evaluation campaign's ``eval_data`` stage prepared.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -58,6 +59,7 @@ _KNOWN_KEYS = {
     "checkpoint_path",
     "conversion",
     "dependencies",
+    "dependent_jobs",
     "environments",
     "eval_data_root",
     "eval_output_dir",
@@ -158,11 +160,14 @@ def _scope_environments(
     campaign: dict[str, Any],
     benchmarks: list[str] | None,
     repeats: int | None = None,
+    dependent_jobs: Mapping[str, int] | None = None,
 ) -> dict[str, Any]:
     """Narrow the campaign benchmark catalog to *benchmarks*.
 
     *repeats* overrides the catalog's per-benchmark repeat count, which is what a
     smoke run wants; leaving it unset keeps checkpoints comparable to baselines.
+    *dependent_jobs* replaces the catalog's follow-up job count for the benchmarks
+    it names, for checkpoints that answer more slowly than the base model.
     """
     catalog = campaign.get("benchmarks") or {}
     names = list(benchmarks or _DEFAULT_BENCHMARKS)
@@ -176,6 +181,20 @@ def _scope_environments(
     if repeats is not None:
         for env in scoped.values():
             env["repeats"] = repeats
+    follow_ups = {} if dependent_jobs is None else dependent_jobs
+    if not isinstance(follow_ups, Mapping):
+        raise ValueError(
+            "eval.dependent_jobs maps benchmarks to follow-up job counts, "
+            "such as {frontier_finance: 3}"
+        )
+    unselected = [name for name in follow_ups if name not in scoped]
+    if unselected:
+        raise ValueError(
+            f"eval.dependent_jobs names benchmark(s) not in eval.benchmarks: "
+            f"{', '.join(unselected)}"
+        )
+    for name, count in follow_ups.items():
+        scoped[name]["dependent_jobs"] = count
     return scoped
 
 
@@ -251,6 +270,7 @@ class GymEmbeddedEvalStage(PlannedExecutionStage):
             campaign,
             config.get("benchmarks"),
             config.get("repeats"),
+            config.get("dependent_jobs"),
         )
         tasks: list[TaskPlan] = []
 
