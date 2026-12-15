@@ -719,6 +719,7 @@ NeMo-Gym path, configured by the benchmark catalog in `eval/base.yaml`.
 | `rollout.num_repeats` | int | Default rollouts per task; each catalog benchmark's `repeats` overrides it |
 | `rollout.num_chunks` | int | NVFlow's outer Slurm chunks |
 | `rollout.dependent_jobs` | int | Default follow-up jobs per chunk, each resuming a run that outlasts one Slurm job; each catalog benchmark's `dependent_jobs` overrides it |
+| `rollout.judge_servers` | int | Judges a benchmark's chunks share when NVFlow serves its judge, ignored otherwise; unset serves one per chunk |
 
 #### Judge endpoint configuration (`models.judge`)
 

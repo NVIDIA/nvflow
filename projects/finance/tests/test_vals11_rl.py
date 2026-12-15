@@ -111,7 +111,8 @@ def test_the_profile_answers_every_training_question_five_times_in_15_chunks() -
         rollout["num_repeats"],
         rollout["num_chunks"],
         rollout["dependent_jobs"],
-    ) == (None, 5, 15, 3)
+        rollout["judge_servers"],
+    ) == (None, 5, 15, 3, 2)
     assert _environment(profile)["responses_create_params"] == {
         "temperature": 1.0,
         "top_p": 0.95,
@@ -359,16 +360,21 @@ def test_each_arms_eval_converts_with_nemo_rls_converter_without_strict(
 
 
 @pytest.mark.requires_nemo
-def test_the_profile_runs_on_at_most_120_gpus_with_the_policy_and_judge_a_node_each(
-    tmp_path: Path,
-) -> None:
+def test_the_profiles_15_chunks_share_two_judges_on_68_gpus(tmp_path: Path) -> None:
     tasks = _planned_tasks(_workflow("grpo/vals11-rl.yaml"), ["collect_rollouts"], tmp_path)
     collects = [task for task in tasks if "collect-rollouts" in task.name]
     firsts = [task for task in collects if task.name.endswith("-attempt-0")]
     commands = "\n".join(command.command for task in collects for command in task.commands)
 
-    assert (len(firsts), len(collects)) == (15, 60)
-    assert sum(r.nodes * (r.gpus_per_node or 0) for task in firsts for r in task.resources) == 120
+    assert (len(firsts), len(collects)) == (2, 8)
+    assert [
+        [
+            "policy" if r.role.endswith("-policy") else r.role.rsplit("-", 2)[-2]
+            for r in task.resources
+        ]
+        for task in firsts
+    ] == [["policy"] * 8 + ["judge"], ["policy"] * 7 + ["judge"]]
+    assert sum(r.nodes * (r.gpus_per_node or 0) for task in firsts for r in task.resources) == 68
     assert "+judge_model.responses_api_models.vllm_model.return_token_id_information=false" in (
         commands
     )

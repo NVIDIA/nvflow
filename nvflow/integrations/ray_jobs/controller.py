@@ -89,6 +89,7 @@ def run_controller(spec_path: Path = Path(RUN_SPEC_PATH)) -> None:
                 clients,
                 service_consumers,
                 journal,
+                blocked,
             )
             progress = False
             for task in graph.tasks:
@@ -470,11 +471,13 @@ def _refresh(
         )
 
 
-def _service_consumers(graph: ExecutionGraph) -> dict[str, tuple[str | None, str]]:
-    services: dict[str, tuple[str | None, str]] = {}
+def _service_consumers(graph: ExecutionGraph) -> dict[str, tuple[tuple[str | None, ...], str]]:
+    """Map each service task to its consumers, one per plan, and its cleanup policy."""
+    services: dict[str, tuple[tuple[str | None, ...], str]] = {}
     for task in graph.tasks:
         for service in task.services:
-            services[service.task_id] = (service.consumer_task_id, service.cleanup)
+            consumers, _cleanup = services.get(service.task_id, ((), service.cleanup))
+            services[service.task_id] = ((*consumers, service.consumer_task_id), service.cleanup)
     return services
 
 
@@ -482,21 +485,29 @@ def _stop_finished_services(
     submitted: dict[str, tuple[str, str]],
     states: dict[str, RayJobState],
     clients: dict[str, RayJobsClient],
-    services: dict[str, tuple[str | None, str]],
+    services: dict[str, tuple[tuple[str | None, ...], str]],
     journal: RunJournal,
+    blocked: set[str],
 ) -> None:
-    for task_id, (consumer, cleanup) in services.items():
+    for task_id, (consumers, cleanup) in services.items():
         if task_id not in submitted or states.get(task_id, RayJobState.UNKNOWN).terminal:
             continue
-        consumer_state = states.get(consumer) if consumer is not None else None
+        # A consumer that can never start, as its own service failed, counts as failed.
+        consumer_states = [
+            None
+            if consumer is None
+            else RayJobState.FAILED
+            if consumer in blocked
+            else states.get(consumer)
+            for consumer in consumers
+        ]
+        if not all(state is not None and state.terminal for state in consumer_states):
+            continue
+        succeeded = all(state is RayJobState.SUCCEEDED for state in consumer_states)
         should_stop = (
-            consumer_state is not None
-            and consumer_state.terminal
-            and (
-                cleanup == "always"
-                or (cleanup == "on_success" and consumer_state is RayJobState.SUCCEEDED)
-                or (cleanup == "on_failure" and consumer_state is not RayJobState.SUCCEEDED)
-            )
+            cleanup == "always"
+            or (cleanup == "on_success" and succeeded)
+            or (cleanup == "on_failure" and not succeeded)
         )
         if not should_stop:
             continue
@@ -517,7 +528,7 @@ def _complete(
     graph: ExecutionGraph,
     states: dict[str, RayJobState],
     blocked: set[str],
-    services: dict[str, tuple[str | None, str]],
+    services: dict[str, tuple[tuple[str | None, ...], str]],
 ) -> bool:
     for task in graph.tasks:
         if task.task_id in blocked:

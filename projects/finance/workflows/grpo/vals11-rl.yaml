@@ -14,9 +14,9 @@
 # Stage             What runs                               Container, Slurm jobs
 # rl_data           merge both datasets' splits, shuffle    nemo-skills: 1 CPU job
 #                   each part
-# collect_rollouts  the policy answers, graded with the     nemo-gym: 2 GPU nodes per
-#                   rubrics; keep the questions with        chunk, then CPU jobs
-#                   mixed rewards
+# collect_rollouts  the policy answers, graded with the     nemo-gym: a GPU node per
+#                   rubrics; keep the questions with        chunk and 2 shared judge
+#                   mixed rewards                           nodes, then CPU jobs
 # rejudge           grade the same answers in binary        nemo-gym: 1 GPU node,
 #                   mode; keep the questions with mixed     then CPU jobs
 #                   rewards
@@ -62,9 +62,10 @@ grpo_data: step-5-rubric-grpo-data/${rubric_run}/${rubric_judge}
 policy: nemotron-3.5-super-vl
 model_output_dir: ${base_output_dir}/${policy}
 profile_answers: 5
-# At most 120 GPUs at once: each chunk serves the policy and the judge on a
-# 4-GPU node each, so 15 chunks of about 1,600 of the 23,986 training
-# questions. At workflow 2's web_on pace, about 430 questions in 3 hours, a
+# At most 68 GPUs at once: each chunk serves its policy on a 4-GPU node, and
+# the 15 chunks share two judges on a 4-GPU node each (judge_servers below), so
+# 15 chunks of about 1,600 of the 23,986 training questions. At workflow 2's
+# web_on pace, about 430 questions in 3 hours, a
 # chunk's answers take about 11 hours, so each chunk resumes in up to three
 # more 4-hour jobs; a chunk's next job starts only when its last one ends.
 profile_chunks: 15
@@ -228,6 +229,10 @@ stages:
       num_chunks: ${profile_chunks}
       num_repeats: ${profile_answers}
       dependent_jobs: 3
+      # One RL judge serves eight of these policies with nothing waiting: in a
+      # test on 640 web_off questions, it ran at most 95 requests at once while
+      # eight policies ran 128 each. So the chunks share two.
+      judge_servers: 2
       models:
         policy: ${policy_model}
     # An answer that submits no final result scores 0 without being graded, so a

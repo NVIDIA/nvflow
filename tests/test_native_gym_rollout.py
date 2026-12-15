@@ -32,7 +32,8 @@ pytest.importorskip("nemo_skills")
 import nvflow.integrations.nemo_gym.native_rollout as native_rollout  # noqa: E402
 from nvflow.integrations.nemo_gym.generation import build_rollout_config  # noqa: E402
 from nvflow.integrations.nemo_gym.job_scripts import (  # noqa: E402
-    _build_port_read_preamble,
+    ServerAddress,
+    _read_server_addresses,
     _wrap_server_with_dynamic_port,
 )
 from nvflow.integrations.nemo_gym.native_contract import (  # noqa: E402
@@ -1398,7 +1399,9 @@ def test_direct_slurm_service_publishes_per_job_port(tmp_path: Path) -> None:
 def test_requeued_slurm_client_waits_for_its_own_run_port(tmp_path: Path) -> None:
     # A requeued job keeps its ID, and its client can start before its server.
     (tmp_path / ".vllm_port_policy_job-0_4242_0.txt").write_text("1111\n", encoding="utf-8")
-    preamble = _build_port_read_preamble(str(tmp_path), "job-0", policy_host="localhost")
+    preamble = _read_server_addresses(
+        str(tmp_path), [ServerAddress("POLICY", "Policy", "policy", "job-0", "localhost")]
+    )
     client_port = tmp_path / "client_port.txt"
     requeued = _direct_slurm_environment(SLURM_RESTART_COUNT="1")
 
@@ -1417,10 +1420,13 @@ def test_requeued_slurm_client_waits_for_its_own_run_port(tmp_path: Path) -> Non
 
 
 def test_endpoint_preamble_resolves_hosts_per_engine() -> None:
-    preamble = _build_port_read_preamble(
+    preamble = _read_server_addresses(
         "/shared/logs",
-        "job-0",
-        judge_host="${SLURM_MASTER_NODE_HET_GROUP_1:-localhost}",
+        [
+            ServerAddress(
+                "JUDGE", "Judge", "judge", "job-0", "${SLURM_MASTER_NODE_HET_GROUP_1:-localhost}"
+            )
+        ],
     )
     supplied_ray, direct_slurm = preamble.split("\nelse\n")
 
@@ -1431,7 +1437,7 @@ def test_endpoint_preamble_resolves_hosts_per_engine() -> None:
         '"/shared/logs/.vllm_port_judge_job-0_${SLURM_JOB_ID}_${SLURM_RESTART_COUNT:-0}.txt"'
     ) in direct_slurm
     assert 'JUDGE_HOST="${SLURM_MASTER_NODE_HET_GROUP_1:-localhost}"' in direct_slurm
-    assert _build_port_read_preamble("/shared/logs", "job-0") == ""
+    assert _read_server_addresses("/shared/logs", []) == ""
 
 
 def test_nvflow_deployment_selects_server_engine_and_container(
@@ -2040,6 +2046,876 @@ def test_gym_startup_gives_up_after_three_attempts(tmp_path: Path) -> None:
     status, attempts, _stderr = _run_with_startup_retry(tmp_path, "exit 5")
 
     assert (status, attempts) == (5, 3)
+
+
+_CURL_FAKE = (
+    'curl() { local url="${@: -1}" host; host="${url#http://}"; host="${host%%:*}"; '
+    '[ ! -e "$DOWN/$host" ]; }\n'
+)
+
+
+def _watched_script(
+    tmp_path: Path,
+    gym: str,
+    judges: int,
+    *,
+    shared: bool = False,
+    choose: bool = False,
+    interval: float = 0.2,
+) -> tuple[str, Path, Path]:
+    """Return a script running a fake Gym beside the server watcher.
+
+    A server is down while ``$DOWN/<host>`` exists, and its step has recorded its
+    exit once ``$DOWN/<host>.exited`` does, as in a job with judges. *choose*
+    starts Gym with the judges that answer, as a client with several does.
+    """
+    from pathlib import PurePosixPath
+
+    down = tmp_path / "down"
+    down.mkdir(exist_ok=True)
+    attempts = tmp_path / "attempts"
+    fake_gym = tmp_path / "gym.sh"
+    fake_gym.write_text(
+        f"n=$(( $(cat {attempts} 2>/dev/null || echo 0) + 1 )); echo $n > {attempts}\n{gym}\n"
+    )
+    hosts = [f"judge{index}" for index in range(judges)]
+    urls = [f"http://{host}:8000/v1" for host in hosts]
+    exits = [f"{down}/{host}.exited" for host in hosts]
+    watcher = native_rollout._server_watcher(
+        "http://policy:8000/v1",
+        urls,
+        policy_exit=f"{down}/policy.exited" if shared else None,
+        judge_exits=exits if shared else (),
+        interval=interval,
+        misses=2,
+        startup_poll=0.1,
+    )
+    if choose:
+        # bash counts whole seconds, so the grace may end up to a second early.
+        watcher += "\n" + native_rollout._choose_judges(urls, exits, grace=2, limit=5, poll=0.1)
+    script = (
+        "set -euo pipefail\nfind_free_port() { echo 12345; }\n"
+        + _CURL_FAKE
+        + native_rollout._with_startup_retry(
+            f"bash {fake_gym}", PurePosixPath((tmp_path / "rollouts.jsonl").as_posix()), watcher
+        )
+    )
+    return script, down, attempts
+
+
+def _run_watched(
+    tmp_path: Path,
+    gym: str,
+    judges: int,
+    down_at_start: tuple[str, ...] = (),
+    *,
+    shared: bool = False,
+    choose: bool = False,
+    retry_delay: str = "0",
+    interval: float = 0.2,
+) -> tuple[int, int, str]:
+    script, down, attempts = _watched_script(
+        tmp_path, gym, judges, shared=shared, choose=choose, interval=interval
+    )
+    for host in down_at_start:
+        (down / host).touch()
+    result = subprocess.run(
+        ["bash", "-c", script],
+        env={**os.environ, "NVFLOW_GYM_RETRY_DELAY": retry_delay, "DOWN": str(down)},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    return result.returncode, int(attempts.read_text()), result.stderr
+
+
+_CHUNK_STOPPED = native_rollout.CHUNK_STOPPED_EXIT_STATUS
+_SERVERS_DOWN = native_rollout.SERVERS_DOWN_EXIT_STATUS
+
+
+@pytest.mark.parametrize(
+    ("gym", "judges", "down_at_start", "status", "message"),
+    [
+        ('sleep 0.5; touch "$DOWN/policy"; exec sleep 30', 1, (), _CHUNK_STOPPED, "the policy stopped answering; stopping this chunk"),
+        ('sleep 0.5; touch "$DOWN/judge0"; exec sleep 30', 1, (), _SERVERS_DOWN, "the judge stopped answering; ending the job"),
+        ('sleep 0.5; touch "$DOWN/judge0" "$DOWN/judge1"; exec sleep 30', 2, (), _SERVERS_DOWN, "every judge stopped answering; ending the job"),
+        ('sleep 0.5; touch "$DOWN/policy" "$DOWN/judge0"; exec sleep 30', 1, (), _SERVERS_DOWN, "the judge stopped answering; ending the job"),
+        ('sleep 0.5; touch "$DOWN/policy"; exec sleep 30', 2, ("judge1",), _CHUNK_STOPPED, "the policy stopped answering"),
+    ],
+    ids=["policy", "only-judge", "every-judge", "policy-and-judge", "policy-beside-a-judge-that-never-answered"],
+)  # fmt: skip
+def test_a_server_that_stops_answering_stops_the_chunk_or_ends_the_job_without_a_restart(
+    tmp_path: Path, gym: str, judges: int, down_at_start: tuple[str, ...], status: int, message: str
+) -> None:
+    code, attempts, stderr = _run_watched(tmp_path, gym, judges, down_at_start)
+
+    assert (code, attempts) == (status, 1)
+    assert message in stderr
+
+
+@pytest.mark.parametrize(
+    ("gym", "judges", "down_at_start", "status", "message"),
+    [
+        ('touch "$DOWN/policy.exited"; exec sleep 30', 1, ("policy",), _CHUNK_STOPPED, "the policy exited; stopping this chunk"),
+        ('sleep 0.5; touch "$DOWN/judge0" "$DOWN/judge1" "$DOWN/judge0.exited" "$DOWN/judge1.exited"; exec sleep 30', 2, (), _SERVERS_DOWN, "every judge exited; ending the job"),
+    ],
+    ids=["policy-before-it-answered", "every-judge"],
+)  # fmt: skip
+def test_a_server_whose_step_records_its_exit_is_acted_on_without_waiting_for_health_checks(
+    tmp_path: Path, gym: str, judges: int, down_at_start: tuple[str, ...], status: int, message: str
+) -> None:
+    code, attempts, stderr = _run_watched(tmp_path, gym, judges, down_at_start, shared=True)
+
+    assert (code, attempts) == (status, 1)
+    assert message in stderr
+
+
+def test_an_exit_between_health_checks_is_acted_on_before_the_next(tmp_path: Path) -> None:
+    import time
+
+    started = time.monotonic()
+    code, attempts, stderr = _run_watched(
+        tmp_path,
+        'sleep 0.5; touch "$DOWN/policy.exited"; exec sleep 30',
+        1,
+        shared=True,
+        interval=30,
+    )
+
+    assert (code, attempts, time.monotonic() - started < 10) == (_CHUNK_STOPPED, 1, True)
+    assert "the policy exited; stopping this chunk" in stderr
+
+
+def test_a_stop_while_gym_starts_stops_gym(tmp_path: Path) -> None:
+    import time
+
+    # The policy exits while the client picks Gym's port, after the check at the top of
+    # the loop, and the stop lands before Gym starts.
+    script, down, _attempts = _watched_script(tmp_path, "exec sleep 30", 1, shared=True)
+    script = script.replace(
+        "find_free_port() { echo 12345; }",
+        'find_free_port() { touch "$DOWN/policy.exited"; sleep 1; echo 12345; }',
+    )
+    (down / "policy").touch()
+    started = time.monotonic()
+    result = subprocess.run(
+        ["bash", "-c", script],
+        env={**os.environ, "NVFLOW_GYM_RETRY_DELAY": "0", "DOWN": str(down)},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert (result.returncode, time.monotonic() - started < 10) == (_CHUNK_STOPPED, True)
+
+
+def test_the_policys_and_the_judges_misses_are_counted_apart(tmp_path: Path) -> None:
+    # The policy misses every other check and the judge the checks between: neither
+    # misses two in a row.
+    watcher = native_rollout._server_watcher(
+        "http://policy:8000/v1", ["http://judge0:8000/v1"], interval=0.1, misses=2, startup_poll=0.1
+    )
+    result = subprocess.run(
+        [
+            "bash",
+            "-c",
+            "set -euo pipefail\n"
+            'curl() { local url="${@: -1}" host n; host="${url#http://}"; host="${host%%:*}"; '
+            'n=$(( $(cat "$CALLS/$host" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$CALLS/$host"; '
+            'if [ "$host" = policy ]; then [ $((n % 2)) -eq 1 ]; else [ "$n" -eq 1 ] || [ $((n % 2)) -eq 0 ]; fi; }\n'
+            f"{watcher}\nsleep 1.5 & NVFLOW_SCRIPT_PID=$!\nnvflow_watch_servers\n",
+        ],
+        env={**os.environ, "CALLS": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert "Health check failed (1/2): the policy" in result.stderr
+    assert "Health check failed (1/2): the judge" in result.stderr
+    assert "stopped answering" not in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("gym", "judges", "down_at_start", "shared"),
+    [
+        ('sleep 0.5; touch "$DOWN/judge0"; sleep 1.5', 2, (), False),
+        ('sleep 0.5; touch "$DOWN/judge0" "$DOWN/judge0.exited"; sleep 1.5', 2, (), True),
+        ("sleep 1.5", 1, (), False),
+        ("sleep 1.5", 1, ("policy",), False),
+    ],
+    ids=["one-of-two-judges-down", "one-of-two-judges-exited", "all-healthy", "never-answered-yet"],
+)
+def test_the_job_keeps_running_while_its_servers_answer(
+    tmp_path: Path, gym: str, judges: int, down_at_start: tuple[str, ...], shared: bool
+) -> None:
+    assert _run_watched(tmp_path, gym, judges, down_at_start, shared=shared)[:2] == (0, 1)
+
+
+def test_a_stop_between_startup_attempts_ends_the_script_without_another(tmp_path: Path) -> None:
+    # Gym fails before collecting; the watcher's stop lands during the pause before the retry.
+    gym = '( sleep 0.2; kill -USR1 "$PPID" ) & exit 3'
+
+    status, attempts, _stderr = _run_watched(tmp_path, gym, 1, retry_delay="1")
+
+    assert (status, attempts) == (_SERVERS_DOWN, 1)
+
+
+def test_ctrl_c_reaches_gym_and_the_script_waits_for_it_to_stop(tmp_path: Path) -> None:
+    import signal
+    import time
+
+    gym = f"trap 'sleep 0.3; touch {tmp_path}/gym-stopped; exit 130' INT\nsleep 30 & wait"
+    script, down, _attempts = _watched_script(tmp_path, gym, 1)
+    process = subprocess.Popen(
+        ["bash", "-c", script],
+        env={**os.environ, "NVFLOW_GYM_RETRY_DELAY": "0", "DOWN": str(down)},
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    try:
+        time.sleep(1)
+        os.killpg(process.pid, signal.SIGINT)
+        assert process.wait(timeout=20) == 130
+        assert (tmp_path / "gym-stopped").exists()
+    finally:
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGKILL)
+
+
+def _run_watcher_alone(script: str) -> tuple[str, float]:
+    import time
+
+    watcher = native_rollout._server_watcher(
+        "http://policy:8000/v1", [], interval=30, startup_poll=0.1
+    )
+    started = time.monotonic()
+    result = subprocess.run(
+        ["bash", "-c", f"set -euo pipefail\ncurl() {{ return 0; }}\n{watcher}\n{script}"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    return result.stdout.strip(), time.monotonic() - started
+
+
+def test_the_watcher_ends_when_its_client_is_gone() -> None:
+    # The client runs for a moment; the watcher is still waiting for its policy then.
+    output, elapsed = _run_watcher_alone(
+        "curl() { return 1; }\nsleep 0.3 & NVFLOW_SCRIPT_PID=$!\nnvflow_watch_servers\necho ended"
+    )
+
+    assert (output, elapsed < 10) == ("ended", True)
+
+
+def test_stopping_the_watcher_takes_its_sleep_with_it() -> None:
+    # Asleep for 30 s between checks; a sleep left behind would hold the output open.
+    output, elapsed = _run_watcher_alone(
+        "NVFLOW_SCRIPT_PID=$$\nnvflow_watch_servers &\nWATCH=$!\n"
+        "sleep 0.5; kill $WATCH; wait $WATCH || true\necho stopped"
+    )
+
+    assert (output, elapsed < 10) == ("stopped", True)
+
+
+def test_the_client_watches_only_the_servers_nvflow_starts(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        native_rollout,
+        "make_server_script",
+        lambda config, cluster, *, role, **kwargs: _FakeServer(role),
+    )
+    served = parse_rollout_config(
+        _config(
+            models={
+                "policy": {"deployment": "nvflow", "model": "/models/policy", "num_gpus": 4},
+                "judge": {"deployment": "nvflow", "model": "/models/judge", "num_gpus": 4},
+            }
+        )
+    )
+    hosted = parse_rollout_config(_config())
+
+    served_command = "\n".join(_rendered_commands(build_rollout_jobs(served, {}, "native")[0]))
+    hosted_command = "\n".join(_rendered_commands(build_rollout_jobs(hosted, {}, "native")[0]))
+
+    assert 'if nvflow_server_up "$NVFLOW_POLICY_URL"; then policy_misses=0;' in served_command
+    assert 'nvflow_judge_in_use 0 && nvflow_server_up "$NVFLOW_JUDGE_URL" && return 0' in (
+        served_command
+    )
+    assert "nvflow_watch_servers" not in hosted_command
+
+
+def test_without_judge_servers_each_chunk_gets_a_job_and_a_judge_of_its_own(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _label_servers(monkeypatch)
+    jobs = build_rollout_jobs(_shared_judges(num_chunks=2, dependent_jobs=0), {}, "native")
+
+    assert [job["name"] for job in jobs] == [
+        "native-job-0-collect-rollouts-group-0-attempt-0",
+        "native-job-0-collect-rollouts-group-1-attempt-0",
+        "native-job-1-analyze-rollouts",
+    ]
+    label = "job-0-collect-rollouts-group-0-attempt-0"
+    groups = _groups(jobs[0])
+    assert [group.name for group in groups] == [f"{label}-chunk-0-policy", f"{label}-judge-0"]
+    client = _inline(groups[0].commands[1])
+    assert "+judge_model.responses_api_models.vllm_model.route_around_failing_endpoints=true" in (
+        client
+    )
+    assert f".vllm_exit_judge_{label}-judge-0_" in client
+    # One judge needs no choice at startup, and one chunk waits for no other.
+    assert "nvflow_choose_judges" not in client
+    assert "_ended_" not in client
+
+
+_SERVED_MODELS: dict[str, Any] = {
+    "policy": {
+        "deployment": "nvflow",
+        "model": "/models/policy",
+        "num_gpus": 4,
+        "gym_model": {"vllm_serve_kwargs": {"tensor_parallel_size": 4}},
+    },
+    "judge": {
+        "deployment": "nvflow",
+        "model": "/models/judge",
+        "num_gpus": 2,
+        "gym_model": {"vllm_serve_kwargs": {"tensor_parallel_size": 2}},
+    },
+}
+
+
+def _shared_judges(**rollout: Any) -> native_rollout.RolloutConfig:
+    return parse_rollout_config(_config(models=deepcopy(_SERVED_MODELS), **rollout))
+
+
+class _LabeledServer(_FakeServer):
+    """A fake server whose host names the job label its port file carries."""
+
+    def __init__(self, role: str, job_label: str) -> None:
+        super().__init__(role)
+        self.job_label = job_label
+
+    def hostname_ref(self) -> str:
+        return f"{self.job_label}-host"
+
+
+def _label_servers(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        native_rollout,
+        "make_server_script",
+        lambda config, cluster, *, role, job_label, **kwargs: _LabeledServer(role, job_label),
+    )
+
+
+def _inline(command: Any) -> str:
+    inline = command.script.inline
+    return inline() if callable(inline) else str(inline)
+
+
+@pytest.mark.parametrize(
+    "judge",
+    [
+        None,
+        {"deployment": "external", "model": "judge", "base_url": "https://judge.example/v1"},
+        {
+            "deployment": "gym",
+            "model": "/models/judge",
+            "num_gpus": 2,
+            "gym_model": {
+                "return_token_id_information": False,
+                "uses_reasoning_parser": False,
+                "vllm_serve_env_vars": {"VLLM_RAY_DP_PACK_STRATEGY": "strict"},
+                "vllm_serve_kwargs": {
+                    "data_parallel_size": 1,
+                    "tensor_parallel_size": 2,
+                    "pipeline_parallel_size": 1,
+                },
+            },
+        },
+    ],
+    ids=["no-judge", "hosted", "gym-deployed"],
+)
+def test_judge_servers_is_ignored_without_a_judge_nvflow_serves(
+    judge: dict[str, Any] | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    models: dict[str, Any] = {"policy": deepcopy(_SERVED_MODELS["policy"])}
+    if judge is not None:
+        models["judge"] = judge
+    details: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        native_rollout.console, "detail", lambda label, value: details.append((label, str(value)))
+    )
+    _label_servers(monkeypatch)
+
+    params = parse_rollout_config(
+        _config(models=models, num_chunks=2, dependent_jobs=0, judge_servers=1)
+    )
+    jobs = native_rollout.rollout_operation(params, "local", "native")
+
+    assert [job["name"] for job in jobs] == [
+        "native-job-0-collect-rollouts-chunk-0-attempt-0",
+        "native-job-0-collect-rollouts-chunk-1-attempt-0",
+        "native-job-1-analyze-rollouts",
+    ]
+    assert ("Judges", "judge_servers ignored: NVFlow serves no judge here") in details
+
+
+@pytest.mark.parametrize("value", [0, -1, True, "2", 1.5])
+def test_judge_servers_is_a_positive_integer(value: object) -> None:
+    with pytest.raises(NativeRolloutConfigError, match="judge_servers' must be a positive integer"):
+        _shared_judges(judge_servers=value)
+
+
+def test_sharing_judges_keeps_the_rollouts_fingerprints() -> None:
+    alone = _shared_judges(num_chunks=4)
+    shared = _shared_judges(num_chunks=4, judge_servers=2)
+
+    assert (alone.judge_servers, shared.judge_servers) == (None, 2)
+    assert native_rollout._rollout_checks(alone) == native_rollout._rollout_checks(shared)
+    assert native_rollout._nvflow_settings_sha256(alone) == native_rollout._nvflow_settings_sha256(
+        shared
+    )
+
+
+@pytest.mark.parametrize(
+    ("chunks", "judges", "expected"),
+    [
+        (5, 2, [((0, 1, 2), 1), ((3, 4), 1)]),
+        (10, 2, [((0, 1, 2, 3, 4), 1), ((5, 6, 7, 8, 9), 1)]),
+        (24, 6, [(tuple(range(start, start + 4)), 1) for start in range(0, 24, 4)]),
+        (2, 4, [((0,), 2), ((1,), 2)]),
+        (3, 5, [((0,), 2), ((1,), 2), ((2,), 1)]),
+    ],
+)
+def test_chunks_share_their_judges_in_the_fewer_of_k_and_n_jobs(
+    chunks: int, judges: int, expected: list[tuple[tuple[int, ...], int]]
+) -> None:
+    params = _shared_judges(num_chunks=chunks, judge_servers=judges)
+
+    groups = native_rollout._rollout_groups(params, list(range(chunks)))
+
+    assert [(group.chunks, group.judges) for group in groups] == expected
+
+
+@pytest.mark.parametrize(
+    ("left", "expected"),
+    [
+        ([1, 5, 6, 9], [((1, 5, 6, 9), 1)]),
+        (list(range(8, 16)), [((8, 9, 10, 11), 1), ((12, 13, 14, 15), 1)]),
+        ([], []),
+    ],
+)
+def test_a_relaunch_scales_the_judges_with_the_chunks_left(
+    left: list[int], expected: list[tuple[tuple[int, ...], int]]
+) -> None:
+    params = _shared_judges(num_chunks=24, judge_servers=6)
+
+    groups = native_rollout._rollout_groups(params, left)
+
+    assert [(group.chunks, group.judges) for group in groups] == expected
+
+
+def test_chunks_that_share_a_judge_run_in_one_job_with_their_policies(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _label_servers(monkeypatch)
+    jobs = build_rollout_jobs(
+        _shared_judges(num_chunks=5, judge_servers=2), {}, "native", ["prepare-exp"]
+    )
+
+    assert [job["name"] for job in jobs] == [
+        "native-job-0-collect-rollouts-group-0-attempt-0",
+        "native-job-0-collect-rollouts-group-0-attempt-1",
+        "native-job-0-collect-rollouts-group-1-attempt-0",
+        "native-job-0-collect-rollouts-group-1-attempt-1",
+        "native-job-1-analyze-rollouts",
+    ]
+    assert jobs[0]["dependencies"] == ["prepare-exp"]
+    assert jobs[1]["dependencies"] == [jobs[0]]
+    assert jobs[4]["dependencies"] == [jobs[1], jobs[3]]
+    label = "job-0-collect-rollouts-group-0-attempt-0"
+    first = _groups(jobs[0])
+    assert [group.name for group in first] == [
+        f"{label}-chunk-0-policy",
+        f"{label}-chunk-1-policy",
+        f"{label}-chunk-2-policy",
+        f"{label}-judge-0",
+    ]
+    assert [group.hardware.num_gpus for group in first] == [4, 4, 4, 2]
+    assert [[command.name for command in group.commands] for group in first][:2] == [
+        [f"{label}-chunk-0-policy", f"{label}-chunk-0-client"],
+        [f"{label}-chunk-1-policy", f"{label}-chunk-1-client"],
+    ]
+    assert {group.log_dir for group in first} == {
+        "/outputs/collect/finance/jobs/job-0-collect-rollouts/groups/group-0/attempts/attempt-0/logs"
+    }
+    assert all(
+        group.hardware.sbatch_kwargs["dependency_type"] == "afterany" for group in _groups(jobs[1])
+    )
+
+
+def test_each_client_reaches_its_own_policy_and_its_jobs_judge(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _label_servers(monkeypatch)
+    [first, *_rest] = build_rollout_jobs(
+        _shared_judges(num_chunks=3, judge_servers=1, dependent_jobs=0), {}, "native"
+    )
+    label = "job-0-collect-rollouts-group-0-attempt-0"
+    groups = _groups(first)
+    client = _inline(groups[1].commands[1])
+    policy = _inline(groups[1].commands[0])
+    judge = _inline(groups[3].commands[0])
+
+    assert f'POLICY_HOST="{label}-chunk-1-host"' in client
+    assert f'JUDGE_HOST="{label}-judge-0-host"' in client
+    assert f".vllm_port_policy_{label}-chunk-1_" in client
+    assert f".vllm_port_judge_{label}-judge-0_" in client
+    assert '"+judge_model.responses_api_models.vllm_model.base_url=${NVFLOW_JUDGE_URL}"' in client
+    # The same on every launch, so a relaunch that regroups the chunks can resume them.
+    assert (
+        "+judge_model.responses_api_models.vllm_model.route_around_failing_endpoints=true" in client
+    )
+    # With one judge, a call keeps retrying it, as without route-around.
+    assert "+judge_model.responses_api_models.vllm_model.endpoint_connection_retries=null" in client
+    assert "nvflow_choose_judges" not in client
+    # The client watches its own policy's and the judge's exit files.
+    assert f".vllm_exit_policy_{label}-chunk-1_" in client
+    assert f".vllm_exit_judge_{label}-judge-0_" in client
+    # The client of a chunk that has ended waits for the other two before it exits.
+    assert ".chunk_0_ended_" in client and ".chunk_2_ended_" in client
+    # A finished chunk's policy keeps its step; the judge stops once every chunk is done.
+    assert "policy server idles until the job ends" in policy
+    assert judge.count("chunks/chunk-") > policy.count("chunks/chunk-")
+    # Each server records its exit and keeps its step, so the job carries on.
+    assert f".vllm_exit_policy_{label}-chunk-1_" in policy
+    assert "Chunk 1's policy exited with status" in policy
+    assert f".vllm_exit_judge_{label}-judge-0_" in judge
+    assert "Judge 0 exited with status" in judge
+
+
+def test_a_chunk_with_several_judges_spreads_its_rollouts_across_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _label_servers(monkeypatch)
+    [first, second, _analysis] = build_rollout_jobs(
+        _shared_judges(num_chunks=2, judge_servers=4, dependent_jobs=0), {}, "native"
+    )
+    label = "job-0-collect-rollouts-group-0-attempt-0"
+    groups = _groups(first)
+    client = _inline(groups[0].commands[1])
+
+    assert [group.name for group in groups] == [
+        f"{label}-chunk-0-policy",
+        f"{label}-judge-0",
+        f"{label}-judge-1",
+    ]
+    assert len(_groups(second)) == 3
+    assert f'JUDGE_0_HOST="{label}-judge-0-host"' in client
+    assert f'JUDGE_1_HOST="{label}-judge-1-host"' in client
+    assert 'NVFLOW_JUDGE_URLS="[$NVFLOW_JUDGE_0_URL,$NVFLOW_JUDGE_1_URL]"' in client
+    assert '"+judge_model.responses_api_models.vllm_model.base_url=${NVFLOW_JUDGE_URLS}"' in client
+    assert "+judge_model.responses_api_models.vllm_model.route_around_failing_endpoints=true" in (
+        client
+    )
+    assert "endpoint_connection_retries" not in client
+    for index in (0, 1):
+        assert (
+            f'nvflow_judge_in_use {index} && nvflow_server_up "$NVFLOW_JUDGE_{index}_URL" && return 0'
+            in client
+        )
+    # Gym starts with the judges that answered, waiting for the first as long as for any model.
+    assert "nvflow_choose_judges" in client
+    assert "[ $((SECONDS - started)) -lt 3600 ]" in client
+    assert "_ended_" not in client
+    assert "Judge 0 exited with status" in _inline(groups[1].commands[0])
+    assert "idles until the job ends" not in _inline(groups[0].commands[0])
+
+    config = _config(models=deepcopy(_SERVED_MODELS), num_chunks=2, judge_servers=4)
+    config["environments"]["finance"]["gym"] = {"model_endpoint_readiness_timeout_seconds": 7200}
+    [first, *_] = build_rollout_jobs(parse_rollout_config(config), {}, "native")
+    assert "[ $((SECONDS - started)) -lt 7200 ]" in _inline(_groups(first)[0].commands[1])
+
+
+def test_a_judge_setting_for_route_around_wins(monkeypatch: pytest.MonkeyPatch) -> None:
+    _label_servers(monkeypatch)
+    models = deepcopy(_SERVED_MODELS)
+    models["judge"]["gym_model"]["route_around_failing_endpoints"] = False
+    params = parse_rollout_config(
+        _config(models=models, num_chunks=1, judge_servers=2, dependent_jobs=0)
+    )
+
+    client = _inline(_groups(build_rollout_jobs(params, {}, "native")[0])[0].commands[1])
+
+    assert "vllm_model.route_around_failing_endpoints=false" in client
+    assert "route_around_failing_endpoints=true" not in client
+
+
+def test_a_relaunch_runs_only_the_chunks_left(monkeypatch: pytest.MonkeyPatch) -> None:
+    _label_servers(monkeypatch)
+    params = _shared_judges(num_chunks=6, judge_servers=2, dependent_jobs=0)
+
+    jobs = build_rollout_jobs(params, {}, "native", completed_chunks=frozenset({0, 1, 2, 4}))
+
+    [collect] = [job for job in jobs if job["role"] == "collect-rollouts"]
+    assert [group.name.split("attempt-0-")[1] for group in _groups(collect)] == [
+        "chunk-3-policy",
+        "chunk-5-policy",
+        "judge-0",
+    ]
+
+
+def _wait_for_the_other_chunk(script: str, markers: Path, env: dict[str, str]) -> int:
+    """Run a client of chunk 0 of a job with chunk 1, and return its status once chunk 1 ends."""
+    import time
+
+    process = subprocess.Popen(
+        ["bash", "-c", script],
+        env={**os.environ, "SLURM_JOB_ID": "7", **env},
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        deadline = time.monotonic() + 20
+        while not (markers / ".chunk_0_ended_7_0").exists() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        time.sleep(0.5)
+        assert process.poll() is None
+        (markers / ".chunk_1_ended_7_0").touch()
+        return process.wait(timeout=30)
+    finally:
+        process.kill()
+
+
+@pytest.mark.parametrize(
+    "status", [0, _CHUNK_STOPPED, 3], ids=["done", "policy-gone", "client-failed"]
+)
+def test_a_client_whose_chunk_ended_waits_for_the_other_chunks_of_its_job(
+    tmp_path: Path, status: int
+) -> None:
+    script = native_rollout._finish_together(
+        f"exit {status}", 0, (0, 1), str(tmp_path), poll_seconds=0.1
+    )
+
+    assert _wait_for_the_other_chunk(script, tmp_path, {}) == status
+
+
+def test_a_chunk_whose_policy_stops_answering_waits_while_the_others_run(tmp_path: Path) -> None:
+    watched, down, _attempts = _watched_script(
+        tmp_path, 'sleep 0.5; touch "$DOWN/policy"; exec sleep 30', 1, shared=True
+    )
+    script = native_rollout._finish_together(watched, 0, (0, 1), str(tmp_path), poll_seconds=0.1)
+
+    assert _wait_for_the_other_chunk(script, tmp_path, {"DOWN": str(down)}) == _CHUNK_STOPPED
+
+
+def test_a_chunk_whose_gym_never_starts_waits_while_the_others_run(tmp_path: Path) -> None:
+    # As when Gym gives up on a policy that never answers, on every startup attempt.
+    watched, down, attempts = _watched_script(tmp_path, "exit 1", 1, shared=True)
+    script = native_rollout._finish_together(watched, 0, (0, 1), str(tmp_path), poll_seconds=0.1)
+
+    env = {"DOWN": str(down), "NVFLOW_GYM_RETRY_DELAY": "0"}
+    assert _wait_for_the_other_chunk(script, tmp_path, env) == 1
+    assert attempts.read_text().strip() == str(native_rollout.GYM_STARTUP_ATTEMPTS)
+
+
+@pytest.mark.parametrize("status", [75, 76], ids=["incomplete-evaluation", "no-retry-helps"])
+def test_gyms_own_exit_statuses_end_only_the_chunk(tmp_path: Path, status: int) -> None:
+    # Gym exits 75 for an evaluation it could not finish and 76 when another attempt
+    # cannot help; neither means the job's judges are gone.
+    script = native_rollout._finish_together(
+        f"exit {status}", 0, (0, 1), str(tmp_path), poll_seconds=0.1
+    )
+
+    assert _wait_for_the_other_chunk(script, tmp_path, {}) == status
+
+
+@pytest.mark.parametrize(
+    ("client", "engine", "status"),
+    [(f"exit {_SERVERS_DOWN}", "", _SERVERS_DOWN), ("exit 130", "", 130), ("exit 3", "ray", 3)],
+    ids=["judges-gone", "ctrl-c", "ray"],
+)
+def test_a_client_ends_without_waiting_when_its_judges_are_gone_or_it_runs_on_ray(
+    tmp_path: Path, client: str, engine: str, status: int
+) -> None:
+    script = native_rollout._finish_together(client, 0, (0, 1), str(tmp_path), poll_seconds=0.1)
+
+    result = subprocess.run(
+        ["bash", "-c", script],
+        env={**os.environ, "NVFLOW_ENGINE": engine},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+    assert result.returncode == status
+    assert not list(tmp_path.iterdir())
+
+
+def test_a_server_that_exits_records_it_and_keeps_its_step_on_slurm_only(tmp_path: Path) -> None:
+    import signal
+    import time
+
+    from nvflow.integrations.nemo_gym.job_scripts import make_server_script, server_exit_file
+
+    # NVFlow's real server script; outside a container its server command fails at once.
+    server = make_server_script(
+        {"model_path": "/models/judge", "num_gpus": 2},
+        {"executor": "slurm", "containers": {"vllm": "image"}, "mounts": ["/models:/models"]},
+        role="judge",
+        log_dir=str(tmp_path),
+        job_label="lbl",
+    )
+    native_rollout._stay_up(server, server_exit_file(str(tmp_path), "judge", "lbl"), "Judge 1")
+    clean = {key: value for key, value in os.environ.items() if key != "NVFLOW_ENGINE"}
+    env = {**clean, "SLURM_JOB_ID": "7"}
+    on_ray = subprocess.run(
+        ["bash", "-c", server.inline],
+        env={**env, "NVFLOW_ENGINE": "ray"},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    exit_file = tmp_path / ".vllm_exit_judge_lbl_7_0.txt"
+    assert on_ray.returncode != 0 and exit_file.exists()
+    exit_file.unlink()
+    log = tmp_path / "judge.log"
+    with log.open("w") as stderr:
+        on_slurm = subprocess.Popen(
+            ["bash", "-c", server.inline],
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=stderr,
+            start_new_session=True,
+        )
+    try:
+        deadline = time.monotonic() + 30
+        while not exit_file.exists() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        time.sleep(0.5)
+        assert on_slurm.poll() is None
+    finally:
+        # Slurm ends the whole step, its idle sleep included.
+        os.killpg(on_slurm.pid, signal.SIGKILL)
+        on_slurm.wait(timeout=30)
+
+    assert exit_file.exists()
+    assert "Judge 1 exited with status" in log.read_text()
+
+
+def test_a_server_clears_an_earlier_runs_exit_file_before_it_starts(tmp_path: Path) -> None:
+    exit_file = tmp_path / ".vllm_exit_judge_lbl__0.txt"
+    exit_file.touch()
+    server = _FakeServer("judge")
+    server.set_inline(f'[ -e "{exit_file}" ] && echo stale || echo fresh; (exit 3)')
+    native_rollout._stay_up(server, str(exit_file), "Judge 0")
+
+    result = subprocess.run(
+        ["bash", "-c", server.inline],
+        env={**os.environ, "NVFLOW_ENGINE": "ray"},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+    assert result.stdout.strip() == "fresh"
+    assert result.returncode == 3
+    assert exit_file.exists()
+
+
+def _choose(
+    tmp_path: Path, silent: tuple[str, ...], exited: tuple[str, ...] = ()
+) -> tuple[subprocess.CompletedProcess[str], float]:
+    import time
+
+    down = tmp_path / "down"
+    down.mkdir()
+    for host in silent:
+        (down / host).touch()
+    for host in exited:
+        (down / f"{host}.exited").touch()
+    urls = ["$NVFLOW_JUDGE_0_URL", "$NVFLOW_JUDGE_1_URL"]
+    script = (
+        "set -euo pipefail\n"
+        + _CURL_FAKE
+        + "NVFLOW_JUDGE_0_URL=http://judge0:8000/v1 NVFLOW_JUDGE_1_URL=http://judge1:8000/v1\n"
+        + native_rollout._server_watcher(None, urls)
+        + "\n"
+        + native_rollout._choose_judges(
+            # bash counts whole seconds, so each wait may end up to a second early.
+            urls,
+            [f"{down}/judge0.exited", f"{down}/judge1.exited"],
+            grace=2,
+            limit=3,
+            poll=0.1,
+        )
+        + '\necho "judges=$NVFLOW_JUDGE_URLS;$NVFLOW_JUDGES_IN_USE"\n'
+    )
+    started = time.monotonic()
+    result = subprocess.run(
+        ["bash", "-c", script],
+        env={**os.environ, "DOWN": str(down)},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    return result, time.monotonic() - started
+
+
+@pytest.mark.parametrize(
+    ("silent", "exited", "judges", "watched", "waits"),
+    [
+        ((), (), "[http://judge0:8000/v1,http://judge1:8000/v1]", "0 1", False),
+        (("judge1",), (), "[http://judge0:8000/v1]", "0", True),
+        (("judge1",), ("judge1",), "[http://judge0:8000/v1]", "0", False),
+    ],
+    ids=["both-answer", "one-silent", "one-exited"],
+)
+def test_gym_starts_with_the_judges_that_answered(
+    tmp_path: Path,
+    silent: tuple[str, ...],
+    exited: tuple[str, ...],
+    judges: str,
+    watched: str,
+    waits: bool,
+) -> None:
+    result, elapsed = _choose(tmp_path, silent, exited)
+
+    assert result.returncode == 0
+    gym_judges, watched_judges = result.stdout.strip().split(";")
+    assert (gym_judges, watched_judges.split()) == (f"judges={judges}", watched.split())
+    # A silent judge gets the grace period; an exited one doesn't.
+    assert (elapsed >= 1) == waits
+
+
+def test_a_judge_left_out_at_startup_does_not_keep_the_job_going(tmp_path: Path) -> None:
+    # Gym starts with judge0 alone; judge1 answering later doesn't count once judge0 exits.
+    status, _attempts, stderr = _run_watched(
+        tmp_path,
+        'rm "$DOWN/judge1"; touch "$DOWN/judge0.exited"; exec sleep 30',
+        2,
+        ("judge1",),
+        shared=True,
+        choose=True,
+    )
+
+    assert status == _SERVERS_DOWN
+    assert "every judge exited; ending the job" in stderr
+
+
+@pytest.mark.parametrize(
+    ("exited", "waits"), [((), True), (("judge0", "judge1"), False)], ids=["silent", "exited"]
+)
+def test_a_job_whose_judges_never_answer_ends(
+    tmp_path: Path, exited: tuple[str, ...], waits: bool
+) -> None:
+    result, elapsed = _choose(tmp_path, ("judge0", "judge1"), exited)
+
+    assert result.returncode == _SERVERS_DOWN
+    assert "No judge answered" in result.stderr
+    assert (elapsed >= 2) == waits
+    assert elapsed < 10
 
 
 def _start_aggregate_environment(tmp_path: Path, start: str) -> tuple[int, int, str]:

@@ -307,11 +307,21 @@ Each chunk:
 `num_chunks` is NVFlow's outer Slurm parallelism. `num_repeats` remains inside
 Gym, so adding repeats does not multiply endpoint deployments.
 
+A chunk's client watches the policy and judge servers NVFlow starts for it,
+with the health check GRPO training uses: `/health` every two minutes, where a
+check that gets no answer in 60 seconds fails. The checks count once every server
+it watches has answered, the policy's apart from the judges'. After five failed checks in a
+row of every judge, the client stops Gym and exits with status 91; after five of
+its policy, with status 92, or 91 if the judges reach five at the same check.
+NVFlow's statuses are apart from Gym's own. Either way the next follow-up job, if
+any, resumes the chunk. That catches a server that hangs as well as one that
+exits. Hosted and Gym-deployed models are not watched.
+
 The fingerprint covers what can change an answer: the input and its split,
 repeats, prompts, tools, containers, sampling, Gym settings, and each model, how
 it loads its weights, and how it generates. A resumed run keeps its answers when
 only how they are produced changes: `num_samples_in_parallel`, `dependent_jobs`,
-a server's GPUs and nodes, the vLLM settings that size and schedule it
+`judge_servers`, a server's GPUs and nodes, the vLLM settings that size and schedule it
 (parallelism, batching and memory, compilation and CUDA graphs, prefix caching
 and chunked prefill, autotuning, and logging), `vllm_serve_env_vars`, and
 `model_endpoint_readiness_timeout_seconds`. A rejudge follows the same rule.
@@ -336,9 +346,65 @@ NVFlow defaults an omitted Slurm dependency type to `afterok`. When
 `dependent_jobs > 0`, it overrides only continuation attempts and their
 analyze job to `afterany`, allowing resume after a timeout while keeping the
 first attempt fail-closed against prior stages. The analyze job also uses
-`afterany` when a chunk's job has more than one group, such as a judge served
-beside the policy: such a job ends CANCELLED even when it succeeds, and the
+`afterany` when a collection job has more than one group, such as judges served
+beside the policies: such a job ends CANCELLED even when it succeeds, and the
 analyze job checks each chunk's completion itself.
+
+### Chunks that share judges
+
+A judge NVFlow starts (`models.judge.deployment: nvflow`) is shared by the
+chunks: `rollout.judge_servers: N` starts N judges, and unset starts one per
+chunk. With K chunks, NVFlow plans the fewer of K and N jobs, each with an even
+share of the chunks and the judges. Every chunk keeps its own policy server,
+with its Gym client on the policy's nodes, and sends its judge calls to its
+job's judges. With more than one, Gym spreads a client's rollouts across them,
+starting with the judges that answer within 10 minutes of the first, and moves
+them off a judge that fails; the job ends if none of them answers within the
+environment's `model_endpoint_readiness_timeout_seconds`, or an hour without
+it. An environment whose judge is hosted or Gym-deployed ignores
+`judge_servers`, since NVFlow starts no server to share, and the plan says so.
+A judge that needs more capacity can also be made bigger instead: more nodes
+(`server_nodes`) and vLLM's `data_parallel_size` serve several copies behind
+one address.
+
+| Chunks, judges | Jobs | Each job |
+|---|---|---|
+| 4, unset | 4 | 1 policy server and 1 judge |
+| 10, 2 | 2 | 5 policy servers and 1 judge |
+| 5, 2 | 2 | 3 policy servers and 1 judge, then 2 and 1 |
+| 2, 5 | 2 | 1 policy server and 3 judges, then 1 and 2 |
+
+A job ends only when what all of it depends on is gone; any other server that
+stops, or a Gym client that fails, takes only its own share with it:
+
+| Job | One policy server stops | One judge stops |
+|---|---|---|
+| Several policy servers, 1 judge | its chunk stops; the others carry on | the job ends |
+| 1 policy server, several judges | the job ends | Gym reroutes; the job carries on |
+
+nemo-run's batch script ends a job about 20 to 40 seconds after any of its steps
+ends, so a server's step stays up, idle, after its server exits, and records the
+exit, which the clients act on within about 15 seconds. A chunk that is done,
+whose policy is gone, or whose Gym client fails waits for the job's other
+chunks, so a policy that never answers
+at startup stops only its chunk once Gym gives up on it. The job's next
+follow-up job resumes every chunk left, with the same chunks and judges, so a
+done chunk's policy idles there. A Gym client that hangs while its servers
+answer holds its job until the time limit. Running the stage again regroups
+only the chunks left and starts judges in proportion, at least one: 4 chunks
+left from 24 chunks and 6 judges run in one job with one judge. Gym's
+route-around is on in every job with a judge, one included, so a chunk resumes
+in whatever job it lands, and `judge_servers` can change between launches. With
+several judges, a judge call that cannot connect fails after Gym's 8 retries, a
+few seconds, so its session can move to another judge. With one there is
+nowhere to move it, so the call keeps retrying the judge without limit, as
+without route-around: a judge that dies ends the job, and the follow-up job
+grades the call again. Gym refuses to resume a run whose chunks NVFlow
+collected before route-around was on; finish such runs first or start them
+fresh.
+With a hosted policy, every client runs beside the job's first judge. On a
+supplied Ray cluster each server is its own Ray Job: a judge stops after the
+last of its clients ends, and a client that fails does not stop the others.
 
 ### Job 1: analyze rollouts
 
@@ -608,11 +674,12 @@ under the logical job that produced it:
 ├── train.jsonl                       # selected training dataset
 └── jobs/
     ├── job-0-collect-rollouts/
-    │   └── chunks/chunk-N/
-    │       ├── outputs/
-    │       ├── attempts/attempt-N/logs/
-    │       ├── manifest.json
-    │       └── completion.json
+    │   ├── chunks/chunk-N/
+    │   │   ├── outputs/
+    │   │   ├── attempts/attempt-N/logs/            # without a judge NVFlow serves
+    │   │   ├── manifest.json
+    │   │   └── completion.json
+    │   └── groups/group-N/attempts/attempt-N/logs/   # with one
     ├── job-1-analyze-rollouts/
     │   ├── outputs/
     │   ├── analysis/{evaluation,blade,compare}/

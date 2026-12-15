@@ -259,7 +259,8 @@ outputs/finance/demo/workflow-5-grpo/
     │       ├── train.jsonl              # Selected training data
     │       └── jobs/
     │           ├── job-0-collect-rollouts/
-    │           │   └── chunks/chunk-N/  # Per-chunk rollouts; logs in attempts/attempt-*/logs/
+    │           │   ├── chunks/chunk-N/  # Per-chunk rollouts; logs in attempts/attempt-*/logs/
+    │           │   └── groups/group-N/  # The logs instead, when NVFlow serves the judge
     │           ├── job-1-analyze-rollouts/
     │           │   ├── outputs/         # rollouts.jsonl, rollouts_reward_profiling.jsonl,
     │           │   │                    # quality_summary.json, rollout_verdicts.jsonl
@@ -515,8 +516,9 @@ above 1 requires `policy.sequence_packing.enabled: true`, which the config sets.
 # Check your queued and running jobs
 uv run nvflow status --cluster my_cluster
 
-# View rollout logs, one per chunk and attempt (replace {env_name} with your environment)
-tail -f $MODEL_DIR/step-5-collect-rollouts/{env_name}/jobs/job-0-collect-rollouts/chunks/chunk-*/attempts/attempt-*/logs/*.log
+# View rollout logs (replace {env_name} with your environment): under chunks/chunk-N/,
+# or groups/group-N/ when NVFlow serves the judge
+tail -f $MODEL_DIR/step-5-collect-rollouts/{env_name}/jobs/job-0-collect-rollouts/*/*/attempts/attempt-*/logs/*.log
 
 # View training logs
 tail -f $MODEL_DIR/step-8-training/{env_name}/grpo-*/training-logs/ray-*-job.log
@@ -526,7 +528,7 @@ tail -f $MODEL_DIR/step-8-training/{env_name}/grpo-*/training-logs/ray-*-job.log
 
 **vLLM server fails to start:**
 - Check GPU availability: `sinfo -p interactive`
-- Review rollout logs: `cat $MODEL_DIR/step-5-collect-rollouts/{env_name}/jobs/job-0-collect-rollouts/chunks/chunk-*/attempts/attempt-*/logs/*.log`
+- Review rollout logs: `cat $MODEL_DIR/step-5-collect-rollouts/{env_name}/jobs/job-0-collect-rollouts/*/*/attempts/attempt-*/logs/*.log`
 - Ensure `tensor_parallel_size` doesn't exceed available GPUs
 
 **All rewards are 0.0 or 1.0:**
@@ -863,6 +865,13 @@ the sum of both `num_gpus` values. Gym creates independent
 NVFlow validates that each role's TP × PP × DP topology equals its declared
 GPU count. NVFlow-deployed endpoints retain separate heterogeneous resource
 groups.
+
+Beside one chunk's policy, a judge NVFlow serves often has little to do.
+`rollout.judge_servers` lets the chunks share fewer judges: `num_chunks: 8` with
+`judge_servers: 2` runs two jobs, each with four policy servers and one judge.
+vals11-rl's profile runs its 15 chunks on two judges, since one judge served
+eight of its policies with nothing waiting. See [chunks that share
+judges](../../../../docs/platform/integrations/nemo-gym-data-plane.md#chunks-that-share-judges).
 
 `gym_model` is passed through using Gym's field names for every deployment;
 NVFlow only adds the role/type/URL envelope. Gym-deployed model stdout/stderr is

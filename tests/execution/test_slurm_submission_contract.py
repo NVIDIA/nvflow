@@ -289,7 +289,9 @@ def test_chunked_generation_steps_end_with_their_own_merge_job(
         assert any(f"{name}-merge" in (call["kwargs"].get("run_after") or ()) for call in calls)
 
 
-_HET_HOST = re.compile(r'(POLICY|JUDGE)_HOST="\$\{SLURM_MASTER_NODE_HET_GROUP_(\d+):-localhost\}"')
+_HET_HOST = re.compile(
+    r'(POLICY|JUDGE(?:_\d+)?)_HOST="\$\{SLURM_MASTER_NODE_HET_GROUP_(\d+):-localhost\}"'
+)
 
 
 @pytest.mark.parametrize(
@@ -315,9 +317,42 @@ def test_heterogeneous_clients_reach_their_own_server_groups(
         assert "${SLURM_MASTER_NODE:-127.0.0.1}" not in commands, task.name
         roles = [resource.role for resource in task.resources]
         for server, index in _HET_HOST.findall(commands):
-            assert roles[int(index)].endswith(f"-{server.lower()}"), (task.name, server, roles)
+            # JUDGE is a client's only judge; JUDGE_<n> its judge n.
+            role = "policy" if server == "POLICY" else f"judge-{server.partition('_')[2] or 0}"
+            assert roles[int(index)].endswith(f"-{role}"), (task.name, server, roles)
             references += 1
     assert references
+
+
+def test_chunks_sharing_a_judge_reach_their_own_policy_and_the_shared_judge(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import nvflow.integrations.nemo_gym.native_rollout as native_rollout
+
+    parse = native_rollout.parse_rollout_config
+    monkeypatch.setattr(
+        native_rollout,
+        "parse_rollout_config",
+        lambda config, **kwargs: replace(parse(config, **kwargs), judge_servers=1),
+    )
+    _definition, _resolved, graph = _plan(
+        "projects/finance/workflows/eval/smoke.yaml", tmp_path, monkeypatch
+    )
+
+    shared = [task for task in graph.tasks if "-collect-rollouts-group-" in task.name]
+    assert shared
+    for task in shared:
+        roles = [resource.role for resource in task.resources]
+        clients = [command for command in task.commands if command.role.endswith("-client")]
+        assert len(clients) == 2, task.name
+        for client in clients:
+            hosts = {
+                server: roles[int(index)] for server, index in _HET_HOST.findall(client.command)
+            }
+            assert hosts == {"POLICY": client.group, "JUDGE": roles[-1]}, (task.name, hosts)
+            assert client.group.endswith("-policy")
+            assert roles[-1].endswith("-judge-0")
 
 
 def test_grpo_managed_judge_lifecycle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

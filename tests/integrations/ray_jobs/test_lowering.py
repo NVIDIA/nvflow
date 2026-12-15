@@ -106,6 +106,91 @@ def test_heterogeneous_group_lowers_to_service_and_client_jobs() -> None:
     assert downstream.dependencies == (DependencyPlan(client.task_id),)
 
 
+def test_clients_sharing_a_judge_wait_for_their_own_policy_and_the_judge() -> None:
+    def service(name: str, group: str) -> CommandPlan:
+        return CommandPlan(
+            f"serve {name}",
+            "vllm",
+            role=name,
+            group=group,
+            kind="service",
+            readiness="after_start",
+            runtime_role="vllm",
+        )
+
+    def client(name: str, group: str) -> CommandPlan:
+        return CommandPlan(
+            f"gym eval run {name}",
+            "nemo-gym",
+            role=name,
+            group=group,
+            runtime_role="nemo-gym",
+            ray_application=True,
+        )
+
+    source = TaskPlan(
+        task_id="rollout.0",
+        stage="rollout",
+        name="rollout",
+        operation="nemo_skills.pipeline",
+        commands=(
+            service("policy-0", "chunk-0"),
+            client("client-0", "chunk-0"),
+            service("policy-1", "chunk-1"),
+            client("client-1", "chunk-1"),
+            service("judge", "judge-0"),
+        ),
+        resources=tuple(
+            ResourceRequest(role=role, gpus_per_node=4)
+            for role in ("chunk-0", "chunk-1", "judge-0")
+        ),
+    )
+    analyze = TaskPlan(
+        task_id="rollout.1",
+        stage="rollout",
+        name="analyze",
+        operation="shell",
+        commands=(CommandPlan("python analyze.py", "nemo-gym", runtime_role="nemo-gym"),),
+        dependencies=(DependencyPlan("rollout.0"),),
+    )
+    graph = ExecutionGraph(
+        execution_version=1,
+        project="project",
+        workflow="workflow",
+        target="ray",
+        engine="ray",
+        target_fingerprint="sha256:target",
+        stages=(
+            StageExecution(
+                stage="rollout",
+                tasks=(source, analyze),
+                implementation=_implementation(),
+            ),
+        ),
+    )
+
+    policy_0, client_0, policy_1, client_1, judge, downstream = lower_execution_graph(graph).tasks
+
+    assert client_0.dependencies == (
+        DependencyPlan(policy_0.task_id, condition="after_ready"),
+        DependencyPlan(judge.task_id, condition="after_ready"),
+    )
+    assert client_1.dependencies == (
+        DependencyPlan(policy_1.task_id, condition="after_ready"),
+        DependencyPlan(judge.task_id, condition="after_ready"),
+    )
+    assert [plan.consumer_task_id for plan in policy_1.services] == [client_1.task_id]
+    assert [plan.consumer_task_id for plan in judge.services] == [
+        client_0.task_id,
+        client_1.task_id,
+    ]
+    assert client_1.resources[0].gpus_per_node == 0
+    assert downstream.dependencies == (
+        DependencyPlan(client_0.task_id),
+        DependencyPlan(client_1.task_id),
+    )
+
+
 def test_declared_service_readiness_and_consumer_survive_lowering() -> None:
     training = TaskPlan(
         task_id="training.0",

@@ -15,9 +15,9 @@
 """Shared NeMo-Gym job-script builders."""
 
 import shlex
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NamedTuple
 
 from nemo_skills.pipeline.utils.scripts import BaseJobScript, ServerScript
 
@@ -68,6 +68,11 @@ def _slurm_vllm_port_file(log_dir: str, role: str, job_label: str = "") -> str:
     """
     suffix = f"_{job_label}" if job_label else ""
     return f"{log_dir}/.vllm_port_{role}{suffix}_${{SLURM_JOB_ID}}_${{SLURM_RESTART_COUNT:-0}}.txt"
+
+
+def server_exit_file(log_dir: str, role: str, job_label: str) -> str:
+    """Return the file a server's step writes when the server exits, for one run of one job."""
+    return f"{log_dir}/.vllm_exit_{role}_{job_label}_${{SLURM_JOB_ID:-}}_${{SLURM_RESTART_COUNT:-0}}.txt"
 
 
 def _wrap_server_with_dynamic_port(
@@ -127,33 +132,30 @@ def _wrap_server_with_dynamic_port(
     )
 
 
-def _build_port_read_preamble(
-    log_dir: str,
-    job_label: str,
-    *,
-    policy_host: str | None = None,
-    judge_host: str | None = None,
-) -> str:
-    """Build bash preamble that sets ``<ROLE>_HOST`` and ``<ROLE>_PORT`` per managed server.
+class ServerAddress(NamedTuple):
+    """A managed server whose host and port a client reads."""
 
-    *policy_host* and *judge_host* are the servers' direct-Slurm hostname
-    references; supplied Ray reads the host each service publishes instead.
-    Returns empty string if neither server is present.
+    # Prefix of the <variable>_HOST and <variable>_PORT the client sets.
+    variable: str
+    label: str
+    role: str
+    job_label: str
+    # The server's direct-Slurm hostname reference.
+    host: str
+
+
+def _read_server_addresses(log_dir: str, servers: Sequence[ServerAddress]) -> str:
+    """Build bash preamble that sets ``<variable>_HOST`` and ``<variable>_PORT`` per server.
+
+    Direct Slurm reads each server's port file and takes its hostname reference;
+    supplied Ray reads the host each service publishes instead. Returns an empty
+    string without servers.
     """
-    servers = [
-        (variable, label, host)
-        for variable, label, host in (
-            ("POLICY", "Policy", policy_host),
-            ("JUDGE", "Judge", judge_host),
-        )
-        if host is not None
-    ]
     if not servers:
         return ""
     ray_lines = []
     slurm_lines = []
-    for variable, label, host in servers:
-        role = variable.lower()
+    for variable, label, role, job_label, host in servers:
         ray_port = _vllm_port_file(log_dir, role, job_label)
         ray_host = _vllm_host_file(log_dir, role, job_label)
         slurm_port = _slurm_vllm_port_file(log_dir, role, job_label)

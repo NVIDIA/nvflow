@@ -281,7 +281,7 @@ def test_only_a_judges_first_node_publishes_its_address(tmp_path: Path, nodes: i
 
 
 def test_training_ends_once_its_judge_misses_its_health_checks(tmp_path: Path) -> None:
-    from nvflow.stages.nemo_rl.grpo import JUDGE_MISSED_HEALTH_CHECKS
+    from nvflow.integrations.model_servers.health import MISSED_HEALTH_CHECKS
 
     prepared = PreparedGRPOConfig(
         nemo_rl_config={},
@@ -298,10 +298,11 @@ def test_training_ends_once_its_judge_misses_its_health_checks(tmp_path: Path) -
     train_command, _judge, _host = GRPOStage._judge_pair_commands(prepared, "train", 0, 0)
 
     assert "sleep 120; " in train_command
-    assert 'if ! curl -sf --max-time 60 "http://$JH/health" >/dev/null 2>&1; then' in (
-        train_command
+    assert (
+        """if ! curl -sf --noproxy '*' --max-time 60 "http://$JH/health" >/dev/null 2>&1; then"""
+        in train_command
     )
-    assert f"[ $F -ge {JUDGE_MISSED_HEALTH_CHECKS} ] && {{ " in train_command
+    assert f"[ $F -ge {MISSED_HEALTH_CHECKS} ] && {{ " in train_command
     assert f"touch {tmp_path}/training-logs/ENDED" in train_command
 
 
@@ -359,7 +360,7 @@ def test_training_gives_gym_every_judges_address(tmp_path: Path) -> None:
 
 
 def test_training_ends_once_any_of_its_judges_misses_its_health_checks(tmp_path: Path) -> None:
-    from nvflow.stages.nemo_rl.grpo import JUDGE_MISSED_HEALTH_CHECKS
+    from nvflow.integrations.model_servers.health import MISSED_HEALTH_CHECKS
 
     prepared = _prepared(tmp_path, _managed_judge(tmp_path, 1, {}, servers=2))
 
@@ -368,10 +369,10 @@ def test_training_ends_once_any_of_its_judges_misses_its_health_checks(tmp_path:
     host_file = f"{tmp_path}/judge_host.txt"
     assert f"JHS=$(cat {host_file}.0 {host_file}.1 2>/dev/null" in train_command
     assert (
-        'for JH in $JHS; do curl -sf --max-time 60 "http://$JH/health" >/dev/null 2>&1'
+        """for JH in $JHS; do curl -sf --noproxy '*' --max-time 60 "http://$JH/health" >/dev/null 2>&1"""
         " || UP=0; done" in train_command
     )
-    assert f"[ $F -ge {JUDGE_MISSED_HEALTH_CHECKS} ] && {{ " in train_command
+    assert f"[ $F -ge {MISSED_HEALTH_CHECKS} ] && {{ " in train_command
     assert f"touch {tmp_path}/training-logs/ENDED" in train_command
 
 

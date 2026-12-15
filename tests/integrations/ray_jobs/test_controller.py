@@ -19,6 +19,7 @@ from __future__ import annotations
 import base64
 import json
 import shlex
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal, cast
 
@@ -337,6 +338,70 @@ def test_controller_stops_owned_service_after_consumer(
     controller.run_controller(spec_path)
 
     assert len(FakeClient.instances["shared"].stopped) == 1
+
+
+def _shared_judge_service() -> tuple[Any, Callable[[dict[str, RayJobState], set[str]], None]]:
+    """Return a client stub and a cleanup pass for a judge service shared by two clients."""
+    from types import SimpleNamespace
+
+    from nvflow.execution import ServicePlan
+
+    class Journal:
+        def append(self, **event: object) -> None:
+            pass
+
+    judge = TaskPlan(
+        task_id="judge",
+        stage="rollout",
+        name="judge",
+        operation="service",
+        services=tuple(
+            ServicePlan(name="judge", task_id="judge", readiness="after_start", consumer_task_id=c)
+            for c in ("client-0", "client-1")
+        ),
+    )
+    services = controller._service_consumers(cast(Any, SimpleNamespace(tasks=(judge,))))
+    assert services == {"judge": (("client-0", "client-1"), "always")}
+    client = FakeClient(SimpleNamespace(name="shared"))
+
+    def stop_finished(states: dict[str, RayJobState], blocked: set[str]) -> None:
+        controller._stop_finished_services(
+            {"judge": ("shared", "judge-1")},
+            states,
+            {"shared": cast(Any, client)},
+            services,
+            cast(Any, Journal()),
+            blocked,
+        )
+
+    return client, stop_finished
+
+
+def test_a_service_with_several_consumers_stops_after_the_last_ends() -> None:
+    client, stop_finished = _shared_judge_service()
+    states = {
+        "judge": RayJobState.RUNNING,
+        "client-0": RayJobState.SUCCEEDED,
+        "client-1": RayJobState.RUNNING,
+    }
+
+    stop_finished(states, set())
+    assert client.stopped == []
+    states["client-1"] = RayJobState.FAILED
+    stop_finished(states, set())
+    assert client.stopped == ["judge-1"]
+    assert states["judge"] is RayJobState.STOPPED
+
+
+def test_a_consumer_that_can_never_start_lets_its_shared_service_stop() -> None:
+    client, stop_finished = _shared_judge_service()
+    # client-1 has no state: its own policy failed before it was ready.
+    states = {"judge": RayJobState.RUNNING, "client-0": RayJobState.SUCCEEDED}
+
+    stop_finished(states, set())
+    assert client.stopped == []
+    stop_finished(states, {"client-1"})
+    assert client.stopped == ["judge-1"]
 
 
 def test_service_readiness_has_a_bounded_timeout(monkeypatch) -> None:

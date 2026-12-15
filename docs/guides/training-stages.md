@@ -148,7 +148,9 @@ a judge fails five health checks in a row, two minutes apart, where a check
 that gets no answer in 60 seconds fails. With several judges, each round checks
 every judge in turn, so a round can run up to a minute longer per judge.
 Neither training nor its judges are requeued: a node failure ends that job, and
-the next job of a `dependent_jobs` chain, if any, starts a fresh pair.
+the next job of a `dependent_jobs` chain, if any, starts a fresh pair. Rollout
+collection and evals take `rollout.judge_servers` for chunks that [share
+judges](../platform/integrations/nemo-gym-data-plane.md#chunks-that-share-judges).
 
 The Finance [SFT](../../projects/finance/workflows/sft/base.yaml) and
 [GRPO](../../projects/finance/workflows/grpo/base.yaml) workflows are complete
