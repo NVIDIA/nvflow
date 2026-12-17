@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import shlex
 from collections.abc import Mapping, Sequence
@@ -29,6 +30,14 @@ from nemo_skills.pipeline.utils.scripts import BaseJobScript, ServerScript
 
 from nvflow.core import console
 from nvflow.execution.filesystem import TargetFilesystem
+from nvflow.integrations.model_servers.health import (
+    HEALTH_CHECK_CURL,
+    HEALTH_CHECK_INTERVAL_SECONDS,
+    HEALTH_CHECK_STARTUP_POLL_SECONDS,
+    JUDGE_STARTUP_GRACE_SECONDS,
+    JUDGE_STARTUP_LIMIT_SECONDS,
+    MISSED_HEALTH_CHECKS,
+)
 from nvflow.integrations.nemo_skills.filesystem import CONTAINER_CODE_DIR
 from nvflow.integrations.nemo_skills.slurm import (
     dependency_sbatch_kwargs,
@@ -42,7 +51,13 @@ from .contracts import (
     RolloutConfig,
     result_gym_overrides,
 )
-from .job_scripts import _build_port_read_preamble, make_bash_script, make_server_script
+from .job_scripts import (
+    ServerAddress,
+    _read_server_addresses,
+    make_bash_script,
+    make_server_script,
+    server_exit_file,
+)
 from .native_commands import (
     ArgumentValue,
     OverrideValue,
@@ -132,6 +147,9 @@ def _model_overrides(
     params: RolloutConfig,
     policy_url: OverrideValue | None,
     judge_url: OverrideValue | None,
+    *,
+    route_around: bool = False,
+    judges: int = 1,
 ) -> dict[str, OverrideValue]:
     policy = params.policy
     overrides: dict[str, OverrideValue] = {
@@ -168,6 +186,13 @@ def _model_overrides(
             overrides[f"{prefix}.base_url"] = judge_url
             overrides[f"{prefix}.api_key"] = _api_key(judge)
     overrides.update(_flatten(prefix, _gym_model_config(judge)))
+    if route_around:
+        # Moves a dead judge's sessions to the others; unset, they retry it without limit.
+        overrides.setdefault(f"{prefix}.route_around_failing_endpoints", True)
+        if judges == 1:
+            # Route-around bounds a call's connection retries. With no judge to move to, a call that
+            # gave up would be kept as a judge failure that no follow-up job grades again.
+            overrides.setdefault(f"{prefix}.endpoint_connection_retries", None)
     return overrides
 
 
@@ -561,6 +586,9 @@ def _rollout_command(
     chunk_index: int,
     policy_url: OverrideValue | None,
     judge_url: OverrideValue | None,
+    *,
+    route_around: bool = False,
+    judges: int = 1,
 ) -> str:
     artifacts = _shard_artifacts(params, chunk_index)
     arguments: list[ArgumentValue] = [
@@ -579,7 +607,9 @@ def _rollout_command(
         arguments.append("--disable-aggregation")
     if params.concurrency is not None:
         arguments.extend(("--concurrency", params.concurrency))
-    overrides = _model_overrides(params, policy_url, judge_url)
+    overrides = _model_overrides(
+        params, policy_url, judge_url, route_around=route_around, judges=judges
+    )
     overrides.update(_flatten("responses_create_params", params.responses_create_params))
     return render_gym_command(
         "gym",
@@ -595,35 +625,257 @@ def _rollout_command(
 
 
 GYM_STARTUP_ATTEMPTS = 3
+# A background job ignores Ctrl-C in a non-interactive shell, which bash can't undo;
+# this restores it before Gym starts, and Gym stops its servers on it as on SIGTERM.
+_RESTORE_CTRL_C = (
+    "python3 -c 'import os, signal, sys; "
+    "[signal.signal(s, signal.SIG_DFL) for s in (signal.SIGINT, signal.SIGQUIT)]; "
+    "os.execvp(sys.argv[1], sys.argv[1:])'"
+)
+# Every judge of the job is gone: the job ends. Gym's own exit codes, 75 and 76
+# among them, mean something else, so NVFlow's are apart from them.
+SERVERS_DOWN_EXIT_STATUS = 91
+# The client's own policy is gone: only its chunk ends, and a follow-up job resumes it.
+CHUNK_STOPPED_EXIT_STATUS = 92
 
 
-def _with_startup_retry(command: str, rollouts: PurePosixPath) -> str:
+def _server_watcher(
+    policy_url: str | None,
+    judge_urls: Sequence[str],
+    *,
+    policy_exit: str | None = None,
+    judge_exits: Sequence[str] = (),
+    interval: float = HEALTH_CHECK_INTERVAL_SECONDS,
+    misses: int = MISSED_HEALTH_CHECKS,
+    startup_poll: float = HEALTH_CHECK_STARTUP_POLL_SECONDS,
+) -> str:
+    """Return bash functions that tell the script when servers it needs are gone.
+
+    A server is gone when it fails *misses* checks in a row after answering, or
+    when its step writes its exit file (*policy_exit*, *judge_exits*; a job with
+    judges keeps such a step running). Exit files are checked every
+    *startup_poll* seconds and health every *interval*, the policy's and the
+    judges' failures counted apart. The policy gone sends ``SIGUSR2`` to
+    ``$NVFLOW_SCRIPT_PID``, and every judge gone sends ``SIGUSR1``. The judges are
+    those Gym uses, listed by index in ``$NVFLOW_JUDGES_IN_USE``.
+    """
+    every = "the judge" if len(judge_urls) == 1 else "every judge"
+    judge_checks = "".join(
+        f'  nvflow_judge_in_use {index} && nvflow_server_up "{url}" && return 0\n'
+        for index, url in enumerate(judge_urls)
+    )
+    exited, judges_exited = [], ""
+    if judge_exits:
+        still_up = "".join(
+            f'  nvflow_judge_in_use {index} && [ ! -f "{path}" ] && return 1\n'
+            for index, path in enumerate(judge_exits)
+        )
+        judges_exited = f"nvflow_judges_exited() {{\n{still_up}  return 0\n}}\n"
+        exited.append(
+            f'if nvflow_judges_exited; then nvflow_signal USR1 "{every} exited; ending the job"; return 0; fi'
+        )
+    if policy_exit:
+        exited.append(
+            f'if [ -f "{policy_exit}" ]; then nvflow_signal USR2 "the policy exited; stopping this chunk"; return 0; fi'
+        )
+    seen, checks, verdicts = [], [], []
+    failed = 'echo "[nvflow] Health check failed (${0}_misses/{1}): {2}" >&2'
+    if policy_url:
+        seen.append(f'[ -n "$policy_seen" ] || ! nvflow_server_up "{policy_url}" || policy_seen=1')
+        checks.append(
+            f'if nvflow_server_up "{policy_url}"; then policy_misses=0; '
+            f"else policy_misses=$((policy_misses + 1)); {failed.format('policy', misses, 'the policy')}; fi"
+        )
+        verdicts.append(
+            f'if [ "$policy_misses" -ge {misses} ]; then '
+            'nvflow_signal USR2 "the policy stopped answering; stopping this chunk"; return 0; fi'
+        )
+    if judge_urls:
+        seen.append('[ -n "$judge_seen" ] || ! nvflow_judge_up || judge_seen=1')
+        checks.append(
+            "if nvflow_judge_up; then judge_misses=0; "
+            f"else judge_misses=$((judge_misses + 1)); {failed.format('judge', misses, every)}; fi"
+        )
+        # Every judge gone ends the job, which the policy's verdict would only stop a chunk of.
+        verdicts.insert(
+            0,
+            f'if [ "$judge_misses" -ge {misses} ]; then '
+            f'nvflow_signal USR1 "{every} stopped answering; ending the job"; return 0; fi',
+        )
+    exited_lines = "".join(f"  {line}\n" for line in exited)
+    seen_lines = "\n".join(f"    {line}" for line in seen)
+    check_lines = "\n".join(f"    {line}" for line in checks + verdicts)
+    checks_every = max(1, round(interval / startup_poll))
+    in_use = " ".join(str(index) for index in range(len(judge_urls)))
+    return f"""NVFLOW_JUDGES_IN_USE="{in_use}"
+nvflow_server_up() {{
+  {HEALTH_CHECK_CURL} "${{1%/v1}}/health" >/dev/null 2>&1 &
+  nvflow_child=$!
+  wait "$nvflow_child"
+}}
+nvflow_judge_in_use() {{
+  case " $NVFLOW_JUDGES_IN_USE " in *" $1 "*) return 0 ;; esac
+  return 1
+}}
+nvflow_judge_up() {{
+{judge_checks}  return 1
+}}
+{judges_exited}nvflow_pause() {{
+  sleep "$1" &
+  nvflow_child=$!
+  wait "$nvflow_child"
+}}
+nvflow_signal() {{
+  echo "[nvflow] $2" >&2
+  kill -"$1" "$NVFLOW_SCRIPT_PID" 2>/dev/null || true
+}}
+nvflow_servers_exited() {{
+{exited_lines}  return 1
+}}
+nvflow_watch_servers() {{
+  trap 'kill "${{nvflow_child:-}}" 2>/dev/null; exit 0' TERM
+  local polls=0 policy_misses=0 judge_misses=0
+  local policy_seen={"" if policy_url else 1} judge_seen={"" if judge_urls else 1}
+  until [ -n "$policy_seen" ] && [ -n "$judge_seen" ]; do
+    kill -0 "$NVFLOW_SCRIPT_PID" 2>/dev/null || return 0
+    if nvflow_servers_exited; then return 0; fi
+{seen_lines}
+    [ -n "$policy_seen" ] && [ -n "$judge_seen" ] || nvflow_pause {startup_poll}
+  done
+  while nvflow_pause {startup_poll} && kill -0 "$NVFLOW_SCRIPT_PID" 2>/dev/null; do
+    if nvflow_servers_exited; then return 0; fi
+    polls=$((polls + 1))
+    [ $((polls % {checks_every})) -eq 0 ] || continue
+{check_lines}
+  done
+}}"""
+
+
+def _choose_judges(
+    judge_urls: Sequence[str],
+    judge_exits: Sequence[str],
+    *,
+    grace: float = JUDGE_STARTUP_GRACE_SECONDS,
+    limit: float = JUDGE_STARTUP_LIMIT_SECONDS,
+    poll: float = HEALTH_CHECK_STARTUP_POLL_SECONDS,
+) -> str:
+    """Return bash that starts Gym with the judges that answered.
+
+    Gym's startup waits for every judge it is given, so a judge that never comes
+    up would stall the job. A judge that exited, or is still silent *grace* seconds
+    after another answered, is left out, and the watcher no longer checks it. No
+    judge answering in *limit* seconds ends the job.
+    """
+    checks = "\n".join(
+        f'    if nvflow_server_up "{url}"; then ready="${{ready:+$ready,}}{url}" in_use="$in_use {index}"; '
+        f'elif [ ! -f "{exit_file}" ]; then waiting=1; fi'
+        for index, (url, exit_file) in enumerate(zip(judge_urls, judge_exits, strict=True))
+    )
+    return f"""nvflow_choose_judges() {{
+  local ready waiting in_use answered="" started=$SECONDS
+  while :; do
+    ready="" waiting="" in_use=""
+{checks}
+    [ -z "$ready" ] || [ -n "$answered" ] || answered=$SECONDS
+    [ -n "$waiting" ] || break
+    if [ -n "$answered" ]; then
+      [ $((SECONDS - answered)) -lt {int(grace)} ] || break
+    else
+      [ $((SECONDS - started)) -lt {int(limit)} ] || break
+    fi
+    sleep {poll}
+  done
+  if [ -z "$ready" ]; then
+    echo "[nvflow] No judge answered; ending the job" >&2
+    exit {SERVERS_DOWN_EXIT_STATUS}
+  fi
+  NVFLOW_JUDGE_URLS="[$ready]" NVFLOW_JUDGES_IN_USE="$in_use"
+  echo "[nvflow] Starting NeMo Gym with judges $NVFLOW_JUDGE_URLS" >&2
+}}
+nvflow_choose_judges"""
+
+
+def _with_startup_retry(command: str, rollouts: PurePosixPath, watcher: str | None = None) -> str:
     """Run a Gym collection, starting it again when it exits before collecting a rollout.
 
     Gym picks its servers' ports by probing and binds them a moment later, so a
     process on the same node can take a port in between. Each attempt picks a
     new head port; ``NVFLOW_GYM_RETRY_DELAY`` overrides the random pause.
+
+    With *watcher* (``_server_watcher``), Gym runs in the background so a stop
+    reaches it at once, and the script ends without starting Gym again: with
+    ``SERVERS_DOWN_EXIT_STATUS`` on the watcher's ``SIGUSR1``, with
+    ``CHUNK_STOPPED_EXIT_STATUS`` on its ``SIGUSR2``, and with 130 after Ctrl-C,
+    once Gym has stopped. A Gym that has already finished keeps its result.
     """
     path = shlex.quote(rollouts.as_posix())
-    return f"""nvflow_rows() {{ if [ -f "$1" ]; then wc -l < "$1" | tr -d ' '; else echo 0; fi; }}
+    start, run, settle, check, stop, end = "", command, "", "", "", ""
+    if watcher is not None:
+        start = f"""{watcher}
+nvflow_stop_watch() {{
+  trap '' USR1 USR2
+  kill "$NVFLOW_WATCH_PID" 2>/dev/null || true
+  wait "$NVFLOW_WATCH_PID" 2>/dev/null || true
+  trap - USR1 USR2
+}}
+nvflow_stop() {{
+  NVFLOW_STOP_STATUS=$1
+  if [ -n "$NVFLOW_GYM_PID" ] && kill -0 "$NVFLOW_GYM_PID" 2>/dev/null; then
+    echo "[nvflow] Stopping NeMo Gym" >&2
+    kill -TERM "$NVFLOW_GYM_PID" 2>/dev/null || true
+    for _ in $(seq 1 30); do kill -0 "$NVFLOW_GYM_PID" 2>/dev/null || break; sleep 1; done
+    ! kill -0 "$NVFLOW_GYM_PID" 2>/dev/null || kill -KILL "$NVFLOW_GYM_PID" 2>/dev/null || true
+    exit "$1"
+  fi
+}}
+NVFLOW_GYM_PID="" NVFLOW_STOP_STATUS=""
+# This shell's PID, which $$ isn't in a subshell; bash 3 has no $BASHPID.
+NVFLOW_SCRIPT_PID=$(exec sh -c 'echo "$PPID"')
+trap 'nvflow_stop {SERVERS_DOWN_EXIT_STATUS}' USR1
+trap 'nvflow_stop {CHUNK_STOPPED_EXIT_STATUS}' USR2
+trap 'NVFLOW_STOP_STATUS=130' INT
+nvflow_watch_servers &
+NVFLOW_WATCH_PID=$!
+"""
+        run = (
+            f"{_RESTORE_CTRL_C} {command} &\n"
+            "  NVFLOW_GYM_PID=$!\n"
+            "  # A stop that came while Gym was starting, which found no Gym to stop.\n"
+            '  [ -z "$NVFLOW_STOP_STATUS" ] || nvflow_stop "$NVFLOW_STOP_STATUS"\n'
+            '  wait "$NVFLOW_GYM_PID"'
+        )
+        settle = """
+  if [ -n "$NVFLOW_STOP_STATUS" ] && [ "$NVFLOW_GYM_STATUS" -gt 128 ]; then
+    # The stop interrupted the wait; Gym's own status decides.
+    wait "$NVFLOW_GYM_PID" 2>/dev/null
+    NVFLOW_WAITED=$?
+    [ "$NVFLOW_WAITED" -eq 127 ] || NVFLOW_GYM_STATUS=$NVFLOW_WAITED
+  fi
+  NVFLOW_GYM_PID=\"\""""
+        check = (
+            '\n  [ -z "$NVFLOW_STOP_STATUS" ] || { nvflow_stop_watch; exit "$NVFLOW_STOP_STATUS"; }'
+        )
+        stop = "nvflow_stop_watch\n    "
+        end = "\nnvflow_stop_watch"
+    return f"""{start}nvflow_rows() {{ if [ -f "$1" ]; then wc -l < "$1" | tr -d ' '; else echo 0; fi; }}
 NVFLOW_GYM_ATTEMPT=1
-while :; do
+while :; do{check}
   NVFLOW_ROLLOUT_HEAD_PORT=$(find_free_port)
   NVFLOW_ROWS_BEFORE=$(nvflow_rows {path})
   set +e
-  {command}
-  NVFLOW_GYM_STATUS=$?
+  {run}
+  NVFLOW_GYM_STATUS=$?{settle}
   set -e
   if [ "$NVFLOW_GYM_STATUS" -eq 0 ]; then
     break
-  fi
+  fi{check}
   if [ "$(nvflow_rows {path})" -ne "$NVFLOW_ROWS_BEFORE" ] || [ "$NVFLOW_GYM_ATTEMPT" -ge {GYM_STARTUP_ATTEMPTS} ]; then
-    exit "$NVFLOW_GYM_STATUS"
+    {stop}exit "$NVFLOW_GYM_STATUS"
   fi
   NVFLOW_GYM_ATTEMPT=$((NVFLOW_GYM_ATTEMPT + 1))
   echo "WARNING: NeMo Gym exited with status $NVFLOW_GYM_STATUS before collecting a rollout; starting it again (attempt $NVFLOW_GYM_ATTEMPT of {GYM_STARTUP_ATTEMPTS})" >&2
   sleep "${{NVFLOW_GYM_RETRY_DELAY:-$((RANDOM % 20 + 5))}}"
-done"""
+done{end}"""
 
 
 def _collection_script(
@@ -633,9 +885,33 @@ def _collection_script(
     judge_url: OverrideValue | None,
     *,
     port_preamble: str,
+    watched_policy: str | None = None,
+    watched_judges: Sequence[str] = (),
+    policy_exit: str | None = None,
+    judge_exits: Sequence[str] = (),
+    route_around: bool = False,
 ) -> str:
+    """Return a chunk's collection script.
+
+    *watched_policy* and *watched_judges* are the URLs of the servers NVFlow
+    started for the job, and *policy_exit* and *judge_exits* the files their steps
+    write when they exit, in a job with judges. The chunk stops when its policy is
+    gone, and the job ends when every judge is; Gym starts with the judges that
+    answered. *route_around* lets Gym move sessions off a judge that fails.
+    """
     artifacts = _shard_artifacts(params, chunk_index)
     manifest = _shard_manifest(params, chunk_index)
+    watcher = None
+    if watched_policy or watched_judges:
+        watcher = _server_watcher(
+            watched_policy, watched_judges, policy_exit=policy_exit, judge_exits=judge_exits
+        )
+        if len(watched_judges) > 1:
+            readiness = params.gym_overrides.get("model_endpoint_readiness_timeout_seconds")
+            limit = readiness if isinstance(readiness, int | float) and readiness > 0 else None
+            watcher += "\n" + _choose_judges(
+                watched_judges, judge_exits, limit=limit or JUDGE_STARTUP_LIMIT_SECONDS
+            )
     empty_probe = (
         "import json,sys;"
         "data=json.load(open(sys.argv[1]));"
@@ -677,7 +953,7 @@ cd {shlex.quote(NATIVE_GYM_SOURCE_ROOT)}
 {repairs}
 {SHELL_FIND_FREE_PORT}
 {port_preamble}cd {shlex.quote(NATIVE_GYM_SOURCE_ROOT)}
-{_with_startup_retry(_rollout_command(params, chunk_index, policy_url, judge_url), artifacts.rollouts)}
+{_with_startup_retry(_rollout_command(params, chunk_index, policy_url, judge_url, route_around=route_around, judges=len(watched_judges)), artifacts.rollouts, watcher)}
 {_complete(artifacts, shard_manifests=(manifest,), manifest_source=params.input_data, **_rollout_checks(params))}
 """
 
@@ -691,44 +967,130 @@ class NativeCollectionScript(BaseJobScript):
     job_label: str
     log_dir: str
     policy_server: ServerScript | None = None
-    judge_server: ServerScript | None = None
+    # The judges NVFlow serves for the job, with each one's port-file label, and
+    # every chunk of the job.
+    judge_servers: tuple[ServerScript, ...] = ()
+    judge_labels: tuple[str, ...] = ()
+    job_chunks: tuple[int, ...] = ()
 
     def __post_init__(self) -> None:
         def build() -> str:
-            policy_url: OverrideValue | None
-            judge_url: OverrideValue | None
-            if self.policy_server is None:
-                policy_url = self.params.policy.base_url
-            else:
-                policy_url = shell_variable("NVFLOW_POLICY_URL")
-            if self.judge_server is None:
-                judge_url = self.params.judge.base_url if self.params.judge is not None else None
-            else:
-                judge_url = shell_variable("NVFLOW_JUDGE_URL")
-            preamble = _build_port_read_preamble(
-                self.log_dir,
-                self.job_label,
-                policy_host=(
-                    None if self.policy_server is None else self.policy_server.hostname_ref()
-                ),
-                judge_host=(
-                    None if self.judge_server is None else self.judge_server.hostname_ref()
-                ),
+            policy_url: OverrideValue | None = self.params.policy.base_url
+            judge_url: OverrideValue | None = (
+                None if self.params.judge is None else self.params.judge.base_url
             )
+            servers = []
+            if self.policy_server is not None:
+                policy_url = shell_variable("NVFLOW_POLICY_URL")
+                servers.append(
+                    ServerAddress(
+                        "POLICY",
+                        "Policy",
+                        "policy",
+                        self.job_label,
+                        self.policy_server.hostname_ref(),
+                    )
+                )
+            several = len(self.judge_servers) > 1
+            judges = [
+                f"JUDGE_{index}" if several else "JUDGE" for index in range(len(self.judge_servers))
+            ]
+            for index, (variable, label, server) in enumerate(
+                zip(judges, self.judge_labels, self.judge_servers, strict=True)
+            ):
+                servers.append(
+                    ServerAddress(
+                        variable,
+                        f"Judge {index}" if several else "Judge",
+                        "judge",
+                        label,
+                        server.hostname_ref(),
+                    )
+                )
+            preamble = _read_server_addresses(self.log_dir, servers)
             if self.policy_server is not None:
                 preamble += 'NVFLOW_POLICY_URL="http://$POLICY_HOST:$POLICY_PORT/v1"\n'
-            if self.judge_server is not None:
-                preamble += 'NVFLOW_JUDGE_URL="http://$JUDGE_HOST:$JUDGE_PORT/v1"\n'
-            return _collection_script(
+            judge_urls = [f"NVFLOW_{variable}_URL" for variable in judges]
+            for variable, url in zip(judges, judge_urls, strict=True):
+                preamble += f'{url}="http://${variable}_HOST:${variable}_PORT/v1"\n'
+            if several:
+                listed = ",".join(f"${url}" for url in judge_urls)
+                preamble += f'NVFLOW_JUDGE_URLS="[{listed}]"\n'
+                judge_url = shell_variable("NVFLOW_JUDGE_URLS")
+            elif judge_urls:
+                judge_url = shell_variable(judge_urls[0])
+            # A job with judges keeps a server's step running after it exits, so the
+            # step's exit file tells the client. Route-around is on with one judge too,
+            # so a run whose jobs regroup keeps the Gym settings its resume checks.
+            shared = bool(self.judge_servers)
+            script = _collection_script(
                 self.params,
                 self.chunk_index,
                 policy_url,
                 judge_url,
                 port_preamble=preamble,
+                watched_policy=None if self.policy_server is None else "$NVFLOW_POLICY_URL",
+                watched_judges=tuple(f"${url}" for url in judge_urls),
+                policy_exit=(
+                    server_exit_file(self.log_dir, "policy", self.job_label)
+                    if shared and self.policy_server is not None
+                    else None
+                ),
+                judge_exits=tuple(
+                    server_exit_file(self.log_dir, "judge", label) for label in self.judge_labels
+                ),
+                route_around=shared,
             )
+            if len(self.job_chunks) > 1:
+                script = _finish_together(script, self.chunk_index, self.job_chunks, self.log_dir)
+            return script
 
         self.set_inline(build)
         super().__post_init__()
+
+
+def _finish_together(
+    script: str,
+    chunk_index: int,
+    chunks: Sequence[int],
+    marker_dir: str,
+    *,
+    poll_seconds: float = 30,
+) -> str:
+    """Hold a client whose chunk has ended until every chunk of its job has.
+
+    nemo-run's batch script ends the job shortly after any of its steps ends,
+    which would stop the chunks still running. A chunk ends when it is done, when
+    its own policy is gone, or when its client fails; the next follow-up job
+    resumes it. A client whose judges are gone, or that Ctrl-C stopped, ends the
+    job at once.
+    """
+
+    def marker(chunk: int) -> str:
+        return (
+            f'"{marker_dir}/.chunk_{chunk}_ended_${{SLURM_JOB_ID:-}}_${{SLURM_RESTART_COUNT:-0}}"'
+        )
+
+    others = [chunk for chunk in chunks if chunk != chunk_index]
+    waiting = " && ".join(f"[ -f {marker(chunk)} ]" for chunk in others)
+    listed = ", ".join(str(chunk) for chunk in others)
+    return f"""(
+{script}
+)
+NVFLOW_CHUNK_STATUS=$?
+case "$NVFLOW_CHUNK_STATUS:${{NVFLOW_ENGINE:-}}" in
+  *:ray | {SERVERS_DOWN_EXIT_STATUS}:* | 130:*) ;;
+  *)
+    if ! touch {marker(chunk_index)}; then
+      echo "ERROR: cannot record that chunk {chunk_index} has ended in {marker_dir}" >&2
+      exit 1
+    fi
+    echo "[nvflow] Chunk {chunk_index} ended with status $NVFLOW_CHUNK_STATUS; waiting for chunks {listed} of this job" >&2
+    until {waiting}; do sleep {poll_seconds}; done
+    ;;
+esac
+exit "$NVFLOW_CHUNK_STATUS"
+"""
 
 
 def _server_script(
@@ -760,13 +1122,58 @@ def _server_script(
     return script
 
 
-def _done_guard(params: RolloutConfig, artifacts: NativeGymArtifactPaths) -> str:
+def _chunk_done(params: RolloutConfig, artifacts: NativeGymArtifactPaths) -> str:
     manifest = artifacts.rollouts.parent.parent / "manifest.json"
     return (
-        f"if [ -f {shlex.quote(artifacts.completion.as_posix())} ] && "
-        f"{_validate(artifacts, shard_manifests=(manifest,), manifest_source=params.input_data, **_rollout_checks(params))}; then\n"
-        "  exit 0\n"
-        "fi"
+        f"[ -f {shlex.quote(artifacts.completion.as_posix())} ] && "
+        f"{_validate(artifacts, shard_manifests=(manifest,), manifest_source=params.input_data, **_rollout_checks(params))}"
+    )
+
+
+def _done_guard(params: RolloutConfig, artifacts: NativeGymArtifactPaths) -> str:
+    return f"if {_chunk_done(params, artifacts)}; then\n  exit 0\nfi"
+
+
+def _keep_step(status: str, note: str) -> str:
+    """Keep a server's Slurm step running once the server is no longer needed or has stopped.
+
+    nemo-run's batch script ends the job about 20-40 seconds after any of its steps
+    ends, so in a job with judges, a finished chunk's policy server or a server
+    that exited would end the job.
+    """
+    return (
+        f'[ "${{NVFLOW_ENGINE:-}}" != "ray" ] || exit {status}\n'
+        f"{note}\n"
+        "while :; do sleep 3600; done"
+    )
+
+
+def _idle_when_done(params: RolloutConfig, chunk_index: int) -> str:
+    note = f'echo "[nvflow] Chunk {chunk_index} is done; its policy server idles until the job ends" >&2'
+    keep = _keep_step("0", note).replace("\n", "\n  ")
+    return f"if {_chunk_done(params, _shard_artifacts(params, chunk_index))}; then\n  {keep}\nfi"
+
+
+def _all_done_guard(params: RolloutConfig, chunks: Sequence[int]) -> str:
+    done = " && ".join(_chunk_done(params, _shard_artifacts(params, chunk)) for chunk in chunks)
+    return f"if {done}; then\n  exit 0\nfi"
+
+
+def _stay_up(server: ServerScript, exit_file: str, name: str) -> None:
+    """Have *server*, in a job with judges, record its exit for the clients and keep its step."""
+    note = (
+        f'echo "[nvflow] {name} exited with status $NVFLOW_SERVER_STATUS; the job carries on" >&2'
+    )
+    # On Ray the file's name has no job ID, so a rerun would find the last run's file.
+    server.set_inline(
+        f'rm -f "{exit_file}"\n{server.inline}\nNVFLOW_SERVER_STATUS=$?\n'
+        f'touch "{exit_file}" 2>/dev/null || true\n' + _keep_step('"$NVFLOW_SERVER_STATUS"', note)
+    )
+
+
+def _server_container(params: RolloutConfig, endpoint: ModelEndpoint) -> str | None:
+    return endpoint.container or (
+        params.vllm_container if endpoint.server_type == "vllm" else endpoint.server_type
     )
 
 
@@ -774,7 +1181,6 @@ def _groups(
     params: RolloutConfig,
     client_script: BaseJobScript,
     policy_server: ServerScript | None,
-    judge_server: ServerScript | None,
     *,
     group_name: str,
     log_dir: str,
@@ -792,15 +1198,6 @@ def _groups(
         for endpoint in (params.policy, params.judge)
         if endpoint is not None and endpoint.gym_deployed
     )
-    managed = [
-        (params.policy, policy_server),
-        (params.judge, judge_server),
-    ]
-    managed = [
-        (endpoint, script)
-        for endpoint, script in managed
-        if endpoint is not None and script is not None
-    ]
     groups: list[CommandGroup] = []
 
     client = Command(
@@ -808,7 +1205,7 @@ def _groups(
         container=params.client_container,
         name=f"{group_name}-client",
     )
-    if gym_gpus or not managed:
+    if gym_gpus or policy_server is None:
         groups.append(
             CommandGroup(
                 commands=[client],
@@ -821,32 +1218,25 @@ def _groups(
                 log_dir=log_dir,
             )
         )
-    for index, (endpoint, script) in enumerate(managed):
+    if policy_server is not None:
         commands = [
             Command(
-                script=script,
-                container=(
-                    endpoint.container
-                    or (
-                        params.vllm_container
-                        if endpoint.server_type == "vllm"
-                        else endpoint.server_type
-                    )
-                ),
-                name=f"{group_name}-{endpoint.role}",
+                script=policy_server,
+                container=_server_container(params, params.policy),
+                name=f"{group_name}-policy",
             )
         ]
-        if not gym_gpus and index == 0:
+        if not gym_gpus:
             commands.append(client)
         groups.append(
             CommandGroup(
                 commands=commands,
                 hardware=HardwareConfig(
-                    num_gpus=endpoint.num_gpus,
-                    num_nodes=endpoint.server_nodes,
+                    num_gpus=params.policy.num_gpus,
+                    num_nodes=params.policy.server_nodes,
                     sbatch_kwargs=hardware_sbatch_kwargs,
                 ),
-                name=f"{group_name}-{endpoint.role}",
+                name=f"{group_name}-policy",
                 log_dir=log_dir,
             )
         )
@@ -889,31 +1279,196 @@ def _build_attempt(
         job_label=label,
         done_guard=guard,
     )
-    judge_server = _server_script(
-        params.judge,
-        cluster_config,
-        log_dir=log_dir,
-        job_label=label,
-        done_guard=guard,
-    )
     client = NativeCollectionScript(
         params=params,
         chunk_index=chunk_index,
         job_label=label,
         log_dir=log_dir,
         policy_server=policy_server,
-        judge_server=judge_server,
     )
     groups = _groups(
         params,
         client,
         policy_server,
-        judge_server,
         group_name=label,
         log_dir=log_dir,
         cluster_config=cluster_config,
         retry_attempt=attempt > 0,
     )
+    return _job(
+        groups,
+        name=f"{expname}-{label}",
+        role="collect-rollouts",
+        dependencies=dependencies,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _RolloutGroup:
+    """Chunks that run in one job, with the judges it starts for them."""
+
+    index: int
+    chunks: tuple[int, ...]
+    judges: int
+
+
+def _even_parts(total: int, parts: int) -> list[int]:
+    """Split *total* into *parts* sizes that differ by at most one, the larger first."""
+    size, extra = divmod(total, parts)
+    return [size + (index < extra) for index in range(parts)]
+
+
+def _rollout_groups(params: RolloutConfig, chunks: Sequence[int]) -> tuple[_RolloutGroup, ...]:
+    """Split *chunks* into jobs.
+
+    K chunks share the N judges NVFlow serves, ``judge_servers`` or one per chunk,
+    in min(K, N) jobs. The judges scale with the chunks left, so a relaunch of 4
+    chunks from a run of 24 chunks and 6 judges starts one. Without a judge NVFlow
+    serves, every chunk is a job of its own.
+    """
+    if params.judge is None or not params.judge.nvflow_deployed:
+        return tuple(_RolloutGroup(index=chunk, chunks=(chunk,), judges=0) for chunk in chunks)
+    if not chunks:
+        return ()
+    servers = params.judge_servers or params.num_chunks
+    judges = max(1, math.ceil(len(chunks) * servers / params.num_chunks))
+    count = min(len(chunks), judges)
+    groups = []
+    start = 0
+    for index, (size, share) in enumerate(
+        zip(_even_parts(len(chunks), count), _even_parts(judges, count), strict=True)
+    ):
+        groups.append(
+            _RolloutGroup(index=index, chunks=tuple(chunks[start : start + size]), judges=share)
+        )
+        start += size
+    return tuple(groups)
+
+
+def _build_group_attempt(
+    params: RolloutConfig,
+    cluster_config: dict[str, Any],
+    *,
+    group: _RolloutGroup,
+    attempt: int,
+    expname: str,
+    dependencies: list[Any] | None,
+) -> dict[str, Any]:
+    """Build one attempt of a job whose chunks share its judges.
+
+    Each chunk has its policy server and client, on the policy's nodes; each
+    client reaches the job's judges. A server's step outlives its server, so one
+    policy gone stops only its chunk, and the job ends once every judge is gone.
+    """
+    from nemo_skills.pipeline.utils.declarative import Command, CommandGroup, HardwareConfig
+
+    assert params.judge is not None
+    label = f"job-0-collect-rollouts-group-{group.index}-attempt-{attempt}"
+    log_dir = params.layout.group_attempt_logs_dir(group.index, attempt).as_posix()
+    shared = len(group.chunks) > 1
+    sbatch_kwargs = dependency_sbatch_kwargs(
+        parse_extra_sbatch_args(cluster_config),
+        continue_after_failure=attempt > 0,
+    )
+    judge_labels = tuple(f"{label}-judge-{index}" for index in range(group.judges))
+    judges = []
+    for index, judge_label in enumerate(judge_labels):
+        judge = _server_script(
+            params.judge,
+            cluster_config,
+            log_dir=log_dir,
+            job_label=judge_label,
+            done_guard=_all_done_guard(params, group.chunks),
+        )
+        assert judge is not None
+        _stay_up(judge, server_exit_file(log_dir, "judge", judge_label), f"Judge {index}")
+        judges.append(judge)
+
+    groups: list[CommandGroup] = []
+    # Clients with no GPUs of their own run beside the first judge.
+    unplaced: list[Command] = []
+    for chunk in group.chunks:
+        chunk_label = f"{label}-chunk-{chunk}"
+        policy = _server_script(
+            params.policy,
+            cluster_config,
+            log_dir=log_dir,
+            job_label=chunk_label,
+            done_guard=(
+                _idle_when_done(params, chunk)
+                if shared
+                else _done_guard(params, _shard_artifacts(params, chunk))
+            ),
+        )
+        if policy is not None:
+            _stay_up(
+                policy, server_exit_file(log_dir, "policy", chunk_label), f"Chunk {chunk}'s policy"
+            )
+        client = Command(
+            script=NativeCollectionScript(
+                params=params,
+                chunk_index=chunk,
+                job_label=chunk_label,
+                log_dir=log_dir,
+                policy_server=policy,
+                judge_servers=tuple(judges),
+                judge_labels=judge_labels,
+                job_chunks=group.chunks if shared else (),
+            ),
+            container=params.client_container,
+            name=f"{chunk_label}-client",
+        )
+        if policy is not None:
+            commands = [
+                Command(
+                    script=policy,
+                    container=_server_container(params, params.policy),
+                    name=f"{chunk_label}-policy",
+                ),
+                client,
+            ]
+            hardware = HardwareConfig(
+                num_gpus=params.policy.num_gpus,
+                num_nodes=params.policy.server_nodes,
+                sbatch_kwargs=sbatch_kwargs,
+            )
+        elif params.policy.gym_deployed:
+            commands = [client]
+            hardware = HardwareConfig(
+                num_gpus=params.policy.num_gpus, num_nodes=1, sbatch_kwargs=sbatch_kwargs
+            )
+        else:
+            unplaced.append(client)
+            continue
+        groups.append(
+            CommandGroup(
+                commands=commands,
+                hardware=hardware,
+                name=commands[0].name,
+                log_dir=log_dir,
+            )
+        )
+    for index, (judge_label, judge) in enumerate(zip(judge_labels, judges, strict=True)):
+        commands = [
+            Command(
+                script=judge,
+                container=_server_container(params, params.judge),
+                name=judge_label,
+            ),
+            *(unplaced if index == 0 else ()),
+        ]
+        groups.append(
+            CommandGroup(
+                commands=commands,
+                hardware=HardwareConfig(
+                    num_gpus=params.judge.num_gpus,
+                    num_nodes=params.judge.server_nodes,
+                    sbatch_kwargs=sbatch_kwargs,
+                ),
+                name=judge_label,
+                log_dir=log_dir,
+            )
+        )
     return _job(
         groups,
         name=f"{expname}-{label}",
@@ -1326,22 +1881,31 @@ def build_rollout_jobs(
     """Build rollout attempts plus analyzed and optional dataset outputs."""
     jobs: list[dict[str, Any]] = []
     terminal_attempts: list[dict[str, Any]] = []
-    for chunk_index in range(params.num_chunks):
-        if chunk_index in completed_chunks:
-            continue
+    chunks = [chunk for chunk in range(params.num_chunks) if chunk not in completed_chunks]
+    for group in _rollout_groups(params, chunks):
         dependencies: list[Any] | None = list(run_after or [])
         previous: dict[str, Any] | None = None
         for attempt in range(params.dependent_jobs + 1):
             if previous is not None:
                 dependencies = [previous]
-            current = _build_attempt(
-                params,
-                cluster_config,
-                chunk_index=chunk_index,
-                attempt=attempt,
-                expname=expname,
-                dependencies=dependencies,
-            )
+            if not group.judges:
+                current = _build_attempt(
+                    params,
+                    cluster_config,
+                    chunk_index=group.chunks[0],
+                    attempt=attempt,
+                    expname=expname,
+                    dependencies=dependencies,
+                )
+            else:
+                current = _build_group_attempt(
+                    params,
+                    cluster_config,
+                    group=group,
+                    attempt=attempt,
+                    expname=expname,
+                    dependencies=dependencies,
+                )
             jobs.append(current)
             previous = current
         assert previous is not None
@@ -1414,6 +1978,20 @@ def rollout_operation(
             "Resume",
             f"{len(completed_chunks)}/{params.num_chunks} validated chunk(s) skipped",
         )
+    groups = _rollout_groups(
+        params, [chunk for chunk in range(params.num_chunks) if chunk not in completed_chunks]
+    )
+    if any(group.judges for group in groups):
+        console.detail(
+            "Judges",
+            f"{sum(group.judges for group in groups)} shared by "
+            f"{sum(len(group.chunks) for group in groups)} chunk(s) in {len(groups)} job(s)",
+        )
+    elif params.judge_servers is not None and (
+        params.judge is None or not params.judge.nvflow_deployed
+    ):
+        # A hosted judge starts no server, and a Gym-deployed one runs inside each chunk's Gym.
+        console.detail("Judges", "judge_servers ignored: NVFlow serves no judge here")
     console.detail("Output", params.output_dir)
     console.blank()
     return jobs

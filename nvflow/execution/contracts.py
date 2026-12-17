@@ -106,7 +106,11 @@ class ArtifactDeclaration:
 
 @dataclass(frozen=True)
 class ServicePlan:
-    """Long-lived service lifecycle consumed by other planned tasks."""
+    """Long-lived service lifecycle consumed by other planned tasks.
+
+    A service with several consumers has one plan for each, and is cleaned up
+    after the last of them ends.
+    """
 
     name: str
     task_id: str

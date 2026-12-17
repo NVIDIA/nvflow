@@ -62,12 +62,14 @@ def lower_execution_graph(graph: ExecutionGraph) -> ExecutionGraph:
                 for child in children
                 if all(command.kind != "service" for command in child.commands)
             ]
+            served = _served_consumers(services, consumers)
             for child in children:
                 dependencies = list(_lower_dependencies(source.dependencies, terminal_ids))
                 if child in consumers:
                     dependencies.extend(
                         DependencyPlan(service.task_id, condition="after_ready")
                         for service in services
+                        if child in served[service.task_id]
                     )
                 child_services = ()
                 if child in services:
@@ -87,16 +89,19 @@ def lower_execution_graph(graph: ExecutionGraph) -> ExecutionGraph:
                             for service in declared
                         )
                     else:
-                        consumer_id = consumers[0].task_id if consumers else None
                         command = child.commands[0]
-                        child_services = (
+                        consumer_ids: list[str | None] = [
+                            consumer.task_id for consumer in served[child.task_id]
+                        ] or [None]
+                        child_services = tuple(
                             ServicePlan(
                                 name=command.role,
                                 task_id=child.task_id,
                                 readiness=command.readiness or "after_start",
                                 cleanup="always",
                                 consumer_task_id=consumer_id,
-                            ),
+                            )
+                            for consumer_id in consumer_ids
                         )
                 outputs = (
                     source.outputs
@@ -118,6 +123,24 @@ def lower_execution_graph(graph: ExecutionGraph) -> ExecutionGraph:
     )
 
 
+def _served_consumers(
+    services: list[TaskPlan],
+    consumers: list[TaskPlan],
+) -> dict[str, list[TaskPlan]]:
+    """Map each service to the consumers it serves.
+
+    A service serves the consumers that share its group, such as a rollout chunk's
+    policy and client, and otherwise every consumer, such as the judges they share.
+    """
+    served = {}
+    for service in services:
+        group = service.commands[0].group
+        served[service.task_id] = [
+            consumer for consumer in consumers if consumer.commands[0].group == group
+        ] or list(consumers)
+    return served
+
+
 def _split_task(task: TaskPlan) -> tuple[TaskPlan, ...]:
     if len(task.commands) == 1:
         command = task.commands[0]
@@ -130,7 +153,8 @@ def _split_task(task: TaskPlan) -> tuple[TaskPlan, ...]:
             )
         return (task,)
     consumers = [command for command in task.commands if command.kind != "service"]
-    if len(consumers) > 1:
+    # Beside services, every command runs while they serve; without them, commands run in order.
+    if len(consumers) > 1 and len(consumers) == len(task.commands):
         raise ValueError(
             f"Ray task {task.task_id!r} has multiple ordered non-service commands; "
             "declare separate dependency-linked tasks"

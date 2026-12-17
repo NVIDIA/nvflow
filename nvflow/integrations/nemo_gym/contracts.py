@@ -280,6 +280,8 @@ class RolloutConfig:
     dataset_selection: dict[str, Any]
     allow_empty_input: bool = False
     report_options: dict[str, Any] = field(default_factory=dict)
+    # How many judge servers NVFlow starts for the chunks to share; None starts one per chunk.
+    judge_servers: int | None = None
 
     @property
     def layout(self) -> NativeGymOutputLayout:

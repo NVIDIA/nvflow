@@ -33,7 +33,12 @@ from nvflow.integrations.nemo_skills.slurm import (
 
 from .compare import build_compare_command
 from .contracts import RewardConfig, result_gym_overrides
-from .job_scripts import _build_port_read_preamble, make_bash_script, make_server_script
+from .job_scripts import (
+    ServerAddress,
+    _read_server_addresses,
+    make_bash_script,
+    make_server_script,
+)
 from .native_commands import OverrideValue, render_gym_command, shell_variable
 from .native_rollout import (
     _api_key,
@@ -713,13 +718,12 @@ def _build_attempt(
         )
         judge_server.set_inline(f"{_rejudge_done_guard(params)}\n{judge_server.inline}")
     endpoint_url: OverrideValue | None = params.judge.base_url
-    port_preamble = _build_port_read_preamble(
-        log_dir,
-        label,
-        judge_host=None if judge_server is None else judge_server.hostname_ref(),
-    )
+    port_preamble = ""
     if judge_server is not None:
         endpoint_url = shell_variable("NVFLOW_JUDGE_URL")
+        port_preamble = _read_server_addresses(
+            log_dir, [ServerAddress("JUDGE", "Judge", "judge", label, judge_server.hostname_ref())]
+        )
         port_preamble += 'NVFLOW_JUDGE_URL="http://$JUDGE_HOST:$JUDGE_PORT/v1"\n'
     client = make_bash_script(
         _attempt_script(params, endpoint_url, port_preamble=port_preamble),

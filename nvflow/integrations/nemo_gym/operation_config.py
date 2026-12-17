@@ -360,6 +360,7 @@ def parse_rollout_config(
         "num_samples_in_parallel",
         "responses_create_params",
         "models",
+        "judge_servers",
     }
     unknown = sorted(set(rollout) - allowed)
     if unknown:
@@ -372,6 +373,11 @@ def parse_rollout_config(
         )
     policy = parse_model_endpoint("policy", models["policy"])
     judge = parse_model_endpoint("judge", models["judge"]) if "judge" in models else None
+    judge_servers = (
+        None
+        if rollout.get("judge_servers") is None
+        else _positive_int(rollout["judge_servers"], "rollout.judge_servers")
+    )
 
     env_config = _selected_environment(config, operation="native rollout")
     agent_name = _optional_string(
@@ -499,6 +505,7 @@ def parse_rollout_config(
         dataset_selection=dataset_selection,
         allow_empty_input=allow_empty_input,
         report_options=dict(report_options or {}),
+        judge_servers=judge_servers,
     )
 
 

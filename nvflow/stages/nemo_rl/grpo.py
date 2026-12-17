@@ -41,6 +41,12 @@ from nvflow.core.node_address import NODE_ADDRESS_COMMAND
 from nvflow.core.vllm_multi_node import MP_NODE_ARGS, VLLM_LAUNCHER
 from nvflow.execution import PlannedExecutionStage
 from nvflow.execution.resources import resolve_gpu_layout
+from nvflow.integrations.model_servers.health import (
+    HEALTH_CHECK_CURL,
+    HEALTH_CHECK_INTERVAL_SECONDS,
+    HEALTH_CHECK_STARTUP_POLL_SECONDS,
+    MISSED_HEALTH_CHECKS,
+)
 from nvflow.integrations.model_servers.serve import server_environment
 from nvflow.integrations.nemo_gym.environments import VLLM_MODEL_FOR_TRAINING
 from nvflow.integrations.nemo_gym.operation_config import parse_server_environment
@@ -53,15 +59,9 @@ from nvflow.integrations.nemo_gym.vllm_judge import (
 if TYPE_CHECKING:
     from nvflow.execution import PlanningContext, StagePlan
 
-# Training ends after this many failed judge health checks, two minutes apart: a
-# paired judge isn't requeued, so one that stops answering doesn't come back.
-JUDGE_MISSED_HEALTH_CHECKS = 5
-# A check that gets no answer in this many seconds fails, so a judge that accepts
-# connections but hangs is counted too.
-JUDGE_HEALTH_CHECK_SECONDS = 60
-_JUDGE_HEALTH = (
-    f'curl -sf --max-time {JUDGE_HEALTH_CHECK_SECONDS} "http://$JH/health" >/dev/null 2>&1'
-)
+# Training ends after MISSED_HEALTH_CHECKS failed judge checks in a row: a paired
+# judge isn't requeued, so one that stops answering doesn't come back.
+_JUDGE_HEALTH = f'{HEALTH_CHECK_CURL} "http://$JH/health" >/dev/null 2>&1'
 
 
 def _training_judge_mode(endpoint: dict[str, Any]) -> str:
@@ -911,15 +911,15 @@ class GRPOStage(PlannedExecutionStage):
             f'JH=$(cat {host_file} 2>/dev/null || echo ""); '
             '[ -z "$JH" ] && return; '
             'echo "[nvflow] Judge host=$JH, waiting for /health..."; '
-            f"while ! {_JUDGE_HEALTH}; do sleep 15; done; "
+            f"while ! {_JUDGE_HEALTH}; do sleep {HEALTH_CHECK_STARTUP_POLL_SECONDS}; done; "
             'echo "[nvflow] Judge healthy, monitoring started"; '
             "F=0; "
             "while true; do "
-            "  sleep 120; "
+            f"  sleep {HEALTH_CHECK_INTERVAL_SECONDS}; "
             f"  if ! {_JUDGE_HEALTH}; then "
             "    F=$((F+1)); "
-            f'    echo "[nvflow] Judge health check failed ($F/{JUDGE_MISSED_HEALTH_CHECKS})"; '
-            f"    [ $F -ge {JUDGE_MISSED_HEALTH_CHECKS} ] && {{ "
+            f'    echo "[nvflow] Judge health check failed ($F/{MISSED_HEALTH_CHECKS})"; '
+            f"    [ $F -ge {MISSED_HEALTH_CHECKS} ] && {{ "
             '      echo "[nvflow] Judge unreachable, triggering shutdown..."; '
             f"      touch {log_dir}/ENDED; "
             "      return; }; "
@@ -960,18 +960,18 @@ class GRPOStage(PlannedExecutionStage):
             '[ -z "$JHS" ] && return; '
             'echo "[nvflow] Judge hosts=$JHS, waiting for /health..."; '
             "for JH in $JHS; do "
-            f"while ! {_JUDGE_HEALTH}; do sleep 15; done; "
+            f"while ! {_JUDGE_HEALTH}; do sleep {HEALTH_CHECK_STARTUP_POLL_SECONDS}; done; "
             "done; "
             'echo "[nvflow] Judges healthy, monitoring started"; '
             "F=0; "
             "while true; do "
-            "  sleep 120; "
+            f"  sleep {HEALTH_CHECK_INTERVAL_SECONDS}; "
             "  UP=1; "
             f"  for JH in $JHS; do {_JUDGE_HEALTH} || UP=0; done; "
             "  if [ $UP = 0 ]; then "
             "    F=$((F+1)); "
-            f'    echo "[nvflow] Judge health check failed ($F/{JUDGE_MISSED_HEALTH_CHECKS})"; '
-            f"    [ $F -ge {JUDGE_MISSED_HEALTH_CHECKS} ] && {{ "
+            f'    echo "[nvflow] Judge health check failed ($F/{MISSED_HEALTH_CHECKS})"; '
+            f"    [ $F -ge {MISSED_HEALTH_CHECKS} ] && {{ "
             '      echo "[nvflow] Judge unreachable, triggering shutdown..."; '
             f"      touch {log_dir}/ENDED; "
             "      return; }; "

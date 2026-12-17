@@ -701,8 +701,8 @@ them as shown below, then run `training eval` with the same `--workflow` and
 **Monitor:**
 ```bash
 uv run nvflow status --cluster my_cluster
-# Rollout logs (one per chunk/attempt per environment)
-tail -f $WORKSPACE/outputs/finance/demo/workflow-5-grpo/qwen3_4b/step-5-collect-rollouts/*/jobs/job-0-collect-rollouts/chunks/chunk-*/attempts/attempt-*/logs/*.log
+# Rollout logs per environment: under chunks/chunk-N/, or groups/group-N/ when NVFlow serves the judge
+tail -f $WORKSPACE/outputs/finance/demo/workflow-5-grpo/qwen3_4b/step-5-collect-rollouts/*/jobs/job-0-collect-rollouts/*/*/attempts/attempt-*/logs/*.log
 # Training logs
 tail -f $WORKSPACE/outputs/finance/demo/workflow-5-grpo/qwen3_4b/step-8-training/*/grpo-qwen3-4b-*/training-logs/ray-*-job.log
 ```

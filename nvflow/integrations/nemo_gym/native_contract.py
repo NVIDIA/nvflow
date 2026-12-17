@@ -202,6 +202,17 @@ class NativeGymOutputLayout:
     def attempt_logs_dir(self, chunk_index: int, attempt: int) -> PurePosixPath:
         return self.chunk_dir(chunk_index) / "attempts" / f"attempt-{attempt}" / "logs"
 
+    def group_attempt_logs_dir(self, group_index: int, attempt: int) -> PurePosixPath:
+        """Logs of a job whose chunks share the judges NVFlow serves for them."""
+        return (
+            self.initial_job_dir
+            / "groups"
+            / f"group-{group_index}"
+            / "attempts"
+            / f"attempt-{attempt}"
+            / "logs"
+        )
+
     def rejudge_attempt_logs_dir(self, attempt: int) -> PurePosixPath:
         return self.initial_job_dir / "attempts" / f"attempt-{attempt}" / "logs"
 
