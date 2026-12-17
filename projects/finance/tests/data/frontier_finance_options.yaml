@@ -1,0 +1,8 @@
+# Test fixture: vals11-sft's checkpoint eval at step 231 on both FrontierFinance
+# benchmarks, with and without context management.
+_base_: ../../workflows/sft/vals11-sft.yaml
+
+stages:
+  eval:
+    eval_steps: [231]
+    benchmarks: [frontier_finance, frontier_finance_no_context_management]
