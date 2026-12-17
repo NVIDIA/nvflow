@@ -199,7 +199,7 @@ def test_projects_are_not_root_workspace_members() -> None:
 
     rl_dockerfile = (repo_root / "dockerfiles" / "Dockerfile.nemo-rl").read_text()
     assert "ARG NEMO_RL_COMMIT=e96fe9e4eac6f58497b75c3657aa35cbe64c9cbb" in rl_dockerfile
-    assert "ARG NEMO_GYM_COMMIT=12dc7562cd7476772ca73b5bbe555e5f701f2146" in rl_dockerfile
+    assert "ARG NEMO_GYM_COMMIT=0696332a70bef6c33c8d99777fb04706b9b0cdf6" in rl_dockerfile
     assert "\nFROM nemo-rl-base\n" in rl_dockerfile
     assert (
         'LABEL org.opencontainers.image.base.name="https://github.com/NVIDIA-NeMo/RL@${NEMO_RL_COMMIT}"'
@@ -282,7 +282,7 @@ def test_projects_are_not_root_workspace_members() -> None:
         assert 'target = "release"' in upstream
         assert ref_arg in upstream
     assert 'default = "e96fe9e4eac6f58497b75c3657aa35cbe64c9cbb"' in bake
-    assert 'default = "12dc7562cd7476772ca73b5bbe555e5f701f2146"' in bake
+    assert 'default = "0696332a70bef6c33c8d99777fb04706b9b0cdf6"' in bake
     groups = bake.split('target "_multiarch"', 1)[0]
     for group in ('group "v1_2"', 'group "workers"'):
         targets = groups.split(group, 1)[1].split("}", 1)[0]

@@ -17,7 +17,7 @@ variable "NEMO_RL_COMMIT" {
 }
 
 variable "NEMO_GYM_COMMIT" {
-  default = "12dc7562cd7476772ca73b5bbe555e5f701f2146"
+  default = "0696332a70bef6c33c8d99777fb04706b9b0cdf6"
 }
 
 variable "PYTHON_VERSION" {

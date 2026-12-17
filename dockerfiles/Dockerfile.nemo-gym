@@ -14,7 +14,7 @@
 # Build (dual architecture; see docker_instructions.md):
 #   REGISTRY=<registry-host>/<namespace> scripts/build_images.sh nemo-gym
 # =============================================================================
-ARG NEMO_GYM_COMMIT=12dc7562cd7476772ca73b5bbe555e5f701f2146
+ARG NEMO_GYM_COMMIT=0696332a70bef6c33c8d99777fb04706b9b0cdf6
 
 FROM nemo-gym-base
 ARG NEMO_GYM_COMMIT

@@ -85,5 +85,5 @@ NVFlow's GRPO workflows train with, so training installs nothing at runtime.
 | `CUPY_VERSION` (vllm) | `14.0.1` (`cupy-cuda13x`) | CUDA 13 CuPy for Ray's compiled DAGs |
 | `SGLANG_VERSION` (sglang) | `0.5.17` | Official SGLang release on PyPI; set in [`docker-bake.hcl`](../docker-bake.hcl) |
 | `OUTLINES_CORE_VERSION`, `RUST_TOOLCHAIN` (sglang) | `0.1.26`, `1.98.1` | SGLang 0.5.17's outlines pin, compiled from its sdist because it has no Python 3.13 wheel |
-| `NEMO_GYM_COMMIT` (nemo-gym, nemo-rl) | `12dc7562cd7476772ca73b5bbe555e5f701f2146` | The NeMo-Gym main commit both images run; set in [`docker-bake.hcl`](../docker-bake.hcl) |
+| `NEMO_GYM_COMMIT` (nemo-gym, nemo-rl) | `0696332a70bef6c33c8d99777fb04706b9b0cdf6` | The NeMo-Gym main commit both images build from; set in [`docker-bake.hcl`](../docker-bake.hcl) |
 | `NEMO_RL_COMMIT` (nemo-rl) | `e96fe9e4eac6f58497b75c3657aa35cbe64c9cbb` | The NeMo-RL main commit `nvflow-nemo-rl` builds on; set in [`docker-bake.hcl`](../docker-bake.hcl) |

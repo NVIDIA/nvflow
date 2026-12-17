@@ -88,7 +88,7 @@ or build images:
 
 ```bash
 git -C ../nemo-rl cat-file -e 'e96fe9e4eac6f58497b75c3657aa35cbe64c9cbb^{commit}'
-git -C ../nemo-gym cat-file -e '12dc7562cd7476772ca73b5bbe555e5f701f2146^{commit}'
+git -C ../nemo-gym cat-file -e '0696332a70bef6c33c8d99777fb04706b9b0cdf6^{commit}'
 git -C ../nemo-skills cat-file -e 'bcf059af55c20a89f797724598f9908d126153e6^{commit}'
 ```
 

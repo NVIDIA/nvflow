@@ -28,7 +28,7 @@ TRIVY_IMAGES = ROOT / "ci/trivy-images.txt"
 def test_gym_image_builds_on_nemo_gym_at_the_pinned_commit() -> None:
     dockerfile = DOCKERFILE.read_text()
 
-    assert "ARG NEMO_GYM_COMMIT=12dc7562cd7476772ca73b5bbe555e5f701f2146" in dockerfile
+    assert "ARG NEMO_GYM_COMMIT=0696332a70bef6c33c8d99777fb04706b9b0cdf6" in dockerfile
     assert "\nFROM nemo-gym-base\n" in dockerfile
     assert (
         'LABEL org.opencontainers.image.base.name="https://github.com/NVIDIA-NeMo/Gym@${NEMO_GYM_COMMIT}"'

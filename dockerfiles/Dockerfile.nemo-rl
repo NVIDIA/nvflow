@@ -15,7 +15,7 @@
 #   REGISTRY=<registry-host>/<namespace> scripts/build_images.sh nemo-rl
 # =============================================================================
 ARG NEMO_RL_COMMIT=e96fe9e4eac6f58497b75c3657aa35cbe64c9cbb
-ARG NEMO_GYM_COMMIT=12dc7562cd7476772ca73b5bbe555e5f701f2146
+ARG NEMO_GYM_COMMIT=0696332a70bef6c33c8d99777fb04706b9b0cdf6
 
 FROM nemo-rl-base
 ARG NEMO_RL_COMMIT
