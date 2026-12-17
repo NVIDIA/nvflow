@@ -1166,7 +1166,8 @@ def test_list_workflows_uses_compact_tables_for_maintained_projects() -> None:
     assert "starter:generate" in starter.output
     assert "starter — Minimal runnable NVFlow project starter" in starter.output
     assert all(column in starter.output for column in ("Selector", "Type", "Stages"))
-    assert "Total: 1 workflow definition" in starter.output
+    assert "starter:gym-benchmark" in starter.output
+    assert "Total: 2 workflow definitions" in starter.output
     assert "Status" not in starter.output
     assert starter_with_templates.exit_code == 0, starter_with_templates.output
     assert "Status" in starter_with_templates.output
