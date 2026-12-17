@@ -305,3 +305,25 @@ def test_each_switch_can_be_turned_off_with_its_stages(skills, failures, extensi
     name = pipeline.conditioned_on(config["run"]["conditioning"])
     assert layout.stage_config("author", config["run"])["conditioned_on"] == name
     assert ("needs" in layout.stage_config("filter", config["run"])) == extension
+
+
+@pytest.mark.requires_nemo
+def test_profile_smoke_shares_one_judge_and_grades_inline(capsys) -> None:
+    workflow = definition("profile_shared")
+    collect, analyze = planned(workflow, capsys)
+    assert collect.stage == analyze.stage == "profile"
+    assert not collect.dependencies
+    assert [dep.upstream for dep in analyze.dependencies] == [collect.task_id]
+    assert [resource.role.split("-")[-2:] for resource in collect.resources] == [
+        ["0", "policy"],
+        ["1", "policy"],
+        ["judge", "0"],
+    ]
+    assert sum(r.nodes * r.gpus_per_node for r in collect.resources) == 12
+    clients = [c.command for c in collect.commands if "skip_verification=" in c.command]
+    assert len(clients) == 2
+    for command in clients:
+        assert workflow.config["verified_tasks"] in command
+        assert "skip_verification=false" in command
+        assert 'judge_model_server.name="judge_model"' in command
+        assert "judge_model.responses_api_models.vllm_model.base_url=" in command

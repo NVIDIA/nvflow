@@ -38,6 +38,54 @@ of its jobs takes `author_nodes` whole nodes with `author_gpus` GPUs each.
 | Evaluation | `grading/.../scores.md` reports 4 tasks and no missing answer |
 | RL | both updates finish and each logs rewards for its rollouts |
 
+## Shared judge smoke on saved tasks
+
+Run from the repository root. Use a target with the GDP.pdf environment in the
+`nemo-gym` image, vLLM 0.32.0, the public student weights under `/hf_models`,
+and shared storage mounted at `/workspace`. Check these inputs before allocating GPUs.
+
+- Use four or more short tasks with rubrics. By default the workflow reads the first four
+  rows of `/workspace/outputs/gdp-pdf/smoke/sdg/verify/tasks.jsonl` from `sdg/smoke`.
+  The page text and images must still be accessible under `documents_dir`.
+- To use tasks from another run, create `workflows/sdg/private_shared.yaml` in the GDP.pdf
+  project with `_base_: profile_shared.yaml`, `verified_tasks`, `documents_dir` and a fresh
+  `run_dir`. Use `gdp-pdf:sdg/private_shared` in the commands below.
+- The judge is a separate copy of the student checkpoint. This checks routing and rubric
+  scoring only. Keep the resulting scores out of benchmark comparisons and task selection.
+
+```bash
+uv run nvflow validate --workflow gdp-pdf:sdg/profile_shared
+uv run nvflow plan --workflow gdp-pdf:sdg/profile_shared --cluster my_cluster
+uv run nvflow run --all --workflow gdp-pdf:sdg/profile_shared --cluster my_cluster
+```
+
+Expect one collection job with two policy servers and one judge (4 GPUs each), followed by
+a CPU analysis job. Check how the cluster bills partial nodes. Each task gets one answer.
+In `<run_dir>/profile/gdp_pdf/jobs/job-1-analyze-rollouts/outputs/rollouts.jsonl`,
+check for four answers, a nonempty `criterion_evaluations` list covering the rubric of each
+answer and no judge failures. A completed job alone can hide masked failures. Only
+`profile` runs. The original workflows keep their separate hosted `grade` stage.
+
+For a control with one judge per chunk, save the following as
+`projects/gdp-pdf/workflows/sdg/private_unshared.yaml`. If using custom inputs, inherit
+from `private_shared.yaml` instead. Use a different output directory for each comparison.
+
+```yaml
+_base_: profile_shared.yaml
+run_dir: /workspace/outputs/gdp-pdf/smoke/profile-unshared
+student_rollout:
+  judge_servers: 2
+```
+
+```bash
+uv run nvflow plan --workflow gdp-pdf:sdg/private_unshared --cluster my_cluster
+uv run nvflow run --all --workflow gdp-pdf:sdg/private_unshared --cluster my_cluster
+```
+
+The control requests 16 GPUs across two collection jobs. Compare completed answers,
+judge failures, elapsed time and billed GPU-hours. Four rows can establish that both
+clients reach the judge. Use a larger sample before drawing throughput conclusions.
+
 ## Before you run on a shared cluster
 
 - **CPU jobs and whole nodes.** When the cluster config names a `cpu_partition`, the job launcher asks for a
