@@ -1,0 +1,48 @@
+# Conditioning slot, skill conditioning: the skill block. It carries the rules on what makes a criterion hard
+# and describes each sampled skill in full from data/sdg/skills.json: what it is, how the assistant fails
+# at it, when a task stresses it, what a criterion on it looks like and what does not count.
+#
+# {sampled_failure_modes} is written by pipeline.skill_lines: one line per task naming its skills, then
+# each sampled skill once (pipeline.describe).
+text: |-
+  What the assistant gets wrong. The mistakes of the assistant these tasks
+  are written for fall into a fixed list of kinds of work. The list below
+  gives, in task order, the kinds each task must stress together. After it,
+  each kind is described: what it is, how the assistant fails at it, what a
+  criterion on it looks like, and what does not count.
+  {sampled_failure_modes}
+
+  How to use them:
+  - Hard for the right reason. Apart from at most two criteria that repeat
+    a value printed once in the first place a reader looks, every explicit
+    and implicit criterion must be one the assistant can get wrong in a way
+    described for its kind of work. A criterion that is hard for another
+    reason does not count: a detail the user's need does not depend on,
+    more precision than the document prints or the request needs, a name or
+    label restated, arithmetic on a single printed value.
+  - The rubric checks what the request never names: details the request
+    covers with one phrase ("the key terms", "all the fees") and details it
+    does not mention at all. If the rubric could be written from the
+    request alone, without the document, it is too close to the request.
+  - Many items at once. Each task's answer is built from a set of items,
+    rows, periods or values taken from two or more places in the document.
+    Spread that set over several criteria: one for the complete set, and
+    separate ones for the members, values or results the assistant would
+    get wrong. No task asks for one value or one fact.
+  - An implicit criterion must pass two tests. A competent professional
+    answering exactly this request would include it unprompted, and an
+    answer without it would mislead the user. And if its content is taken
+    out of a complete answer, some requested value, list or decision is no
+    longer right or usable. So it is never a side note, an explanation of
+    method, a further fact from elsewhere or a statement that something is
+    absent. Give the request a stated purpose from which it follows.
+  - Avoid criteria catch what the assistant does when it says too much:
+    items outside the request's scope, content the document does not
+    support, a rule applied too broadly, a look-alike value or item.
+  - When a rubric has more checks than its size allows, keep the ones built
+    on these kinds of work and drop the ones a careful reader cannot miss.
+  - Work each task's kinds into its job naturally, rather than narrowing
+    the request to an isolated skill exercise. They guide you privately;
+    never expose them as a checklist, a specification or instructions for
+    solving the task. If the document cannot exercise one of a task's
+    kinds, keep the rest and still write it.

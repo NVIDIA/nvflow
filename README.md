@@ -188,6 +188,8 @@ for target, environment, external-project, and output-format options.
 - **Finance project:** [quick start](projects/finance/docs/quick-start.md) and
   [workflow guides](projects/finance/docs/workflows/) for the validated
   quick-start path
+- **GDP.pdf project:** [project overview](projects/gdp-pdf/README.md) and
+  [task generation guide](projects/gdp-pdf/docs/sdg.md)
 - **HopChain project:** [quick start](projects/hopchain/docs/quick-start.md)
   and [project overview](projects/hopchain/README.md)
 

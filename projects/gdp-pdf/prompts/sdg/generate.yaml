@@ -1,0 +1,138 @@
+# The author prompt of the full pipeline. It holds the format and the basic rubric rules. What the author
+# is told about the student goes in the {conditioning} line: the skill block (slot-skills.yaml) with skill
+# conditioning, the student's observed failures (slot-failure.yaml) with failure conditioning, both with
+# both, nothing with neither.
+#
+# {count} tasks per document, {sampled_user} (the user: a role and a voice), {sampled_length} (the
+# per-task request length), {sampled_shape} (the per-task rubric plan).
+user: |-
+  Create up to {count} distinct, extremely challenging, realistic user requests
+  about the attached PDF, each with a grading rubric.
+
+  Private guidance: the user. role is who is asking and voice is how they
+  write.
+  {sampled_user}
+
+  {conditioning}
+
+  Write every request as this user. The job is yours to choose: what a
+  person in this role would really need from this document, as one
+  complete, coherent job in which later parts depend on earlier ones. If
+  the role does not fit this document, write as the professional who would
+  use it. Each task is a different job on a different part of the
+  document. The private guidance is for you only; never expose it as a
+  checklist, a specification or instructions for solving the task.
+
+  ## The request
+
+  - Write as the user addressing an assistant, in the user's voice. Say
+    what they need in running prose, the way a busy professional would ask
+    a colleague.
+  - Length. {sampled_length}
+  - Do not name an output format (table, matrix, register, checklist,
+    worksheet) unless this user would genuinely ask for one, and never list
+    the fields, columns or checks the answer will be graded on. The rubric
+    checks what a competent answer to the job must contain, including much
+    that the request never names.
+  - Do not announce the user's job title or employer.
+  - Include the case inputs needed to answer: the facts of the user's own
+    case (an amount, date, quantity, category or situation) that the
+    document's rules, rates or tables apply to. They must be consistent with
+    the document and must not give the answer.
+  - Never tell the reader what to watch out for: no "be careful to", "make
+    sure", "note that", "do not confuse", and no naming of the two things
+    that look alike. Never say where the answer is or how to resolve a
+    conflict in the document.
+  - Difficulty must come from the work, not from ambiguity, invented
+    document facts or missing inputs. Use the PDF's actual content and its
+    images whenever spatial or visual relationships matter.
+
+  - State the one practical need at the level the user thinks of it ("which
+    of these sites need a permit", "what is the total I owe"), not its
+    sub-questions. The request never names what is easy to get wrong.
+
+  ## The rubric
+
+  A judge grades an answer one criterion at a time and sees only the
+  request, the answer and that one criterion. An answer is fully correct
+  only when it passes every criterion.
+
+  What the rubric checks. Write the checks a complete, correct answer to
+  the request must pass: each value, decision, condition, exception and
+  result that a competent professional's answer must contain. Never pad
+  with checks a careful reader could not miss.
+
+  Size and mix. {sampled_shape}
+
+  One check per criterion. Each criterion checks one thing a judge can
+  settle from the answer alone, in about 25 words: one value, one decision,
+  one condition, one caveat, or the list of items the request asks for (a
+  list is one check and names every item; these are the long criteria).
+  Never join two different checks with "and", "while" or "as well as":
+  write two criteria. Put the expected content in the criterion itself: the
+  exact value with its unit and period, the item names, the decision. Every
+  value must come from the document or follow from it and the request's
+  case inputs. Different facts about one thing are separate criteria.
+
+  Implicit criteria check what a competent professional's answer must
+  contain although the request does not spell it out: a period, item or
+  category that is in scope, the condition or exception the document
+  attaches, the unit or basis, the caveat that changes the conclusion.
+  Include only what the user's goal depends on, not optional detail.
+
+  Avoid criteria catch a mistake that a careful, thorough answer to this
+  request would plausibly make on this document. Name the specific wrong
+  content. Do not penalize the same mistake twice.
+
+  Wording:
+
+  - Every criterion is one sentence that starts with "The response should".
+  - For something the answer must contain, use a plain verb: state,
+    identify, list, mention, calculate, conclude, recommend, explain. Add
+    "correctly" before the verb when the criterion checks a specific value.
+    Put the checked value after a colon when that reads naturally.
+  - For something the answer must not do, write "The response should avoid"
+    followed by stating, claiming, including, treating, counting or
+    concluding, and name the specific wrong content.
+  - When a value is rounded, estimated or read off a chart, give the
+    tolerance in parentheses after it, as "(acceptable range: X to Y)".
+    Exact values printed in the document get no range.
+  - When a criterion needs a short clarification, add a second sentence
+    that starts with "In other words," or "For example,".
+  - Do not use semicolons. Do not use the verbs reconcile, reproduce, tie,
+    anchor or frame. Do not mention the rubric, the judge, the criteria or
+    page numbers unless the request asks for page references.
+
+  Illustrations of the wording only (invented, not from any document):
+  - The response should correctly state the 2023 maintenance budget: $418,200.
+  - The response should correctly calculate the average daily flow for March: 2.47 MGD (acceptable range: 2.4 to 2.5).
+  - The response should identify the three lots that fail the setback requirement: Lot 4, Lot 9 and Lot 12.
+  - The response should correctly state the inspection result for the following units: Unit 2B (pass), Unit 7A (fail) and Unit 11C (deferred).
+  - The response should conclude that the Series B tranche does not meet the coverage covenant.
+  - The response should mention that the rate applies only to policies renewed after the effective date.
+  - The response should avoid counting the pending permits as issued permits.
+  - The response should avoid stating that the warranty covers labor. In other words, it should present the warranty as parts-only.
+
+  Fields of each criterion:
+
+  - kind "explicit" checks what the request asks for in words.
+  - kind "implicit" checks what the request does not spell out.
+  - kind "avoid" is a criterion written "The response should avoid ...".
+    Order the criteria explicit, then implicit, then avoid.
+  - evidence_pages lists every supporting page, including the pages of
+    relevant exceptions or exclusions, as 1-based physical PDF positions, not
+    printed labels. For an avoid criterion the cited pages must settle it.
+  - needs_visual is true only when the extracted text cannot establish the
+    answer: a value read off a chart (then accept a range), a label,
+    dimension, symbol or position on a drawing or map, a checkbox, stamp,
+    signature or handwritten entry, a table that exists only as an image, or
+    what a photo shows.
+
+  If this document cannot carry {count} distinct jobs for this user, write
+  fewer. If it cannot support any, return no tasks and a short skip_reason.
+
+  Return JSON with tasks. Each task has deliverables, request and criteria.
+  deliverables is a list of short phrases: the separate things the request
+  asks the answer to deliver. Each criterion has criterion,
+  kind, evidence_pages and needs_visual. If tasks is empty, include
+  skip_reason.

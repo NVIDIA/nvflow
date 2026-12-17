@@ -1,0 +1,43 @@
+# Task generation, the simple recipe: the author is asked for requests and rubrics and nothing more
+# (prompts/sdg/generate-simple.yaml), with none of the full pipeline's three additions. One writing pass; the
+# rubric script checks, which test rules that prompt never states, do not run, in the author stage or in the
+# filter. Its task ids start with `sdg-simple-`. The source check still needs
+# `verify.min_supported_criteria` supported criteria.
+#
+#   nvflow run --all --workflow gdp-pdf:sdg/simple --cluster <cluster>
+#
+# The models, servers and other settings of sdg/full.
+
+_base_: full.yaml
+
+workflow:
+  name: gdp-pdf-sdg-simple
+  description: "Generate tasks with the short author prompt: author, source check, student answers, filter"
+
+skill_conditioning: false
+failure_conditioning: false
+rubric_extension: false
+
+run_dir: /workspace/outputs/gdp-pdf/sdg/simple
+
+settings:
+  prompts:
+    author: generate-simple.yaml
+  author:
+    script_checks: false
+  criteria:
+    enabled: [verified, student_not_always, student_varies]
+
+pipeline_stages:
+  - assign
+  - author
+  - verify
+  - profile
+  - grade
+  - filter
+
+stages:
+  assign:
+    dependencies: []
+  filter:
+    dependencies: [grade]
