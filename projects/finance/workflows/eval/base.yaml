@@ -239,11 +239,11 @@ benchmarks:
   # Gym's own benchmark config: fabv21's Finance Agent v2 tools and keys, with
   # every dated call capped at the query's as_of_date, and every rubric item
   # graded by the benchmark's three-judge panel.
-  frontier_finance:
+  frontier_finance: &frontier_finance
     config_paths:
       - benchmarks/frontier_finance/config.yaml
     agent_name: frontier_finance_benchmark_agent
-    gym:
+    gym: &frontier_finance_gym
       # The panel, through the hosted judge's endpoint and key. Gym sets it with
       # these variables rather than models.judge; the key is escaped so Gym
       # reads it in the job.
@@ -267,10 +267,16 @@ benchmarks:
               judge_call_timeout: 3600
       frontier_finance_benchmark_agent:
         responses_api_agents:
-          finance_agent:
+          finance_agent: &frontier_finance_agent
             <<: *agent_call_timeouts
             # Two hours per answer, as fabv21 allows.
             max_time_seconds: 7200
+            # Context management: when the policy's context window fills, the
+            # agent drops the oldest exchange and tries again instead of ending
+            # the answer. NeMo-Gym 0696332 and later; an earlier Gym ignores
+            # truncate_on_window_cut and cannot tell that the window filled.
+            truncate_on_overflow: true
+            truncate_on_window_cut: true
     models:
       policy: *policy_262k
     repeats: 3
@@ -280,6 +286,20 @@ benchmarks:
     dependent_jobs: 1
     input_data: ${eval_data_root}/frontier_finance/eval.jsonl
     responses_create_params: *max_output_65536
+  # FrontierFinance without context management: an answer whose conversation
+  # outgrows the context window ends there, in effect how the benchmark ran
+  # before NeMo-Gym 0696332. An option, not run by default; list it to compare,
+  # and its rollouts go to a folder of their own.
+  frontier_finance_no_context_management:
+    <<: *frontier_finance
+    gym:
+      <<: *frontier_finance_gym
+      frontier_finance_benchmark_agent:
+        responses_api_agents:
+          finance_agent:
+            <<: *frontier_finance_agent
+            truncate_on_overflow: false
+            truncate_on_window_cut: false
   # --- Closed/open-book QA (single-turn simple agent + equivalence judge) ----
   # Data and prompt template come from Gym. Judge behavior is kept inline so
   # the workflow is the complete source of its expanded Gym configuration.

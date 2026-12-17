@@ -33,6 +33,9 @@ environments:
   fabv21: ${benchmarks.fabv21}
   bfb: ${benchmarks.bfb}
   frontier_finance: ${benchmarks.frontier_finance}
+  # FrontierFinance without context management; uncomment to score it beside
+  # frontier_finance.
+  # frontier_finance_no_context_management: ${benchmarks.frontier_finance_no_context_management}
 # Scoping a model:
 #   The agentic benchmarks need a tool_call_parser that vLLM ships for the
 #   model's tool format. A model whose preset declares one runs everything; a

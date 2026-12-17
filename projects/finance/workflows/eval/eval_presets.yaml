@@ -87,6 +87,7 @@ model_presets:
                 original_max_position_embeddings: 40960
       bfb: *qwen3_yarn_fabv21
       frontier_finance: *qwen3_yarn_fabv21
+      frontier_finance_no_context_management: *qwen3_yarn_fabv21
   # A checkpoint trained with YaRN, such as finance_sec_search GRPO, keeps it on
   # every benchmark.
   qwen3_4b_yarn:
@@ -113,6 +114,7 @@ model_presets:
       fabv21: *qwen3_yarn_fabv21
       bfb: *qwen3_yarn_fabv21
       frontier_finance: *qwen3_yarn_fabv21
+      frontier_finance_no_context_management: *qwen3_yarn_fabv21
   qwen3_14b:
     model: /hf_models/Qwen/Qwen3-14B
     num_gpus: 4
@@ -132,6 +134,7 @@ model_presets:
       fabv21: *qwen3_yarn_fabv21
       bfb: *qwen3_yarn_fabv21
       frontier_finance: *qwen3_yarn_fabv21
+      frontier_finance_no_context_management: *qwen3_yarn_fabv21
   qwen3_30b_a3b:
     model: /hf_models/Qwen/Qwen3-30B-A3B
     num_gpus: 4
@@ -151,6 +154,7 @@ model_presets:
       fabv21: *qwen3_yarn_fabv21
       bfb: *qwen3_yarn_fabv21
       frontier_finance: *qwen3_yarn_fabv21
+      frontier_finance_no_context_management: *qwen3_yarn_fabv21
   qwen3_32b:
     model: /hf_models/Qwen/Qwen3-32B
     num_gpus: 4
@@ -170,6 +174,7 @@ model_presets:
       fabv21: *qwen3_yarn_fabv21
       bfb: *qwen3_yarn_fabv21
       frontier_finance: *qwen3_yarn_fabv21
+      frontier_finance_no_context_management: *qwen3_yarn_fabv21
   # Native 262144, so the agentic profiles need no rope-scaling.
   qwen3p6_35b_a3b:
     model: /hf_models/Qwen/Qwen3.6-35B-A3B
@@ -197,6 +202,7 @@ model_presets:
       fabv21: *qwen3p6_agentic
       bfb: *qwen3p6_agentic
       frontier_finance: *qwen3p6_agentic
+      frontier_finance_no_context_management: *qwen3p6_agentic
   # --------------------------------------------------------------------------
   # GPT-OSS — harmony format, `openai` tool parser
   # --------------------------------------------------------------------------
@@ -229,6 +235,7 @@ model_presets:
             max_model_len: 131072
       bfb: *gpt_oss_fabv21
       frontier_finance: *gpt_oss_fabv21
+      frontier_finance_no_context_management: *gpt_oss_fabv21
   gpt_oss_120b:
     model: /hf_models/openai/gpt-oss-120b
     num_gpus: 4
@@ -246,6 +253,7 @@ model_presets:
       fabv21: *gpt_oss_fabv21
       bfb: *gpt_oss_fabv21
       frontier_finance: *gpt_oss_fabv21
+      frontier_finance_no_context_management: *gpt_oss_fabv21
   # --------------------------------------------------------------------------
   # Nemotron
   # --------------------------------------------------------------------------
@@ -280,6 +288,7 @@ model_presets:
             tool_call_parser: qwen3_coder
       bfb: *nano_agentic
       frontier_finance: *nano_agentic
+      frontier_finance_no_context_management: *nano_agentic
   # NVFP4 550B MoE. reasoning_parser_plugin loads an out-of-tree parser, so the
   # path must stay valid inside the container's /workspace mount.
   nemotron_ultra:
@@ -316,6 +325,7 @@ model_presets:
       fabv21: *ultra_agentic
       bfb: *ultra_agentic
       frontier_finance: *ultra_agentic
+      frontier_finance_no_context_management: *ultra_agentic
   # The public BF16 release, on vLLM 0.32 with the reasoning and tool-call
   # parsers its model card names; the cluster config's vllm image should be
   # vLLM 0.32. The other flags size it for many concurrent agentic rollouts at
@@ -363,6 +373,7 @@ model_presets:
       fabv21: *super_vl_agentic
       bfb: *super_vl_agentic
       frontier_finance: *super_vl_agentic
+      frontier_finance_no_context_management: *super_vl_agentic
   # --------------------------------------------------------------------------
   # Gemma — standard chat, no reasoning channel
   # --------------------------------------------------------------------------
@@ -412,6 +423,7 @@ model_presets:
       fabv21: *kimi_agentic
       bfb: *kimi_agentic
       frontier_finance: *kimi_agentic
+      frontier_finance_no_context_management: *kimi_agentic
   deepseek_v4_flash:
     model: /hf_models/DeepSeek-V4-Flash-0731
     num_gpus: 8
@@ -446,3 +458,4 @@ model_presets:
       fabv21: *deepseek_agentic
       bfb: *deepseek_agentic
       frontier_finance: *deepseek_agentic
+      frontier_finance_no_context_management: *deepseek_agentic

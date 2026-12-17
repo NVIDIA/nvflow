@@ -244,6 +244,7 @@ The baseline (NeMo-Gym) catalog is in `eval/base.yaml`. Benchmark keys are what 
 | `fabv21` | Vals AI finance-agent v2.1 | multi-turn tool use with Vals's tools; public 27-question set, rubric partial credit |
 | `bfb` | BigFinanceBench | multi-turn research with the upstream harness's tools; public 50-question set, rubric points |
 | `frontier_finance` | FrontierFinance | multi-turn investor research with the Finance Agent v2 tools; 220 public queries, rubric items graded by a three-judge panel |
+| `frontier_finance_no_context_management` | FrontierFinance without context management | `frontier_finance` with its context management off; an option, not run by default |
 
 The agentic benchmarks need a model-specific `tool_call_parser`, so a model only runs them once its parser is declared. Models without one are scoped to the QA benchmarks; see the opt-in comment at the top of `eval/baselines.yaml`.
 
@@ -266,6 +267,8 @@ The agentic benchmarks need a model-specific `tool_call_parser`, so a model only
 ### frontier_finance tools
 
 `frontier_finance` runs Gym's `benchmarks/frontier_finance` config: fabv21's tools and keys, with every dated call capped at the query's as-of date. The benchmark's judge panel, Claude Sonnet 4.6, Gemini 3.1 Pro and GPT-5.4, grades every rubric item through the hosted endpoint; Gym sets the panel with its `frontier_finance_judge_*` variables, not `models.judge`. The headline scores are `macro_avg_qualification_rate_on_all_queries` and its must-have variant. eval_data downloads the 220 queries from the gated Hugging Face dataset `samaya-ai/FrontierFinance` at a pinned revision (CC BY 4.0), with an `HF_TOKEN` whose account has accepted the dataset's terms. The 660 answers, up to two hours each, can outlast one Slurm job, so the catalog gives the benchmark a follow-up job that resumes the run; a checkpoint eval can allow more with `dependent_jobs`, as `sft/vals11-sft.yaml` does.
+
+`frontier_finance` runs with context management: when the policy's context window fills, the agent drops its oldest exchange and tries again instead of ending the answer. It needs NeMo-Gym 0696332 or later; an earlier Gym runs the benchmark without it. `frontier_finance_no_context_management` turns it off, so an answer whose conversation outgrows the window ends there; that is in effect how the benchmark ran before NeMo-Gym 0696332, so its scores compare with those earlier runs. It isn't run by default: list it in a checkpoint eval's `benchmarks`, or uncomment it in `eval/baselines.yaml`, and its rollouts go to a folder of their own.
 
 Embedded checkpoint eval defaults to the QA benchmarks (SEC-QUE and FinanceBench),
 scored against `eval/embedded.yaml` — the catalog with a locally served QA judge,
