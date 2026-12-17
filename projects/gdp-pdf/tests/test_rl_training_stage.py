@@ -74,6 +74,7 @@ def test_one_job_runs_the_trainer_in_the_images_checkout_and_names_the_rollout_n
     assert (resources.nodes, resources.gpus_per_node, resources.partition) == (5, 8, None)
     assert task.operation == "nemo_rl.grpo" and task.parameters["ray_application"] is True
     assert task.parameters["slurm"]["log_dir"] == "/run/training/logs"
+    assert task.parameters["slurm"]["sbatch_kwargs"] == ""
     assert [(d.upstream, d.external) for d in task.dependencies] == [("rl-tasks", True)]
     assert [output.path for output in task.outputs] == ["/run/training/checkpoints"]
 
@@ -110,6 +111,16 @@ def test_dependent_jobs_wait_for_the_job_before_them_however_it_ended():
         [("train.rl-train.0", "after_any")],
         [("train.rl-train.1", "after_any")],
     ]
+
+
+def test_sbatch_options_reach_every_training_job():
+    options = {"mem": "900G", "cpus_per_task": 16}
+    config = {**TRAIN, "dependent_jobs": 2, "stage_kwargs": {"sbatch_kwargs": options}}
+    tasks = RLTrainingStage().plan(context(config)).tasks
+    assert [task.parameters["slurm"]["sbatch_kwargs"] for task in tasks] == [options] * 3
+    assert all("900G" not in task.commands[0].command for task in tasks)
+    with pytest.raises(ValueError, match="sbatch_kwargs"):
+        RLTrainingStage().plan(context({**TRAIN, "stage_kwargs": {"sbatch_kwargs": "900G"}}))
 
 
 def test_the_stage_refuses_a_layout_it_cannot_place():

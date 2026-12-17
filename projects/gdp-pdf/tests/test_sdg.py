@@ -378,6 +378,59 @@ def test_collect_reads_saved_teacher_and_student_results():
     assert found["teacher_scores"] == [0.75, 1.0] and found["student_rewards"] == [0.0, 0.75, None]
 
 
+def test_filter_can_use_only_graded_answers_for_selection_and_curriculum():
+    from nvgdp_pdf.rl_tasks import easy_first
+
+    tasks = [
+        {
+            "document_id": name,
+            "verifier_metadata": {"task_id": name, "prompt": "Report the total.", "criteria": []},
+            "source": {},
+        }
+        for name in ("perfect", "mixed", "few")
+    ]
+    grades = []
+    for name, scores in {
+        "perfect": [2, 2, None, None],
+        "mixed": [2, 1, 1, 1],
+        "few": [0, None, None, None],
+    }.items():
+        for attempt, score in enumerate(scores):
+            grades.append(
+                {
+                    "task_id": name,
+                    "attempt_id": attempt,
+                    "status": "completed" if score is not None else "incomplete",
+                    "num_criteria": 2,
+                    "evaluations": [{"passed": i < score} for i in range(2)]
+                    if score is not None
+                    else [],
+                }
+            )
+    settings = pipeline.settings(
+        {"criteria": {"enabled": ["student_varies", "student_not_always"]}}
+    )
+
+    def decide():
+        return task_filter.select(task_filter.collect(tasks, (), grades, settings), settings)
+
+    original, selected, _ = decide()
+    assert set(selected) == {"perfect", "mixed"}
+    assert easy_first(tasks, original)[0]["document_id"] == "mixed"
+    settings["student"]["min_graded_answers"] = 2
+    decisions, selected, _ = decide()
+    assert selected == ["mixed"]
+    by_id = {d["task_id"]: d for d in decisions}
+    assert by_id["perfect"]["student_rewards"] == [1.0, 1.0, None, None]
+    assert by_id["few"]["student_rewards"] == [0.0, None, None, None]
+    assert by_id["few"]["verdicts"]["student_not_always"] is None
+    assert easy_first(tasks, decisions)[0]["document_id"] == "perfect"
+    for invalid in (0, True, 5):
+        settings["student"]["min_graded_answers"] = invalid
+        with pytest.raises(ValueError, match="min_graded_answers"):
+            decide()
+
+
 def test_documents_are_read_from_the_manifest_only(tmp_path):
     docs = documents(tmp_path, count=1)
     report = sdg_inputs.check_document(docs[0])

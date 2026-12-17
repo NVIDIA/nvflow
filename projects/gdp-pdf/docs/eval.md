@@ -36,7 +36,7 @@ uv run nvflow run --all --workflow gdp-pdf:eval/private_my_checkpoint --cluster 
 
 | Image key | Image | Used by |
 |---|---|---|
-| `nemo-gym` | NVFlow's NeMo Gym image (v0.7.0) | `eval/benchmark` |
+| `nemo-gym` | NVFlow's NeMo Gym image (Gym `12dc756`), rebuilt with the GDP.pdf environment | `eval/benchmark` |
 | `nemo-gym` | for `eval/benchmark_opencode`: NeMo Gym built from its `main` branch at `9e2e5d0a` or newer, under the same key in the cluster config you run that workflow with | `eval/benchmark_opencode` |
 | `vllm` | `vllm/vllm-openai`, v0.32.0 or newer | serving Nemotron 3.5 Super VL |
 

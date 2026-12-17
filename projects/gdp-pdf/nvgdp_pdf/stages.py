@@ -202,6 +202,7 @@ class RLTrainingStage(PlannedExecutionStage):
     checkout, default examples/run_grpo_single_controller.py), `setup` (a shell command run first),
     `dependent_jobs` (jobs queued behind the first; each resumes from the last save), `partition`.
     The job's time limit is the partition's; the save deadline NVFlow derives from it is passed on.
+    Optional `stage_kwargs.sbatch_kwargs` applies to every Slurm job in the chain.
     """
 
     def validate_config(self, config: dict[str, Any]) -> None:
@@ -217,6 +218,11 @@ class RLTrainingStage(PlannedExecutionStage):
             raise ValueError("'overrides' must be a mapping")
         if int(config.get("dependent_jobs") or 0) < 0:
             raise ValueError("'dependent_jobs' must not be negative")
+        options = config.get("stage_kwargs", {})
+        if not isinstance(options, Mapping) or not isinstance(
+            options.get("sbatch_kwargs", {}), Mapping
+        ):
+            raise ValueError("'stage_kwargs.sbatch_kwargs' must be a mapping")
 
     @staticmethod
     def layout(config: Mapping[str, Any], gpus_per_node: int) -> tuple[int, int]:
@@ -276,6 +282,7 @@ class RLTrainingStage(PlannedExecutionStage):
         gpus_per_node = context.target_gpus_per_node(image) or 8
         nodes, _ = self.layout(config, gpus_per_node)
         command = self.command(config, gpus_per_node)
+        sbatch = plain(config.get("stage_kwargs", {}).get("sbatch_kwargs", {}))
         output_dir = str(config["output_dir"]).rstrip("/")
         tasks = []
         previous: str | None = None
@@ -313,7 +320,7 @@ class RLTrainingStage(PlannedExecutionStage):
                     parameters={
                         "experiment_name": context.expname,
                         "ray_application": True,
-                        "slurm": {"sbatch_kwargs": "", "log_dir": f"{output_dir}/logs"},
+                        "slurm": {"sbatch_kwargs": sbatch or "", "log_dir": f"{output_dir}/logs"},
                     },
                 )
             )

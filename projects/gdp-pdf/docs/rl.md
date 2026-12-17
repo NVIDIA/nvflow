@@ -39,6 +39,21 @@ makes `source_pdf` relative to the documents folder. The second stage, `train`
 settings file and the paths of this run. NVFlow's shared stage `nemo_rl.grpo` is not used: it always starts
 one fixed entry point in the image under the key `nemo-rl`.
 
+For Slurm, set `stages.train.stage_kwargs.sbatch_kwargs` in a private workflow to request the
+host memory your batch needs. Each job in the training chain gets the same options. For example,
+on a partition with at least 900 GiB available per node you can request the following.
+
+```yaml
+stages:
+  train:
+    stage_kwargs:
+      sbatch_kwargs:
+        mem: 900G
+```
+
+The full-batch run reached its 600 GB limit. Size the request for your own nodes and workload.
+Omitting the mapping leaves the cluster defaults unchanged.
+
 ## The trainer image
 
 The trainer is the public NeMo-RL 0.8.0 release with two patches that this project carries.
@@ -95,6 +110,7 @@ Name the run's inputs in a file beside the workflow (the repository ignores file
 ```yaml
 # projects/gdp-pdf/workflows/rl/private_failure_smoke.yaml
 _base_: smoke.yaml
+first_pass: in_order
 task_file: /workspace/outputs/gdp-pdf/sdg/full/filter/selected-tasks.jsonl
 decisions: /workspace/outputs/gdp-pdf/sdg/full/filter/decisions.jsonl
 start_checkpoint: /hf_models/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16

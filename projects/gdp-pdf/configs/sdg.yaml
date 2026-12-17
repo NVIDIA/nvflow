@@ -75,6 +75,9 @@ teacher:                       # first acceptable answer of at most max_attempts
 
 student:
   answers: 4                   # answers per task from the student checkpoint
+  # Set a minimum to exclude ungraded attempts from difficulty and easiest-first order.
+  # null preserves the original policy of counting an incomplete response as zero.
+  min_graded_answers: null
 
 judge:
   protocol: gym-judge          # the GDP.pdf evaluation's judge prompt, one criterion per call

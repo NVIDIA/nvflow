@@ -22,7 +22,8 @@ Five criteria, each decided from saved results (no model is called here):
   student_not_always  at least `criteria.student_min_failing_answers` of the student's answers miss a criterion;
   student_varies      the student's answers differ in reward (`criteria.reward_spread`).
 Reward is the share of criteria an answer passes. An answer that was cut off or has no final text counts as
-reward 0; an answer the judge could not grade is missing. `criteria.enabled` lists the criteria that decide;
+reward 0 by default. With student.min_graded_answers set, only graded answers count.
+An answer the judge could not grade is missing. `criteria.enabled` lists the criteria that decide;
 an empty list keeps every task.
 """
 
@@ -53,10 +54,19 @@ def collect(tasks, teacher=(), student=(), settings=None):
     student  rows of the student's grades.jsonl (task_id, attempt_id, status, evaluations, num_criteria).
     """
     limits = (settings or {}).get("validator")
+    student_config = (settings or {}).get("student", {})
+    minimum = student_config.get("min_graded_answers")
+    if minimum is not None and (
+        type(minimum) is not int or not 1 <= minimum <= student_config["answers"]
+    ):
+        raise ValueError("student.min_graded_answers must be an integer from 1 to student.answers")
     attempts = {row["task_id"]: row.get("attempts") or [] for row in teacher}
     answers = {}
     for grade in student:
-        answers.setdefault(grade["task_id"], []).append((str(grade["attempt_id"]), reward(grade)))
+        value = reward(grade)
+        if minimum is not None and grade.get("status") != "completed":
+            value = None
+        answers.setdefault(grade["task_id"], []).append((str(grade["attempt_id"]), value))
     records = []
     for task in tasks:
         meta, source = task["verifier_metadata"], task["source"]
@@ -105,7 +115,8 @@ def judge(record, settings):
     # No graded attempt (the teacher's calls failed) is no evidence, not a fail.
     result["teacher_solves"] = any(s >= teacher["minimum_score"] for s in tried) if tried else None
     rewards = [r for r in (record.get("student_rewards") or []) if r is not None]
-    if len(rewards) < student["answers"]:
+    minimum = student.get("min_graded_answers") or student["answers"]
+    if len(rewards) < minimum:
         result["student_not_always"] = result["student_varies"] = None
     else:
         rewards = rewards[: student["answers"]]

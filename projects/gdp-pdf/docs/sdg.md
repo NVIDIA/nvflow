@@ -61,6 +61,13 @@ The task criteria of the `filter` stage, with their settings in `configs/sdg.yam
 `criteria.enabled` lists the criteria that decide. `teacher_solves` is off by default; add it, and the
 `teacher` stage, when selecting tasks a teacher can solve.
 
+To base difficulty on graded answers alone, set `settings.student.min_graded_answers` in your
+workflow. For example, set it to 2 with four attempts per task. The filter then uses all graded
+answers, including genuine zero scores. With fewer than two grades, both student criteria lack
+evidence. Ungraded attempts get `null` in `decisions.jsonl`, so easiest-first training ignores
+them too. The default of `null` keeps the existing policy of scoring incomplete answers as zero.
+You can rerun just `filter` on the saved grades to compare selections.
+
 ## Switches
 
 The three additions of `sdg/full` are keys at the top of the workflow file, each `true` there:
@@ -236,7 +243,7 @@ serves the author model beside the worker.
 |---|---|---|
 | `nemo-skills` | the CPU stages | NVFlow's worker image |
 | `nemo-gym` | `profile`, `probe`, `teacher`, `documents/prepare` | NVFlow's NeMo Gym image, which installs the GDP.pdf environment; rebuild an image built before this project was added |
-| `vllm` | the author and student servers | vLLM 0.32.0 or newer: older releases, NVFlow's standard `vllm` image (0.29.0) among them, drop the student checkpoint's final vision LayerNorm without an error |
+| `vllm` | the author and student servers | NVFlow now pins vLLM 0.32.0. Older releases drop the student checkpoint's final vision LayerNorm without an error. |
 
 Kimi K3.1 Pro needs vLLM's build for it (`vllm/vllm-openai:kimi-k31`). When that is not the image your
 cluster config names `vllm`, set `author_image` in your workflow file to its image path; the student keeps `vllm`.
