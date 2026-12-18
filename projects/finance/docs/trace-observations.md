@@ -1,18 +1,18 @@
 # Inspect finance agent observations
 
-The optional [Bake targets](../docker-bake.trace.hcl) select the finance agent
+The optional [Bake targets](../configs/docker-bake.trace.hcl) select the finance agent
 [observability revision of NeMo Gym](https://github.com/NVIDIA-NeMo/Gym/blob/9428d9e5e5494bd632866f165e858eb06c01b0e2/responses_api_agents/finance_agent/app.py#L373).
 Use them to collect a separate evaluation sample with per-rollout tool and token
 statistics. Existing runs can be inspected directly.
 
 ## Check the producer
 
-From the NVFlow checkout, inspect the build plan without building or publishing an image.
+From a clean NVFlow checkout on the build host, load the project configuration
+alongside the root Bake file. The first command only inspects the build plan.
 
 ```bash
-REGISTRY=example.invalid/dev docker buildx bake \
-  -f docker-bake.hcl -f projects/finance/docker-bake.trace.hcl \
-  --print finance-trace-gym
+BUILDX_BAKE_FILE=docker-bake.hcl:projects/finance/configs/docker-bake.trace.hcl \
+  REGISTRY=example.invalid/dev docker buildx bake finance-trace-gym --print
 ```
 
 The base context, upstream `GYM_GIT_REF`, and both `NEMO_GYM_COMMIT` arguments
@@ -20,32 +20,74 @@ should all select `9428d9e5e5494bd632866f165e858eb06c01b0e2`. The worker tag
 ends in `nvflow-finance-trace-gym:9428d9e`. The standard `nemo-gym` and
 `nemo-rl` targets keep their own revisions.
 
-For a new sample, build only `finance-trace-gym` using the operator's registry
-and normal image distribution process. Use a separate target configuration
-whose `nemo-gym` container points to that worker and a new output directory.
-Record the image digest and source revision alongside the run. Leave shared
-training targets unchanged.
+For a new sample, follow the [worker image guide](../../../dockerfiles/docker_instructions.md#1-build)
+to set `REGISTRY` and prepare the builder. This command **builds and pushes**
+only the opt-in worker through NVFlow's standard multi-architecture script.
+The script calls Bake for both tag discovery and the build, so both need the
+project file. Scope the setting to this invocation.
 
-Use a benchmark that runs `finance_agent`, such as `finance_sec_search`. The
-default SecQUE smoke test uses a different agent. This Gym revision lacks
+```bash
+BUILDX_BAKE_FILE=docker-bake.hcl:projects/finance/configs/docker-bake.trace.hcl \
+  scripts/build_images.sh finance-trace-gym
+```
+
+## Plan an isolated evaluation
+
+Use a separate operator target and a fresh workspace for the existing
+`shared-gym-smoke` workflow. Preserve the default training targets. Record
+the image digest and source revision with the run.
+
+- **Slurm** — stage the worker as a SquashFS image and set `containers.nemo-gym`
+  to its path in the new target. Mount fresh storage at `/workspace`.
+- **Ray** — point `ray.routes.nemo-gym` to an independently provisioned cluster
+  running the trace worker. Set its `expected_image` to the deployed identity.
+  All participating clusters must see the same isolated workspace.
+
+Check that no mount shadows `/opt/nemo-gym`. Changing the image alone can
+leave earlier prepared data and completed jobs eligible for reuse.
+
+```bash
+uv run nvflow plan --workflow finance:eval/shared-gym-smoke \
+  --cluster trace_eval -e fabv11 --verbose
+```
+
+Replace `trace_eval` with the target name. The plan submits no jobs.
+The shared `eval_data` stage prepares both SecQUE and FAB v1.1. The filter
+limits model evaluation to `fabv11`, which uses `finance_agent` with
+`finance_sec_search`. The hosted judge and live tools require the same
+environment as the [standard evaluation](workflows/05-eval.md).
+The SecQUE-only smoke workflow uses another agent. This Gym revision lacks
 `truncate_on_window_cut`. Keep these results separate from FrontierFinance
 runs that rely on that behavior.
 
 ## Inspect a completed run
 
-Set `BUNDLE` to the directory containing `outputs/` and `analysis/`. The
-following command prints aggregate observations without exposing the prompts
-or tool results.
+Set `BUNDLE` to the completed analysis job directory. For the example above,
+its path relative to the workspace is
+`outputs/finance/shared-gym-suite-smoke/qwen3-4b/collect-rollouts/fabv11/jobs/job-1-analyze-rollouts`.
+This checks the metrics file against the completion record before printing
+aggregate observations. It does not validate the full rollout bundle.
 
 ```bash
-python - "$BUNDLE/analysis/nvflow_metrics.json" <<'PY'
+python - "${BUNDLE:?set BUNDLE to the completed analysis job}" <<'PY'
+import hashlib
 import json
 import sys
 from pathlib import Path
 
-for index, entry in enumerate(json.loads(Path(sys.argv[1]).read_text())["entries"]):
+job = Path(sys.argv[1])
+marker = json.loads((job / "completion.json").read_bytes())
+data = (job / "analysis/nvflow_metrics.json").read_bytes()
+expected = (marker.get("artifacts_sha256") or {}).get("nvflow_metrics")
+if hashlib.sha256(data).hexdigest() != expected:
+    sys.exit("Missing or stale metrics completion evidence")
+entries = json.loads(data)["entries"]
+if not entries:
+    sys.exit("No metrics entries in this bundle")
+for index, entry in enumerate(entries):
     metrics = entry.get("agent_metrics") or {}
-    observations = {k: v for k, v in metrics.items() if k.startswith(("mean/obs_", "obs/"))}
+    observations = {k: v for k, v in metrics.items()
+                    if any(part == "obs" or part.startswith("obs_") for part in k.split("/"))}
     print(index, json.dumps(observations, sort_keys=True) if observations else "unavailable")
 PY
 ```

@@ -1,4 +1,4 @@
-# Opt in with -f docker-bake.hcl -f projects/finance/docker-bake.trace.hcl.
+# Load alongside docker-bake.hcl via BUILDX_BAKE_FILE (see ../docs/trace-observations.md).
 # Isolate the finance_agent observability build from the default Gym and RL images.
 # Source branch: NVIDIA-NeMo/Gym wchai/finance-tool-error-and-token-metrics.
 variable "FINANCE_TRACE_GYM_COMMIT" {

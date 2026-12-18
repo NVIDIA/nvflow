@@ -73,6 +73,9 @@ run-specific leaf overrides without deleting provider server definitions.
 `fabv11` calls its tools live, without a cache, as Gym configures it for
 evaluation, so no benchmark needs a download workflow run first.
 
+For per-rollout tool errors and token usage on `fabv11`, see
+[Inspect finance agent observations](../trace-observations.md).
+
 `baselines.yaml` and `demo.yaml` write to different output trees, so the same
 model can appear in both without their results colliding.
 
