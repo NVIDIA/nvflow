@@ -1,0 +1,26 @@
+# Opt in with -f docker-bake.hcl -f projects/finance/docker-bake.trace.hcl.
+# Isolate the finance_agent observability build from the default Gym and RL images.
+# Source branch: NVIDIA-NeMo/Gym wchai/finance-tool-error-and-token-metrics.
+variable "FINANCE_TRACE_GYM_COMMIT" {
+  default = "9428d9e5e5494bd632866f165e858eb06c01b0e2"
+}
+
+target "finance-trace-gym-base" {
+  inherits = ["nemo-gym-base"]
+  context  = "https://github.com/NVIDIA-NeMo/Gym.git#${FINANCE_TRACE_GYM_COMMIT}"
+  args = {
+    GYM_GIT_REF     = FINANCE_TRACE_GYM_COMMIT
+    NEMO_GYM_COMMIT = FINANCE_TRACE_GYM_COMMIT
+  }
+}
+
+target "finance-trace-gym" {
+  inherits = ["nemo-gym"]
+  contexts = {
+    nemo-gym-base = "target:finance-trace-gym-base"
+  }
+  args = {
+    NEMO_GYM_COMMIT = FINANCE_TRACE_GYM_COMMIT
+  }
+  tags = ["${REGISTRY}/nvflow-finance-trace-gym:${substr(FINANCE_TRACE_GYM_COMMIT, 0, 7)}"]
+}
