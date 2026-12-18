@@ -63,8 +63,9 @@ Expect one collection job with two policy servers and one judge (4 GPUs each), f
 a CPU analysis job. Check how the cluster bills partial nodes. Each task gets one answer.
 In `<run_dir>/profile/gdp_pdf/jobs/job-1-analyze-rollouts/outputs/rollouts.jsonl`,
 check for four answers, a nonempty `criterion_evaluations` list covering the rubric of each
-answer and no judge failures. A completed job alone can hide masked failures. Only
-`profile` runs. The original workflows keep their separate hosted `grade` stage.
+answer and no judge failures. A completed job alone can hide masked failures. Check
+`grade/completion.json` for four completed answers and zero additional criterion calls.
+The same `profile` and `grade` stages run in [both task-generation workflows](sdg.md#shared-profile-judges).
 
 For a control with one judge per chunk, save the following as
 `projects/gdp-pdf/workflows/sdg/private_unshared.yaml`. If using custom inputs, inherit

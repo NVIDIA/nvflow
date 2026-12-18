@@ -30,8 +30,8 @@ the cluster, under the run folder.
 | `assign` | none | document list, cards, hard spots → `pairs.jsonl` (each document's user, request lengths, rubric plans and what fills the author prompt's slot), `assign/documents-checked.jsonl` |
 | `author` | author | pairs and pages → `author/shard-*/drafts.jsonl`; rubrics that fail the script checks go back to the author |
 | `verify` | checker | drafts and cited pages → `verify/tasks.jsonl` (verified), `verify/all-tasks.jsonl` |
-| `profile` | student | verified tasks → the student's answers |
-| `grade` | judge | answers → `grade/grading/grades.jsonl` |
+| `profile` | student, shared local judge | verified tasks → answers with per-criterion verdicts |
+| `grade` | none | inline verdicts → `grade/grading/grades.jsonl` |
 | `mine`, `mine_verify`, `mine_grade` (rubric extension) | author, checker, judge | graded answers → criteria on what the answers got wrong, appended to the rubric |
 | `filter` | none | tasks and grades → `filter/decisions.jsonl`, `selected-tasks.jsonl`, `yield.json`, `cost.json` |
 | `teacher` (optional) | teacher, judge | verified tasks → `teacher/selection.jsonl` |
@@ -43,7 +43,49 @@ author, checker and judge steps run one project worker per job (`nvgdp_pdf.sdg.w
 stages before it by their place in the run folder
 ([nvgdp_pdf/sdg/layout.py](../nvgdp_pdf/sdg/layout.py)). The student stages (`probe`, `profile`) are
 NVFlow's `nemo_gym.collect`: the student on one node, the document as page text and page images, the
-sampling of RL rollouts. The answers are graded by the `score` and `grade` stages, not by NeMo Gym.
+sampling of RL rollouts. The probe collects ungraded answers for the hosted part-by-part scorer.
+
+## Shared profile judges
+
+Both `sdg/simple` and `sdg/full` start two policy servers sharing one local rubric judge in
+`profile`. Each server uses four GPUs, so the collection requests 12 GPUs. Each task still gets
+four answers. The judge runs a separate copy of the student checkpoint by default. Its scores
+can change the selection and the mined criteria relative to the hosted judge. Compare the
+verdicts on a small sample before using the selection for training.
+
+Try [the saved-task smoke](smokes.md#shared-judge-smoke-on-saved-tasks) first. Use a fresh
+`run_dir` for each experiment to keep saved grades, criteria and stage completions separate.
+For example, save the following as `projects/gdp-pdf/workflows/sdg/private_shared_full.yaml`
+and substitute `simple.yaml` for the short recipe.
+
+```yaml
+_base_: full.yaml
+run_dir: /workspace/outputs/gdp-pdf/sdg/shared-full-k4-n2
+student_rollout:
+  num_chunks: 4
+  judge_servers: 2
+```
+
+```bash
+uv run nvflow plan --workflow gdp-pdf:sdg/private_shared_full --cluster my_cluster
+uv run nvflow run --all --workflow gdp-pdf:sdg/private_shared_full --cluster my_cluster
+```
+
+This example requests two collection jobs with two policy servers and one judge each (24 GPUs
+in total). `num_chunks` sets the number of policy servers. `judge_servers` sets the number of
+local judges. To change answers per task, set both `student_rollout.num_repeats` and
+`settings.student.answers`. The separate `probe_rollout` has no shared judge.
+
+The CPU `grade` worker imports the original `criterion_evaluations` without another judge
+call. Masked attempts and invalid verdicts have status `grading_incomplete` and no reward.
+Inspect `grade/completion.json` or `grade/failure.json` and `grade/grading/errors.json`.
+A truncated answer keeps the existing incomplete-answer policy described below.
+
+In `full`, `mine_grade` starts a new copy of the local judge on four GPUs after the profile
+servers exit. It grades only the newly supported criteria on previously graded answers.
+Set `gpu_partition` for served workers if your target has a CPU partition. The static plan
+shows these workers as CPU tasks even when they start a GPU server. The hosted source
+checker, probe scorer and optional teacher grader still need the configured endpoint key.
 
 `filter` writes what the run's hosted calls cost, per stage and per kept task, to `cost.json`. GPU time is
 in your scheduler's accounting of the run's jobs.
@@ -222,7 +264,8 @@ Models are named by role in `configs/sdg.yaml` under `models.runtimes`:
 | `author`, `teacher` | sweeps, author, mine, teacher | Kimi K3.1 Pro on a vLLM server on the job's own GPUs (`author_model`, default `moonshotai/Kimi-K3.1-Pro`) |
 | `author_api` | author, as an alternative | `nvidia/moonshotai/kimi-k3.1-pro`, hosted |
 | `checker` | verify, mine_verify | `azure/openai/gpt-6.1-sol`, hosted |
-| `judge`, `judge_parts` | grade, score, teacher, mine_grade | `openai/openai/gpt-5.6-luna`, hosted |
+| `local_judge` (workflow) | profile, mine_grade | a separate copy of `student_model` |
+| `judge`, `judge_parts` | teacher, score | `openai/openai/gpt-5.6-luna`, hosted |
 
 The hosted roles call the NVIDIA inference hub with these model names, the ones the pipeline was developed
 with. The project ships no key: you supply the endpoint access. Each hosted role is three values, `api_base`,
@@ -243,7 +286,7 @@ serves the author model beside the worker.
 |---|---|---|
 | `nemo-skills` | the CPU stages | NVFlow's worker image |
 | `nemo-gym` | `profile`, `probe`, `teacher`, `documents/prepare` | NVFlow's NeMo Gym image, which installs the GDP.pdf environment; rebuild an image built before this project was added |
-| `vllm` | the author and student servers | NVFlow now pins vLLM 0.32.0. Older releases drop the student checkpoint's final vision LayerNorm without an error. |
+| `vllm` | the author, student and local judge servers | NVFlow now pins vLLM 0.32.0. Older releases drop the student checkpoint's final vision LayerNorm without an error. |
 
 Kimi K3.1 Pro needs vLLM's build for it (`vllm/vllm-openai:kimi-k31`). When that is not the image your
 cluster config names `vllm`, set `author_image` in your workflow file to its image path; the student keeps `vllm`.

@@ -1,4 +1,4 @@
-# Exercise shared judges on saved, source-checked tasks. No author, hosted grade or filter.
+# Exercise shared judges on saved, source-checked tasks. Import inline grades without running the author or filter.
 # See docs/smokes.md for inputs, the unshared control and how to check the results.
 _base_: simple.yaml
 
@@ -9,51 +9,15 @@ workflow:
 verified_tasks: /workspace/outputs/gdp-pdf/smoke/sdg/verify/tasks.jsonl
 run_dir: /workspace/outputs/gdp-pdf/smoke/profile-shared
 
-# A separate copy of the public student model keeps this test to one set of weights.
-# Its verdicts are for checking the integration only.
-local_judge:
-  deployment: nvflow
-  model: ${student_model}
-  container: vllm
-  num_gpus: ${student_server.num_gpus}
-  server_nodes: 1
-  gym_model:
-    uses_reasoning_parser: true
-    return_token_id_information: false
-    chat_template_kwargs:
-      enable_thinking: false
-    vllm_serve_env_vars: ${student_server.gym_model.vllm_serve_env_vars}
-    vllm_serve_kwargs: ${student_server.gym_model.vllm_serve_kwargs}
-
-student_gym:
-  gdp_pdf:
-    resources_servers:
-      gdp_pdf:
-        judge_model_server:
-          name: judge_model
-        judge_chat_create_params:
-          messages: []
-          reasoning_effort: null
-          max_completion_tokens: 4096
-        judge_endpoint_max_concurrency: 4
-  gdp_pdf_simple_agent:
-    responses_api_agents:
-      gdp_pdf_agent:
-        skip_verification: false
-
 student_rollout:
   allow_empty_input: false
   max_num_samples: 4
   num_repeats: 1
-  num_chunks: 2
-  judge_servers: 1
   num_samples_in_parallel: 2
   responses_create_params:
     max_output_tokens: 8192
-  models:
-    judge: ${local_judge}
 
-pipeline_stages: [profile]
+pipeline_stages: [profile, grade]
 
 stages:
   profile:

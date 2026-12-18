@@ -21,10 +21,10 @@
 #                and skills, and fill the author prompt's slot
 #   author       author-model server: requests and rubrics, with the validator's retries
 #   verify       CPU, hosted checker: every criterion against the pages it cites
-#   profile      student server: the student's answers to every source-checked task
-#   grade        CPU, hosted judge: grades of those answers
+#   profile      student servers sharing local judges: answer and grade each verified task
+#   grade        CPU: convert the inline verdicts to grades for mining and filtering
 #   mine, mine_verify, mine_grade   rubric extension. Criteria written from what the graded answers got wrong,
-#                source-checked, and graded on the saved answers
+#                source-checked, and graded on the saved answers by a fresh local judge
 #   filter       CPU: the task criteria, the selection, the yield and the hosted-call cost
 #   teacher      optional, not in pipeline_stages: teacher answers for the criterion `teacher_solves`
 #
@@ -34,7 +34,7 @@
 #
 # Your own paths, sizes and switches: write `private_<name>.yaml` beside this file (files named private_* are
 # not tracked) with `_base_: full.yaml` and the keys you change, and run `--workflow gdp-pdf:sdg/private_<name>`.
-# The hosted checker and judge read their key from the environment variable named in configs/sdg.yaml
+# The hosted checker and probe judge read their key from the environment variable named in configs/sdg.yaml
 # (NVIDIA_API_KEY); list it under `env_vars` in your cluster config. docs/sdg.md has the details.
 
 workflow:
@@ -91,6 +91,7 @@ run:
   probe_dir: ${probe_dir}
   documents: ${documents_dir}/documents.jsonl
   student_model: ${student_model}
+  profile_judge: ${local_judge.model}
   author_model: ${author_model}
   settings: ${settings}
 
@@ -159,8 +160,8 @@ student_server:
       allowed_local_media_path: /
 
 # How the student is asked: one turn, with the document's page text and page images in the prompt.
-# Nothing is graded while the answers are collected.
-student_gym:
+# The probe has no rubric. Its parts are scored separately by the hosted probe judge.
+probe_gym:
   # Each repeat of a task gets its own seed.
   num_repeats_add_seed: true
   model_endpoint_readiness_timeout_seconds: 1800
@@ -178,12 +179,60 @@ student_gym:
         include_text: true
         skip_verification: true
 
+probe_rollout:
+  allow_empty_input: true
+  num_repeats: 4
+  num_chunks: 1
+  dependent_jobs: 0
+  num_samples_in_parallel: 32
+  responses_create_params: ${student_rollout.responses_create_params}
+  models:
+    policy: ${student_server}
+
+# A separate copy of the same checkpoint grades the student's answers.
+# The profile jobs end before mine_grade, which serves the same weights again.
+local_judge:
+  deployment: nvflow
+  model: ${student_model}
+  container: vllm
+  num_gpus: ${student_server.num_gpus}
+  server_nodes: 1
+  gym_model:
+    uses_reasoning_parser: true
+    return_token_id_information: false
+    chat_template_kwargs:
+      enable_thinking: false
+    vllm_serve_env_vars: ${student_server.gym_model.vllm_serve_env_vars}
+    vllm_serve_kwargs: ${student_server.gym_model.vllm_serve_kwargs}
+
+student_gym:
+  num_repeats_add_seed: true
+  model_endpoint_readiness_timeout_seconds: 1800
+  gdp_pdf:
+    resources_servers:
+      gdp_pdf:
+        judge_model_server:
+          name: judge_model
+        judge_chat_create_params:
+          messages: []
+          reasoning_effort: null
+          max_completion_tokens: 4096
+        judge_endpoint_max_concurrency: 4
+  gdp_pdf_simple_agent:
+    responses_api_agents:
+      gdp_pdf_agent:
+        documents_base_dir: ${documents_dir}
+        include_images: true
+        include_text: true
+        skip_verification: false
+
 student_rollout:
   # A stage with no row to answer is a finished stage with no answers, not a failed job.
   allow_empty_input: true
   # Answers per task; keep equal to `student.answers` in configs/sdg.yaml.
   num_repeats: 4
-  num_chunks: 1
+  num_chunks: 2       # K policy servers
+  judge_servers: 1    # N judges shared across those chunks
   dependent_jobs: 0
   num_samples_in_parallel: 32
   responses_create_params:
@@ -192,6 +241,7 @@ student_rollout:
     max_output_tokens: 65536
   models:
     policy: ${student_server}
+    judge: ${local_judge}
 
 pipeline_stages:
   - sweeps        # failure conditioning
@@ -241,9 +291,9 @@ stages:
         input_data: ${run_dir}/confirm/rows.jsonl
         config_paths: [resources_servers/gdp_pdf/configs/gdp_pdf.yaml]
         agent_name: gdp_pdf_simple_agent
-        gym: ${student_gym}
+        gym: ${probe_gym}
     # Answers per sweep; keep equal to `probe.answers` in configs/sdg.yaml.
-    rollout: ${student_rollout}
+    rollout: ${probe_rollout}
 
   score:
     uses: project:nvgdp_pdf.stages:WorkerStage
@@ -281,7 +331,7 @@ stages:
     memory: 32G
 
   profile:
-    description: "Collect the student's answers, ungraded"
+    description: "Collect student answers and grade each criterion with a shared local judge"
     uses: nemo_gym.collect
     contract_version: 1
     container: nemo-gym
@@ -325,13 +375,23 @@ stages:
     memory: 32G
 
   mine_grade:
-    uses: project:nvgdp_pdf.stages:WorkerStage
+    uses: project:nvgdp_pdf.stages:ServedWorkerStage
     dependencies: [mine_verify]
     worker: nvgdp_pdf.sdg.worker
     arguments: {operation: mine_grade, run: "${run}"}
     output_dir: ${run_dir}/mine_grade
     cpus_per_task: 8
-    memory: 32G
+    server:
+      model: ${local_judge.model}
+      gpus: ${local_judge.num_gpus}
+      partition: ${gpu_partition}
+      args: >-
+        --dtype bfloat16
+        --max-model-len 131072
+        --max-num-seqs 16
+        --gpu-memory-utilization 0.8
+        --reasoning-parser nemotron_v3
+        --mamba-ssm-cache-dtype float32
 
   filter:
     uses: project:nvgdp_pdf.stages:WorkerStage

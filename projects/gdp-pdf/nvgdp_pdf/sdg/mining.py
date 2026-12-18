@@ -26,7 +26,7 @@ rubric. The request is never changed and the existing criteria keep their text, 
                (`parse_reply`); a criterion that broke a wording rule goes back to the author model once.
   mine_verify  CPU, checker: the verify operation (worker.verify) on candidates.jsonl, task rows that hold
                only the new criteria. A criterion the cited pages do not support is dropped.
-  mine_grade   CPU, judge: the grade operation (worker.grade) on the student's saved answers with only the
+  mine_grade   judge: the grade operation (worker.grade) on the student's saved answers with only the
                supported new criteria, then the merge (`extend`): the accepted criteria are appended to the
                task and the answers' grades are joined, so the filter reads the extended rubric.
 
@@ -723,7 +723,7 @@ def extend(task, criteria, grades, new_grades, settings):
 
 def mine_grade(config):
     """Grade the student's saved answers on the new criteria the source check supports, append the accepted
-    ones to their tasks and write what the filter reads. Hosted calls only (the judge, through the grade operation)."""
+    ones to their tasks and write what the filter reads. Only new criteria are sent to the judge."""
     from . import worker
 
     output = Path(config["output_dir"])
@@ -748,17 +748,28 @@ def mine_grade(config):
     for grade in saved["grades"]:
         grades[grade["task_id"]].append(grade)
     # The student's answers again, each with only its task's new criteria: the grader's input.
-    answers = [
-        {
-            **row,
-            "verifier_metadata": {
-                **row["verifier_metadata"],
-                "criteria": checked[row["verifier_metadata"]["task_id"]],
-            },
-        }
-        for row in rows(config["rollouts"])
-        if row["verifier_metadata"]["task_id"] in checked
-    ]
+    completed = {
+        (g["task_id"], g["attempt_id"]): g for g in saved["grades"] if g["status"] == "completed"
+    }
+    answers = []
+    with Path(config["rollouts"]).open() as stream:
+        for line in stream:
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            meta = row["verifier_metadata"]
+            task_id = meta["task_id"]
+            grade = completed.get((task_id, row["_ng_rollout_index"]))
+            if task_id not in checked or not grade:
+                continue
+            # A profile verdict includes one full judge prompt per criterion. The new rubric
+            # needs only the saved answer. Do not carry stale verdicts into the new grading.
+            if "criterion_evaluations" in row:
+                if digest(row) != grade["rollout_sha256"]:
+                    raise ValueError("Profile rollout changed after grading")
+                row.pop("criterion_evaluations")
+            meta["criteria"] = checked[task_id]
+            answers.append(row)
     write_rows(output / "rollouts.jsonl", answers)
     grading = None
     if answers:

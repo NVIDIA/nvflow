@@ -147,6 +147,100 @@ JUDGE_FORMAT = {
 }
 
 
+def _attempt(row: dict) -> dict:
+    from .client import final_text
+    from .storage import digest
+
+    meta = row["verifier_metadata"]
+    answer = final_text(row)
+    return {
+        "task_id": meta["task_id"],
+        "attempt_id": row["_ng_rollout_index"],
+        "rollout_sha256": digest(row),
+        "status": "completed" if answer else "incomplete",
+        "final": answer,
+        "evaluations": [],
+        "num_criteria": len(meta["criteria"]),
+    }
+
+
+def _finish_attempt(result: dict) -> None:
+    ev = sorted(result["evaluations"], key=lambda v: v["index"])
+    result["evaluations"] = ev
+    if result["status"] == "completed":
+        if not ev or len(ev) != result["num_criteria"]:
+            result["status"] = "grading_incomplete"
+            return
+        result["passed"] = [v["passed"] for v in ev]
+        result["mean"] = sum(result["passed"]) / len(ev)
+        result["strict"] = all(result["passed"])
+
+
+def _inline_checks(row: dict, rollout_hash: str) -> list[dict]:
+    """Gym returns one evaluation per criterion in rubric order, including the criterion text."""
+    criteria = row["verifier_metadata"]["criteria"]
+    checks = row.get("criterion_evaluations") or []
+    if not criteria or not isinstance(checks, list) or len(checks) != len(criteria):
+        raise ValueError("Missing or partial rubric verdicts")
+    result = []
+    for index, (criterion, check) in enumerate(zip(criteria, checks, strict=True), 1):
+        if (
+            not isinstance(check, dict)
+            or check.get("index") != index
+            or criterion["index"] != index
+            or check.get("criterion") != criterion["criterion"]
+            or not isinstance(check.get("passed"), bool)
+            or check.get("score") is None
+            or not isinstance(check.get("response") or {}, dict)
+        ):
+            raise ValueError(f"Invalid or mismatched verdict for criterion {index}")
+        result.append(
+            {
+                "index": index,
+                "passed": check["passed"],
+                "reason": check.get("rationale"),
+                "request_id": (check.get("response") or {}).get("id"),
+                "rollout_sha256": rollout_hash,
+            }
+        )
+    return result
+
+
+def import_inline_grades(rollouts: str, output: Path) -> dict:
+    """Read completed Gym attempts once. Historical retries in the failures sidecar are not answers."""
+    from .storage import write_rows
+
+    output.mkdir(parents=True, exist_ok=True)
+    attempts, errors = {}, []
+    # Judge responses include the full prompt per criterion. Keep only compact grades in memory.
+    with Path(rollouts).open() as stream:
+        for line in stream:
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            attempt = _attempt(row)
+            key = f"{attempt['task_id']}-{attempt['attempt_id']}"
+            if key in attempts:
+                raise ValueError("Duplicate task/attempt in grading input")
+            if row.get("verification_skipped"):
+                raise ValueError(
+                    "Expected inline verdicts. Enable verification and use a fresh run_dir"
+                )
+            attempts[key] = attempt
+            try:
+                if row.get("mask_sample") or (row.get("instance_config") or {}).get("mask_sample"):
+                    raise ValueError("Masked Gym attempt")
+                if attempt["status"] == "completed":
+                    attempt["evaluations"] = _inline_checks(row, attempt["rollout_sha256"])
+            except ValueError as exc:
+                attempt["status"] = "grading_incomplete"
+                errors.append({"task_attempt": key, "reason": str(exc)})
+            _finish_attempt(attempt)
+    write_rows(output / "grades.jsonl", list(attempts.values()))
+    atomic_json(output / "errors.json", errors)
+    return {"attempts": len(attempts), "criterion_calls": 0, "errors": len(errors)}
+
+
 def run_grading(config, *, executor=None):
     """Grade every answer of `config["rollouts"]` against its task's criteria. One judge call per criterion,
     one pool for all of them; a call that still fails is reported in errors.json.
@@ -154,8 +248,8 @@ def run_grading(config, *, executor=None):
     The judge call is the evaluation's: the template `judge.txt` under `config["prompts"]`, a structured
     score, and a pass at a score of 1. Writes grades.jsonl (one row per answer) and errors.json.
     """
-    from .client import final_text, make_client, parse_json
-    from .storage import digest, rows, write_rows
+    from .client import make_client, parse_json
+    from .storage import rows, write_rows
 
     # As calls.call: transport failures get `transport_attempts` HTTP attempts; a scored answer is final.
     runtime = dict(config["runtime"], max_attempts=config["runtime"].get("transport_attempts", 1))
@@ -170,19 +264,11 @@ def run_grading(config, *, executor=None):
         key = f"{meta['task_id']}-{row['_ng_rollout_index']}"
         if key in attempts:
             raise ValueError("Duplicate task/attempt in grading input")
-        answer = final_text(row)
-        attempts[key] = {
-            "task_id": meta["task_id"],
-            "attempt_id": row["_ng_rollout_index"],
-            "rollout_sha256": digest(row),
-            "status": "completed" if answer else "incomplete",
-            "final": answer,
-            "evaluations": [],
-            "num_criteria": len(meta["criteria"]),
-        }
+        attempt = attempts[key] = _attempt(row)
+        answer = attempt["final"]
         if answer:
             jobs.extend(
-                (key, i, c, meta["prompt"], answer, digest(row))
+                (key, i, c, meta["prompt"], answer, attempt["rollout_sha256"])
                 for i, c in enumerate(meta["criteria"])
             )
 
@@ -246,14 +332,7 @@ def run_grading(config, *, executor=None):
                     }
                 )
     for result in attempts.values():
-        ev = sorted(result["evaluations"], key=lambda v: v["index"])
-        result["evaluations"] = ev
-        if result["status"] == "completed" and len(ev) == result["num_criteria"]:
-            result["passed"] = [v["passed"] for v in ev]
-            result["mean"] = sum(result["passed"]) / len(ev)
-            result["strict"] = all(result["passed"])
-        elif result["status"] == "completed":
-            result["status"] = "grading_incomplete"
+        _finish_attempt(result)
     store.close()
     write_rows(output / "grades.jsonl", list(attempts.values()))
     atomic_json(output / "errors.json", errors)

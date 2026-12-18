@@ -6,7 +6,8 @@
 #
 #   nvflow run --all --workflow gdp-pdf:sdg/simple --cluster <cluster>
 #
-# The models, servers and other settings of sdg/full.
+# Inherits sdg/full's inline profile grading. Override student_rollout.num_chunks (K) and
+# student_rollout.judge_servers (N) together in a private workflow with a fresh run_dir.
 
 _base_: full.yaml
 

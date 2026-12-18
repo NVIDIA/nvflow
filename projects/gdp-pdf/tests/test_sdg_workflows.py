@@ -178,12 +178,23 @@ def test_collection_stages_read_the_rows_before_them_and_write_where_their_grade
         analyzed = NativeGymOutputLayout.collection(f"{options['output_dir']}/{environment}")
         assert rollouts == analyzed.analyzed_artifacts.rollouts.as_posix()
         assert config["stages"][reader]["dependencies"] == [stage]
-        # As many answers per row as the settings tell the grader to expect, none of them judged here.
+        # Only profile grades inline. Probe answers go to the separate part-by-part scorer.
         assert options["rollout"]["num_repeats"] == settings[answers]["answers"]
         agent = environment_options["gym"]["gdp_pdf_simple_agent"]["responses_api_agents"]
-        assert agent["gdp_pdf_agent"]["skip_verification"] is True
+        assert agent["gdp_pdf_agent"]["skip_verification"] is (stage == "probe")
+        if stage == "probe":
+            assert "judge" not in options["rollout"]["models"]
+            assert "judge_servers" not in options["rollout"]
+        else:
+            judge = options["rollout"]["models"]["judge"]
+            assert judge["deployment"] == "nvflow"
+            assert judge["model"] == config["stages"]["mine_grade"]["server"]["model"]
+            assert layout.stage_config("grade", config["run"])["profile_judge"] == judge["model"]
     # The criteria mined later are graded on the same saved answers.
     mined = layout.stage_config("mine_grade", config["run"])
+    assert mined["runtimes"]["judge"]["model"] == config["local_judge"]["model"]
+    assert "api_key_name" not in mined["runtimes"]["judge"]
+    assert "profile_judge" not in mined
     assert mined["rollouts"] == f"{run_dir}/profile/{layout.ROLLOUTS}"
 
 
@@ -308,11 +319,21 @@ def test_each_switch_can_be_turned_off_with_its_stages(skills, failures, extensi
 
 
 @pytest.mark.requires_nemo
-def test_profile_smoke_shares_one_judge_and_grades_inline(capsys) -> None:
-    workflow = definition("profile_shared")
-    collect, analyze = planned(workflow, capsys)
-    assert collect.stage == analyze.stage == "profile"
-    assert not collect.dependencies
+@pytest.mark.parametrize("name", ["profile_shared", "simple", "full"])
+def test_profiles_share_one_judge_and_grade_inline(name, capsys) -> None:
+    workflow = definition(name)
+    tasks = planned(workflow, capsys)
+    collect, analyze = [task for task in tasks if task.stage == "profile"]
+    [grade] = [task for task in tasks if task.stage == "grade"]
+    assert [dep.upstream for dep in grade.dependencies] == [analyze.task_id]
+    if name == "full":
+        [mine_grade] = [task for task in tasks if task.stage == "mine_grade"]
+        assert mine_grade.parameters["model"] == workflow.config["run"]["profile_judge"]
+        assert mine_grade.parameters["server_gpus"] == 4
+        assert mine_grade.parameters["server_type"] == "vllm"
+    if name == "profile_shared":
+        assert not collect.dependencies
+        assert len(tasks) == 3
     assert [dep.upstream for dep in analyze.dependencies] == [collect.task_id]
     assert [resource.role.split("-")[-2:] for resource in collect.resources] == [
         ["0", "policy"],
@@ -323,7 +344,23 @@ def test_profile_smoke_shares_one_judge_and_grades_inline(capsys) -> None:
     clients = [c.command for c in collect.commands if "skip_verification=" in c.command]
     assert len(clients) == 2
     for command in clients:
-        assert workflow.config["verified_tasks"] in command
+        assert (
+            workflow.config["stages"]["profile"]["environments"]["gdp_pdf"]["input_data"] in command
+        )
         assert "skip_verification=false" in command
         assert 'judge_model_server.name="judge_model"' in command
         assert "judge_model.responses_api_models.vllm_model.base_url=" in command
+
+
+@pytest.mark.requires_nemo
+@pytest.mark.parametrize("name", ["simple", "full"])
+def test_four_profile_chunks_use_two_judges_without_changing_repeats(name, capsys) -> None:
+    workflow = definition(name)
+    rollout = workflow.config["stages"]["profile"]["rollout"]
+    rollout.update(num_chunks=4, judge_servers=2)
+    assert rollout["num_repeats"] == 4
+    first, second, analyze = [t for t in planned(workflow, capsys) if t.stage == "profile"]
+    for group in (first, second):
+        assert sum(r.role.endswith("-policy") for r in group.resources) == 2
+        assert sum(r.role.endswith("-judge-0") for r in group.resources) == 1
+    assert {dep.upstream for dep in analyze.dependencies} == {first.task_id, second.task_id}

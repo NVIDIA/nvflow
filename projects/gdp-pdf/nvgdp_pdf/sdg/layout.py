@@ -43,6 +43,7 @@ RUN_KEYS = (
     "run_dir",
     "documents",
     "student_model",
+    "profile_judge",
     "author_model",
     "probe_dir",
     "settings",
@@ -174,6 +175,25 @@ def stage_config(operation, run, shard=0, shards=1):
             "source_prompt": f"{prompts}/{settings['verify']['prompt']}",
         }
     if a.operation == "mine_grade":
+        if a.profile_judge:
+            # Start a fresh copy beside this worker. The shared profile servers have exited.
+            base["runtimes"] = {
+                **base["runtimes"],
+                "judge": {
+                    "api_base": "http://$SLURM_MASTER_NODE:5000/v1",
+                    "model": a.profile_judge,
+                    "timeout_seconds": 900,
+                    "transport_attempts": 3,
+                },
+            }
+            base["sampling"] = {
+                **base["sampling"],
+                "judge": {
+                    "max_completion_tokens": 4096,
+                    "chat_template_kwargs": {"enable_thinking": False},
+                },
+            }
+            base["grade_concurrency"] = 8
         return {
             **base,
             "judge_prompts": prompts + "/judge",
@@ -203,7 +223,12 @@ def stage_config(operation, run, shard=0, shards=1):
             "tasks": f"{root}/verify/tasks.jsonl",
         }
     if a.operation == "grade":
-        return {**base, "judge_prompts": prompts + "/judge", "rollouts": answers}
+        return {
+            **base,
+            "judge_prompts": prompts + "/judge",
+            "rollouts": answers,
+            "profile_judge": a.profile_judge,
+        }
     if a.operation == "filter":
         # With rubric extension the filter reads the mine stages' output: the same tasks with the mined
         # criteria appended, and the student's grades on the extended rubrics. It needs mine_grade's

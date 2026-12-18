@@ -25,7 +25,7 @@
   verify      the checker model checks every criterion against its cited pages and keeps the supported ones
               (source_check.keep_supported_criteria).
   teacher     up to three answers per task from the teacher model, each graded as it finishes (teacher).
-  grade       the judge grades saved answers one criterion at a time with the GDP.pdf evaluation's prompt.
+  grade       import Gym's inline verdicts, or grade saved answers for runs without an inline judge.
   mine, mine_grade   rubric extension (mining): criteria from the student's graded answers. The author model writes
               criteria on what the answers got wrong; `verify` checks them; mine_grade grades the saved
               answers on them and merges.
@@ -372,7 +372,7 @@ def verify(config):
 
 
 def grade(config):
-    """Grade saved answers (the student's) with the eval's judge: run_grading, protocol from the settings."""
+    """Publish one grade per student answer, reusing the profile verdicts when available."""
     summary, failed = grading_summary(config)
     return finish(config["output_dir"], summary, failed)
 
@@ -385,21 +385,28 @@ def grading_summary(config):
 
     output = Path(config["output_dir"])
     output.mkdir(parents=True, exist_ok=True)
-    result = run_grading(
-        {
-            **api_config(config, output / "grading", "judge"),
-            "prompts": config["judge_prompts"],
-            "protocol": config["settings"]["judge"]["protocol"],
-            "rollouts": config["rollouts"],
-            "concurrency": config.get("grade_concurrency", 128),
-        }
-    )
+    if config.get("profile_judge"):
+        from .grading import import_inline_grades
+
+        result = import_inline_grades(config["rollouts"], output / "grading")
+    else:
+        result = run_grading(
+            {
+                **api_config(config, output / "grading", "judge"),
+                "prompts": config["judge_prompts"],
+                "protocol": config["settings"]["judge"]["protocol"],
+                "rollouts": config["rollouts"],
+                "concurrency": config.get("grade_concurrency", 128),
+            }
+        )
     grades = rows(output / "grading/grades.jsonl")
     summary = {
         "answers": len(grades),
         "statuses": dict(Counter(g["status"] for g in grades)),
         "grading": {k: v for k, v in (result or {}).items() if isinstance(v, int | float | str)},
     }
+    if config.get("profile_judge"):
+        summary["profile_judge"] = config["profile_judge"]
     failed = systemic(summary["statuses"].get("grading_incomplete", 0), len(grades))
     return summary, failed and "Systemic judge errors; inspect grading/errors.json"
 
@@ -560,7 +567,12 @@ def run_stage(config, name=None):
     output.mkdir(parents=True, exist_ok=True)
     done = output / "completion.json"
     if config["operation"] != "filter" and done.exists():
-        return {**json.loads(done.read_text()), "reused": True}
+        saved = json.loads(done.read_text())
+        if config["operation"] == "grade" and saved.get("profile_judge") != config.get(
+            "profile_judge"
+        ):
+            raise ValueError("Profile judge changed. Use a fresh run_dir")
+        return {**saved, "reused": True}
     done.unlink(missing_ok=True)  # the filter's: a failed run must not keep the previous result
     costs.install(output / "api-cost.jsonl", name or config["operation"])
     return OPERATIONS[config["operation"]](config)

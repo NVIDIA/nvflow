@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 from nvgdp_pdf.sdg import calls as sdg_calls
-from nvgdp_pdf.sdg import layout, mining, pipeline, task_filter
+from nvgdp_pdf.sdg import client, layout, mining, pipeline, task_filter
 from nvgdp_pdf.sdg import worker as sdg_worker
 from nvgdp_pdf.sdg.storage import in_shard, rows, write_rows
 
@@ -728,7 +728,60 @@ def judging(graded):
     return judge
 
 
-def test_the_mine_stages_extend_the_rubric_the_filter_reads(tmp_path, monkeypatch):
+def inline_rollout(row: dict) -> dict:
+    verdict = grades()[row["_ng_rollout_index"]]
+    return {
+        **row,
+        "criterion_evaluations": [
+            {
+                "index": c["index"],
+                "criterion": c["criterion"],
+                "passed": passed,
+                "score": str(int(passed)),
+                "rationale": "because",
+                "response": {"id": f"judge-{c['index']}"},
+            }
+            for c, passed in zip(
+                row["verifier_metadata"]["criteria"], verdict["passed"], strict=True
+            )
+        ],
+    }
+
+
+def test_inline_import_keeps_missing_grades_distinct_from_failures(tmp_path, monkeypatch) -> None:
+    root, _, _ = stage(tmp_path, monkeypatch, [])
+    run = {"run_dir": str(root), "profile_judge": "local"}
+    config = layout.stage_config("grade", run)
+    batch = [inline_rollout(row) for row in rows(root / "profile/rollouts.jsonl")[:4]]
+    batch[0]["mask_sample"] = True
+    batch[1]["criterion_evaluations"].pop()
+    batch[2]["response"]["status"] = "incomplete"
+    for check in batch[3]["criterion_evaluations"]:
+        check.update(passed=False, score="0")
+    write_rows(config["rollouts"], batch)
+    summary = sdg_worker.grade(config)
+    assert summary["statuses"] == {"grading_incomplete": 2, "incomplete": 1, "completed": 1}
+    saved = rows(root / "grade/grading/grades.jsonl")
+    assert [task_filter.reward(g) for g in saved] == [None, None, 0.0, 0.0]
+    assert saved[3]["strict"] is False and saved[3]["evaluations"][0]["reason"] == "because"
+    assert sdg_worker.run_stage(config)["reused"]
+    with pytest.raises(ValueError, match="judge changed"):
+        sdg_worker.run_stage({**config, "profile_judge": "other"})
+    write_rows(config["rollouts"], [batch[0]])
+    with pytest.raises(RuntimeError, match="Systemic judge errors"):
+        sdg_worker.grade(config)
+    write_rows(config["rollouts"], [batch[3], batch[3]])
+    with pytest.raises(ValueError, match="Duplicate"):
+        sdg_worker.grade(config)
+    write_rows(config["rollouts"], [{**batch[3], "verification_skipped": True}])
+    with pytest.raises(ValueError, match="inline verdicts"):
+        sdg_worker.grade(config)
+    write_rows(config["rollouts"], [])
+    assert sdg_worker.grade(config)["answers"] == 0
+
+
+@pytest.mark.parametrize("inline", [False, True])
+def test_the_mine_stages_extend_the_rubric_the_filter_reads(tmp_path, monkeypatch, inline) -> None:
     """Two mine shards, mine_verify, mine_grade and the filter, each on the config layout.stage_config
     gives it for one run folder."""
     third = reply()
@@ -739,6 +792,18 @@ def test_the_mine_stages_extend_the_rubric_the_filter_reads(tmp_path, monkeypatc
     answers.parent.mkdir(parents=True)
     (root / "profile/rollouts.jsonl").rename(answers)
     run = {"rubric_extension": True, "run_dir": str(root)}
+    if inline:
+        run["profile_judge"] = "/weights/judge"
+        write_rows(answers, [inline_rollout(row) for row in rows(answers)])
+        monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
+        report = sdg_worker.grade(layout.stage_config("grade", run))
+        assert report["grading"]["criterion_calls"] == 0
+        assert report["statuses"] == {"completed": 5}
+        simple = layout.stage_config("filter", {"run_dir": str(root)})
+        original = sdg_worker.select({**simple, "output_dir": str(root / "simple-filter")})
+        assert original["kept_tasks"] == 1
+        decision = next(d for d in rows(root / "simple-filter/decisions.jsonl") if d["kept"])
+        assert decision["student_rewards"] == [2 / 3, 1.0, 1.0, 1.0]
     # Without rubric extension the filter reads the source check's tasks and the first grades.
     before = layout.stage_config("filter", {"run_dir": str(root)})
     assert before["tasks"] == str(root / "verify/all-tasks.jsonl")
@@ -789,15 +854,36 @@ def test_the_mine_stages_extend_the_rubric_the_filter_reads(tmp_path, monkeypatc
     assert kept["verifier_metadata"]["criteria"][1]["evidence_pages"] == [3]  # the checker's pages
 
     graded = []
-    monkeypatch.setattr(
-        sdg_worker, "grading_summary", lambda config: (judging(graded)(config), None)
-    )
+    if inline:
+        monkeypatch.setenv("SLURM_MASTER_NODE", "test-node")
+
+        def post(self, payload, request_id):
+            assert self.runtime["api_base"] == "http://test-node:5000/v1"
+            assert payload["model"] == run["profile_judge"]
+            prompt = payload["messages"][0]["content"]
+            attempt = next(i for i, text in enumerate(ANSWERS) if text in prompt)
+            criterion = next(
+                c for c in kept["verifier_metadata"]["criteria"] if c["criterion"] in prompt
+            )
+            graded.append((attempt, criterion["index"]))
+            passed = attempt not in criterion["mined"]["answers"]
+            content = json.dumps({"score": str(int(passed)), "rationale": "because"})
+            return {"choices": [{"finish_reason": "stop", "message": {"content": content}}]}, 0.1
+
+        monkeypatch.setattr(client.ModelClient, "post", post)
+    else:
+        monkeypatch.setattr(
+            sdg_worker, "grading_summary", lambda config: (judging(graded)(config), None)
+        )
     grading = layout.stage_config("mine_grade", run)
     report = mining.mine_grade(grading)
     # The four saved answers of the mined task are graded on the two supported new criteria only.
-    assert [(task_id[4:8], attempt, len(texts)) for task_id, attempt, texts in graded] == [
-        ("aaaa", n, 2) for n in range(4)
-    ]
+    if inline:
+        assert sorted(graded) == [(n, i) for n in range(4) for i in (1, 2)]
+    else:
+        assert [(task_id[4:8], attempt, len(texts)) for task_id, attempt, texts in graded] == [
+            ("aaaa", n, 2) for n in range(4)
+        ]
     assert report["checked_tasks_without_record"] == 0
     assert (
         report["tasks_read"] == 2
@@ -841,6 +927,8 @@ def test_the_mine_stages_extend_the_rubric_the_filter_reads(tmp_path, monkeypatc
     saved = (root / "mine_grade/rollouts.jsonl").read_text()
     mining.mine_grade(grading)
     assert (root / "mine_grade/rollouts.jsonl").read_text() == saved
+    if inline:
+        assert len(graded) == 8
     # A stage before this one that left nothing fails this one: no task passes through as it was.
     with pytest.raises(RuntimeError, match="Missing inputs: .'checked'"):
         mining.mine_grade({**grading, "checked": str(root / "none")})
