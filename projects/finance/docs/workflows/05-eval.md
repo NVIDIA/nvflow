@@ -11,6 +11,8 @@ Evaluation runs in two modes, both on **NeMo-Gym**: benchmark data, prompts, too
 
 vLLM serves HuggingFace directories, but training writes Megatron or FSDP shards. Both modes bridge that themselves: set `format` to match your training backend and each checkpoint is converted before being scored, skipping any that is already converted. In a training pipeline see [Eval Stage Configuration](#eval-stage-configuration-in-training-yamls); in a campaign see [Scoring checkpoints](#scoring-checkpoints).
 
+For read-only analysis of completed finance agent runs, see the [trace analysis workflow](../trace-observations.md#analyze-a-run-or-compare-two-runs).
+
 ## Pipeline Flow
 
 ```

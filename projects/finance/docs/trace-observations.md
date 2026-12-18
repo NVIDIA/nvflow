@@ -107,3 +107,75 @@ preserves both. Read the JSON for the full set of diagnostics. The existing
 
 Keep derived observations in a separate output directory so that rereading the
 same evidence leaves the original bundle and its completion record intact.
+
+## Analyze a run or compare two runs
+
+The [trace analysis workflow](../workflows/eval/trace-analysis.yaml) plans one CPU
+task. It reads completed collections and leaves collection, scoring and training
+unchanged. The launcher needs no analysis libraries. Select an isolated target
+whose `nemo-skills` worker Python has a trusted analyzer installed as described
+below. The stock worker does not ship that plugin. Static planning does not
+check the target filesystem or installed packages.
+
+Set `collections.baseline` to the absolute collection root **above** `jobs/`.
+The default points to the FAB v1.1 smoke example. To compare runs, add
+`candidate` and choose a fresh writable directory outside both collections.
+For example, edit these fields under `stages.analyze_traces` in a workflow copy.
+
+```yaml
+collections:
+  baseline: /workspace/outputs/baseline/collect-rollouts/fabv11
+  candidate: /workspace/outputs/candidate/collect-rollouts/fabv11
+output_dir: /workspace/outputs/finance/trace-analysis/run-01
+analyzer: pinned
+checks:
+  repeated_tool: {min_calls: 2}
+```
+
+Plan the bundled workflow first. Replace the target name with your isolated
+analysis target. The second command submits the task.
+
+```bash
+uv run nvflow plan --workflow finance:eval/trace-analysis --cluster trace_eval --verbose
+uv run nvflow run --workflow finance:eval/trace-analysis --cluster trace_eval --all
+```
+
+The worker checks the native analyzed completion record, materialized inputs,
+rollouts and all declared artifacts including `nvflow_metrics`. It skips masked
+samples and checks the sources again before publication. Use a new output path
+for every completed analysis. A concurrent writer or an existing completion
+record causes an error. Only consume results whose hashes match `completion.json`.
+
+- Open `report.html` for totals, coverage and up to ten examples per collection.
+- Use `assessments.jsonl` for every unmasked row, its one-based line in
+  `outputs/rollouts.jsonl`, event IDs, observations and pair key.
+- Use `summary.json` for source and check fingerprints, analyzer revision,
+  verdict counts and comparisons. A pair requires identical Gym task and rollout
+  indices and identical visible request fields. Reordered records can match,
+  changed instructions cannot. Use the same benchmark and sampling conventions.
+  New and resolved hits only count pairs with two definite verdicts. Mean changes
+  use candidate minus baseline where both metrics exist. Missing values stay null.
+
+### Worker analyzer contract
+
+Use a separate, versioned worker image on the analysis target. Register exactly
+one Python entry point in group `nvfinance.trace_analyzers` under the configured
+name. Pin the implementation, its dependencies and the image digest. The factory
+receives the selected check names and option mappings and should reject unknown
+options. Its instance exposes `protocol = 1`, a nonempty `revision` string
+and `analyze(record)`. The example expects a `pinned` analyzer supporting a
+`repeated_tool` check for identical calls and results across decision turns.
+A repeat can be intentional. Inspect the linked events before drawing conclusions.
+
+The record contains only the request's `input`, `instructions`, `tools` and
+`tool_choice` fields when present, under `responses_create_params`, plus
+`response.output`. This still includes potentially sensitive evidence. Keep it
+local unless explicitly authorized to use a judge. Configure credentials on
+the worker and keep them out of workflow options.
+
+Return one entry per selected check with a `verdict` and a list of string
+`event_ids`. Use `observed` with at least one cited event, `not_observed`
+for a definite negative, `insufficient_evidence` for an unresolved question
+and `error` for a failed check. An optional `reason` of up to 500 characters
+may explain the finding. Return safe identifiers and descriptions only.
+The report persists them. Never include raw trace text, service errors or secrets.
