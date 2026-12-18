@@ -86,6 +86,11 @@ skips Gym's analysis, writes the analysis files empty, and still runs a
 `report` extension. The option can't be combined with dataset selection or
 blade.
 
+When there are fewer tasks than chunks, some chunks can be empty even with a
+nonempty input. These chunks skip Gym startup. Analysis uses the first chunk
+with both rollouts and a nonempty `dataset_config.yaml` to start the environment
+and aggregate results across all chunks.
+
 Projects override supported fields in YAML. When a project needs different
 task topology or semantics, it replaces the shared alias with
 `uses: project:python.module:StageClass` and implements its own stage through

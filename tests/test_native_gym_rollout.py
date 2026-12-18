@@ -928,6 +928,68 @@ def test_policy_as_judge_uses_gym_resource_server_reference() -> None:
     assert "judge_model.responses_api_models" not in command
 
 
+@pytest.mark.parametrize(
+    ("rows", "configs", "expected"),
+    [
+        ((0, 2), (1,), 1),  # one source task and two repeats, both in the second chunk
+        ((0, 2), (0, 1), 1),  # stale config in an empty chunk
+        ((2, 2), (0, 1), 0),
+        ((2, 2), (1,), 1),
+        ((0, 2), (0,), None),
+    ],
+)
+def test_aggregation_uses_a_config_from_a_populated_chunk(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    rows: tuple[int, int],
+    configs: tuple[int, ...],
+    expected: int | None,
+) -> None:
+    config = _config(num_chunks=2, allow_empty_input=True)
+    config["output_dir"] = str(tmp_path / "output with spaces")
+    params = parse_rollout_config(config)
+    shards = [params.layout.chunk_artifacts(i) for i in range(2)]
+    root = params.layout.analyzed_artifacts
+    Path(root.rollouts.parent).mkdir(parents=True)
+    for i, shard in enumerate(shards):
+        output = Path(shard.rollouts)
+        output.parent.mkdir(parents=True)
+        output.write_text('{"reward":1}\n' * rows[i])
+        if i in configs:
+            output.with_name("dataset_config.yaml").write_text("agent: {}\n")
+
+    # Run both generated Gym commands synchronously, without a live head server.
+    monkeypatch.setattr(
+        native_rollout,
+        "_start_aggregate_environment",
+        lambda command, log: f"NVFLOW_AGGREGATE_HEAD_PORT=1234\n{command}",
+    )
+    script = r"""set -euo pipefail
+cleanup_aggregate_env() { :; }
+gym() {
+  while [ "$#" -gt 0 ]; do
+    if [ "$1" = --config ] && [[ "$2" = */dataset_config.yaml ]]; then
+      printf '%s\n' "$2"
+      test -s "$2"
+      return
+    fi
+    shift
+  done
+  return 1
+}
+""" + native_rollout._aggregate_shards(params, shards, root)
+    result = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=10)
+    if expected is None:
+        assert result.returncode != 0
+        assert "dataset_config.yaml" in result.stderr
+        assert not result.stdout
+    else:
+        assert result.returncode == 0, result.stderr
+        selected = shards[expected].rollouts.parent / "dataset_config.yaml"
+        assert result.stdout.splitlines() == [str(selected)] * 2
+        assert len(Path(root.rollouts).read_text().splitlines()) == sum(rows)
+
+
 def test_analyze_job_aggregates_with_cpu_only_gym_environment() -> None:
     params = parse_rollout_config(
         _config(

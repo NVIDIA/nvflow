@@ -1545,16 +1545,17 @@ def _server_backed_aggregate(
     root: NativeGymArtifactPaths,
 ) -> str:
     """Run Gym aggregation with only its CPU head, agent, and resource servers."""
-    config_paths = (
-        *params.aggregation_config_paths,
-        shards[0].rollouts.parent / "dataset_config.yaml",
-    )
+    # Empty chunks exit before Gym writes a dataset config. At planning time
+    # the input may not exist yet, so choose the overlay on the analysis worker.
+    rollout_paths = shlex.join(shard.rollouts.as_posix() for shard in shards)
+    dataset_config = ("--config", shell_variable("NVFLOW_AGGREGATE_DATASET_CONFIG"))
     overrides = _aggregation_overrides(params)
     environment_command = render_gym_command(
         "gym",
         "env",
         "start",
-        config_paths=config_paths,
+        args=dataset_config,
+        config_paths=params.aggregation_config_paths,
         overrides=overrides,
     )
     # Gym won't merge into an output whose inputs or failures already sit
@@ -1564,17 +1565,30 @@ def _server_backed_aggregate(
         "eval",
         "aggregate",
         args=(
+            *dataset_config,
             "--input-glob",
             root.rollouts,
             "--output",
             root.rollouts,
             "--no-health-check",
         ),
-        config_paths=config_paths,
+        config_paths=params.aggregation_config_paths,
         overrides={**overrides, "merge_shards": False},
     )
     environment_log = params.layout.analyze_logs_dir / "aggregate-environment.log"
-    return f"""{_atomic_cat([shard.rollouts for shard in shards], root.rollouts)}
+    return f"""NVFLOW_AGGREGATE_DATASET_CONFIG=""
+for rollout_path in {rollout_paths}; do
+  candidate="${{rollout_path%/*}}/dataset_config.yaml"
+  if [ -s "$rollout_path" ] && [ -s "$candidate" ]; then
+    NVFLOW_AGGREGATE_DATASET_CONFIG="$candidate"
+    break
+  fi
+done
+if [ -z "$NVFLOW_AGGREGATE_DATASET_CONFIG" ]; then
+  echo "ERROR: No non-empty rollout chunk has a usable dataset_config.yaml" >&2
+  exit 1
+fi
+{_atomic_cat([shard.rollouts for shard in shards], root.rollouts)}
 {SHELL_FIND_FREE_PORT}
 {SHELL_STOP_BACKGROUND_PROCESS}
 {_start_aggregate_environment(environment_command, environment_log)}
