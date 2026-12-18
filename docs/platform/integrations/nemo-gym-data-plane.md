@@ -191,6 +191,10 @@ judge_model_server:
   name: policy_model
 ```
 
+During collection, NVFlow applies this explicit route when Gym first loads the
+provider config. This lets Gym validate the resource server before the job writes
+its dataset overlay, even when the provider normally expects a separate judge.
+
 Model request parameters and environment-specific Gym overrides remain in the
 workflow YAML for every deployment mode, and NVFlow passes them to Gym
 directly. Each Gym job writes the small config that binds its own datasets and

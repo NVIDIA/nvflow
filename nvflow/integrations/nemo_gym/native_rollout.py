@@ -560,12 +560,29 @@ def _prepare(params: RolloutConfig, chunk_index: int) -> str:
     return f"{orphan_guard}{_worker(*arguments)}"
 
 
+def _policy_judge_routes(params: RolloutConfig) -> dict[str, Any]:
+    """Apply explicit policy routes before Gym validates the provider's judge references."""
+    routes: dict[str, Any] = {}
+    if params.judge is not None:
+        return routes
+    # The binding request is base64 encoded. Keep unrelated settings, including
+    # credentials that the plan redactor would no longer see, out of it.
+    for path, value in _flatten("", params.gym_overrides).items():
+        if path.endswith(".judge_model_server.name") and value == "policy_model":
+            parent = routes
+            for key in path.split(".")[:-1]:
+                parent = parent.setdefault(key, {})
+            parent["name"] = value
+    return routes
+
+
 def _write_dataset_config(params: RolloutConfig, chunk_index: int) -> str:
     artifacts = _shard_artifacts(params, chunk_index)
     prepared = artifacts.rollouts.with_suffix("") / "preprocessed_datasets" / "train.jsonl"
     dataset_config = artifacts.rollouts.parent / "dataset_config.yaml"
     return render_runtime_binding_command(
         config_paths=params.config_paths,
+        config_overrides=_policy_judge_routes(params),
         agent_name=params.agent_name,
         output_config=dataset_config,
         output_binding=artifacts.rollouts.parent / "gym_binding.json",

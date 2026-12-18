@@ -364,9 +364,20 @@ def test_policy_as_judge_route_is_generated_from_gym_binding(
         capture_binding,
     )
 
-    native_rollout._write_dataset_config(parse_rollout_config(_config()), 0)
+    config = _config()
+    route = {"judge_model_server": {"name": "policy_model"}}
+    config["environments"]["finance"]["gym"] = {
+        "finance_resources": {"resources_servers": {"finance": {**route, "api_key": "private"}}},
+        "model_endpoint_readiness_timeout_seconds": 10,
+    }
+    native_rollout._write_dataset_config(parse_rollout_config(config), 0)
 
     assert captured["judge_model_name"] == "policy_model"
+    # The provider YAML can name a separate judge. Gym validates that reference
+    # before the generated dataset overlay can redirect it to the policy.
+    assert captured["config_overrides"] == {
+        "finance_resources": {"resources_servers": {"finance": route}}
+    }
 
 
 def test_collection_refuses_orphan_rollouts_without_identity_manifest() -> None:
