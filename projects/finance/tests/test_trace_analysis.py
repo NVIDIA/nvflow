@@ -17,6 +17,9 @@
 import hashlib
 import json
 import shlex
+import signal
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -166,6 +169,24 @@ def test_invalid_plan(change: dict) -> None:
 
 
 @pytest.mark.usefixtures("provider")
+def test_only_objects_can_supply_a_nested_mask(tmp_path: Path) -> None:
+    rows = [
+        _row(1, "observed", instance_config="legacy"),
+        _row(2, "not_observed", instance_config=["legacy"]),
+        _row(3, "not_observed", instance_config=None),
+        _row(4, "observed", instance_config=42, mask_sample=True),
+        _row(5, "observed", instance_config={"mask_sample": True}),
+    ]
+    sources = {"baseline": _bundle(tmp_path / "base", rows)}
+    out = tmp_path / "report"
+    summary = worker.analyze_traces(sources, out, "pinned", CHECKS)
+    baseline = summary["collections"]["baseline"]
+    assert (baseline["assessed"], baseline["masked"]) == (3, 2)
+    records = (out / "assessments.jsonl").read_text().splitlines()
+    assert [json.loads(line)["line"] for line in records] == [1, 2, 3]
+
+
+@pytest.mark.usefixtures("provider")
 def test_comparison_and_coverage(tmp_path: Path) -> None:
     sources = {
         "baseline": _bundle(
@@ -242,6 +263,41 @@ def test_rerun_checks_identity_and_output_hashes(
     with pytest.raises(ValueError, match="completion evidence"):
         worker.analyze_traces(sources, out, "pinned", CHECKS)
     assert (out / "report.html").read_text() == "changed"
+
+
+@pytest.mark.usefixtures("provider")
+def test_terminated_worker_releases_claim_for_retry(tmp_path: Path) -> None:
+    sources = {"baseline": _bundle(tmp_path / "base", [_row(1, "observed")])}
+    out = tmp_path / "report"
+    # Deliver SIGTERM inside the child only, after the worker has acquired its claim.
+    script = """
+import signal
+from nvfinance.utils.evaluation import trace_analysis as worker
+
+def interrupt(*args):
+    signal.raise_signal(signal.SIGTERM)
+
+worker._load = interrupt
+worker.main()
+"""
+    command = [
+        sys.executable,
+        "-c",
+        script,
+        "--collections",
+        json.dumps(sources),
+        "--output_dir",
+        str(out),
+        "--analyzer",
+        "pinned",
+        "--checks",
+        json.dumps(CHECKS),
+    ]
+    result = subprocess.run(command, capture_output=True, text=True, timeout=30)
+    assert result.returncode == 128 + signal.SIGTERM, result.stderr
+    assert list(out.iterdir()) == []
+    worker.analyze_traces(sources, out, "pinned", CHECKS)
+    assert (out / "completion.json").is_file()
 
 
 @pytest.mark.usefixtures("provider")

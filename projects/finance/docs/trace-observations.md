@@ -147,8 +147,10 @@ uv run nvflow run --workflow finance:eval/trace-analysis --cluster trace_eval --
 ```
 
 The worker checks the native analyzed completion record, materialized inputs,
-rollouts and all declared artifacts including `nvflow_metrics`. It skips masked
-samples and checks the sources again before publication. Whole counts written
+rollouts and all declared artifacts including `nvflow_metrics`. It skips rows
+with a top-level `mask_sample` flag or a nested flag in an `instance_config`
+object. Other types of `instance_config` carry no nested mask. The worker
+checks the sources again before publication. Whole counts written
 as `3.0` are accepted. Fractional counts, negative values and booleans are invalid.
 
 Repeating an identical run verifies the three output hashes in `completion.json`
@@ -158,8 +160,10 @@ a fresh `output_dir` for changed inputs, a different configuration or a fresh
 judge pass. A mismatched or damaged completed report is never overwritten.
 
 The worker claims the directory by atomically creating `.analysis-in-progress/`
-on the shared filesystem. Concurrent writers fail immediately. A hard stop may
-leave that directory behind. After verifying the previous job is no longer
+on the shared filesystem. Concurrent writers fail immediately. When the CLI
+worker receives `SIGTERM`, it attempts to release its claim and exits with
+status 143. A `SIGKILL`, a lost node or a signal that never reaches the
+worker can leave the claim behind. After verifying the previous job is no longer
 running, remove the empty claim directory with `rmdir` or select a new output
 path. Only consume results whose hashes match `completion.json`.
 

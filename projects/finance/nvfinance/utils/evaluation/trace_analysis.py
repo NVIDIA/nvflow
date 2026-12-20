@@ -22,9 +22,10 @@ import html
 import json
 import os
 import re
+import signal
 from collections import Counter
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from importlib.metadata import entry_points
 from pathlib import Path, PurePath, PurePosixPath
 from tempfile import TemporaryDirectory
@@ -183,7 +184,10 @@ def _analyze(
         for index, line in enumerate(rows, 1):
             digest.update(line)
             row = json.loads(line)
-            if row.get("mask_sample") or (row.get("instance_config") or {}).get("mask_sample"):
+            instance = row.get("instance_config")
+            if row.get("mask_sample") or (
+                isinstance(instance, dict) and instance.get("mask_sample")
+            ):
                 masked += 1
                 continue
             key, findings = _assess(row, provider, checks)
@@ -352,16 +356,24 @@ summary{cursor:pointer;color:#006356}li{margin:.6rem 0}
 def _claim_output(output: Path) -> Iterator[None]:
     """Use atomic directory creation on shared mounts without advisory file locks."""
     claim = output / ".analysis-in-progress"
-    try:
-        claim.mkdir()
-    except FileExistsError as exc:
-        raise FileExistsError(
-            f"Analysis already claimed {output}. Check for an active writer."
-        ) from exc
-    try:
+    with ExitStack() as cleanup:
+        # Defer termination between creating the claim and registering its cleanup.
+        previous = (
+            signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+            if hasattr(signal, "pthread_sigmask")
+            else None
+        )
+        try:
+            claim.mkdir()
+            cleanup.callback(claim.rmdir)
+        except FileExistsError as exc:
+            raise FileExistsError(
+                f"Analysis already claimed {output}. Check for an active writer."
+            ) from exc
+        finally:
+            if previous is not None:
+                signal.pthread_sigmask(signal.SIG_SETMASK, previous)
         yield
-    finally:
-        claim.rmdir()
 
 
 def _artifact_hashes(directory: Path) -> dict[str, str]:
@@ -436,12 +448,21 @@ def analyze_traces(
 
 
 def main() -> None:
+    def terminate(signum: int, _frame: object) -> None:
+        # Unwind the temporary directory and claim contexts on scheduler cancellation.
+        raise SystemExit(128 + signum)
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--collections", required=True, type=json.loads)
     parser.add_argument("--output_dir", required=True, type=Path)
     parser.add_argument("--analyzer", required=True)
     parser.add_argument("--checks", required=True, type=json.loads)
-    analyze_traces(**vars(parser.parse_args()))
+    args = parser.parse_args()
+    previous = signal.signal(signal.SIGTERM, terminate)
+    try:
+        analyze_traces(**vars(args))
+    finally:
+        signal.signal(signal.SIGTERM, previous)
 
 
 if __name__ == "__main__":
