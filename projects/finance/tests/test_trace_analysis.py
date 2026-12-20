@@ -454,6 +454,65 @@ def test_summary_plan_is_opt_in() -> None:
         stage.validate_config({**CONFIG, "ai_summary": True})
 
 
+@pytest.mark.parametrize(
+    "checks",
+    [
+        {"repeated_tool": {"min_calls": True}},
+        {"repeated_tool": {"min_calls": 1}},
+        {"repeated_tool": {"unknown": 1}},
+        {"OWN-IF": {"endpoint": "x"}},
+        {"misspelled": {}},
+    ],
+)
+def test_builtin_rejects_invalid_checks_when_planning(checks: dict) -> None:
+    with pytest.raises(ValueError):
+        AnalyzeTracesStage().validate_config({**CONFIG, "analyzer": "builtin", "checks": checks})
+
+
+def test_builtin_workflow_compares_native_rows_offline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import yaml
+
+    workflow = Path(__file__).parents[1] / "workflows/eval/trace-analysis.yaml"
+    cfg = yaml.safe_load(workflow.read_text())["stages"]["analyze_traces"]
+    cfg.pop("uses")
+    assert cfg["analyzer"] == "builtin" and "ai_summary" not in cfg
+    stage = AnalyzeTracesStage()
+    stage.validate_config(cfg)
+    [task] = stage.plan(_context(cfg)).tasks
+    assert "--analyzer builtin" in task.commands[0].command
+    monkeypatch.setattr(
+        worker, "entry_points", lambda **kw: pytest.fail("unexpected plugin lookup")
+    )
+    row = _row(1, "unused")
+    row["response"]["output"] = [
+        item
+        for key in ("A", "B")
+        for item in (
+            {
+                "type": "function_call",
+                "call_id": key,
+                "name": "calculator",
+                "arguments": '{"a": 3}',
+            },
+            {"type": "function_call_output", "call_id": key, "output": "3"},
+        )
+    ]
+    sources = {
+        "baseline": _bundle(tmp_path / "base", [row]),
+        "candidate": _bundle(tmp_path / "cand", [_row(1, "done")]),
+    }
+    out = tmp_path / "report"
+    summary = worker.analyze_traces(sources, out, cfg["analyzer"], cfg["checks"])
+    assert summary["comparison"]["checks"]["repeated_tool"]["resolved_hits"] == 1
+    assert "output:1, output:2, output:3, output:4" in (out / "report.html").read_text()
+    assert (out / "completion.json").is_file()
+    monkeypatch.setattr(worker, "_load", lambda *_: _Analyzer(CHECKS))
+    with pytest.raises(FileExistsError, match="fresh output_dir"):
+        worker.analyze_traces(sources, out, "custom", CHECKS)
+
+
 @pytest.mark.usefixtures("provider")
 def test_summary_uses_all_eligible_rows_and_only_aggregates(
     tmp_path: Path, judge: list, monkeypatch: pytest.MonkeyPatch

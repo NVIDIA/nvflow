@@ -112,16 +112,9 @@ same evidence leaves the original bundle and its completion record intact.
 
 The [trace analysis workflow](../workflows/eval/trace-analysis.yaml) plans one CPU
 task. It reads completed collections and leaves collection, scoring and training
-unchanged. The launcher needs no analysis libraries. Select an isolated target
-whose `nemo-skills` worker Python has a trusted analyzer installed as described
-below. The stock worker does not ship that plugin. Static planning does not
-check the target filesystem or installed packages.
-
-The default container is `nemo-skills`. For example, a Slurm task can use
-`installation_command: 'export PATH="/opt/analysis/bin:$PATH"'` to select a
-prepared worker environment before starting Python. NVFlow runs this setup
-under `set -e`. On Ray, provision dependencies in the worker image. Ray
-rejects runtime package installation.
+unchanged. The default `builtin` analyzer runs offline in the `nemo-skills`
+worker using the project code and Python standard library. The default report
+requires no plugin, model endpoint or additional package installation.
 
 Set `collections.baseline` to the absolute collection root **above** `jobs/`.
 The default points to the FAB v1.1 smoke example. To compare runs, add
@@ -133,7 +126,7 @@ collections:
   baseline: /workspace/outputs/baseline/collect-rollouts/fabv11
   candidate: /workspace/outputs/candidate/collect-rollouts/fabv11
 output_dir: /workspace/outputs/finance/trace-analysis/run-01
-analyzer: pinned
+analyzer: builtin
 checks:
   repeated_tool: {min_calls: 2}
 ```
@@ -177,9 +170,20 @@ path. Only consume results whose hashes match `completion.json`.
   New and resolved hits only count pairs with two definite verdicts. Mean changes
   use candidate minus baseline where both metrics exist. Missing values stay null.
 
+### Inspect repeated calls
+
+The built-in `repeated_tool` check pairs function calls and results by
+`call_id` in `response.output`. It compares the tool name, decoded arguments
+and result across serial calls. The integer `min_calls` threshold defaults to
+two. JSON object key order does not affect matching. Overlapping calls,
+recognized failures and final submissions are excluded. Missing or ambiguous
+call evidence can yield `insufficient_evidence`. Repeats may be intentional.
+Inspect the cited events before drawing conclusions. For example, `output:3`
+refers to the third item in the saved response.
+
 ### Add a capability review
 
-Set `ai_summary: zh` (Simplified Chinese) or `ai_summary: en` (English)
+Set `ai_summary: en` (English) or `ai_summary: zh` (Simplified Chinese)
 under `stages.analyze_traces` alongside `checks`. Omit it for the default
 offline report. This adds one synthesis request to the same task for a single
 run or a comparison. It works independently of any per-attempt judge.
@@ -216,16 +220,53 @@ the numeric report available with an explicit status. Completed reports
 include these outcomes. Use a fresh output directory to retry. Reuse checks
 the language, synthesis version and a digest of endpoint, model and prompt.
 
-### Worker analyzer contract
+### Optional per-attempt AutoFA checks
+
+To judge individual behaviors, keep `analyzer: builtin` and explicitly select
+the relevant checks below. This uses [NVIDIA AutoFA Detect](https://github.com/NVIDIA/AutoFA)
+directly. The aggregate capability review works independently of AutoFA.
+
+```yaml
+checks:
+  repeated_tool: {min_calls: 2}
+  OWN-IF: {}   # Instruction following
+  CTX-ST: {}   # State tracking
+  TOOL-FN: {}  # Tool feedback neglect
+```
+
+**Data sent to the judge.** These checks can send the visible task,
+instructions, tool definitions, messages, saved reasoning text, tool arguments
+and tool results to the configured endpoint. Only enable them on approved
+data and infrastructure. The worker excludes grading and top-level usage
+fields. It stores verdicts, controlled descriptions and local positions
+such as `instructions`, `input:1` or `output:3`. A positive verdict requires
+valid event citations. Judge errors stay separate from negative verdicts.
+
+Use the same `TRACE_JUDGE_*` settings described above. Install the following
+public revision in a dedicated analysis environment, separate from training.
+The worker checks the installed Git revision using the package's direct URL
+metadata. An absent or mismatched revision fails before analyzing any rows.
+
+```bash
+uv venv --python 3.13.14 /opt/analysis
+uv pip install --python /opt/analysis/bin/python \
+  'autofa @ git+https://github.com/NVIDIA/AutoFA.git@06590648525424c824ce65e0e93b843695dd0d4c'
+```
+
+On Slurm, make the prepared environment visible at the same path in the
+worker and set `installation_command: 'export PATH="/opt/analysis/bin:$PATH"'`
+in the stage. On Ray, preinstall dependencies in the worker image. Static
+planning does not inspect the worker. Record the image digest for reuse.
+
+### Optional external analyzer contract
 
 Use a separate, versioned worker image on the analysis target. Register exactly
 one Python entry point in group `nvfinance.trace_analyzers` under the configured
 name. Pin the implementation, its dependencies and the image digest. The factory
 receives the selected check names and option mappings and should reject unknown
 options. Its instance exposes `protocol = 1`, a nonempty `revision` string
-and `analyze(record)`. The example expects a `pinned` analyzer supporting a
-`repeated_tool` check for identical calls and results across decision turns.
-A repeat can be intentional. Inspect the linked events before drawing conclusions.
+and `analyze(record)`. The name `builtin` is reserved for the project analyzer.
+Other names always use the selected plugin. A missing plugin fails explicitly.
 
 The record contains only the request's `input`, `instructions`, `tools` and
 `tool_choice` fields when present, under `responses_create_params`, plus

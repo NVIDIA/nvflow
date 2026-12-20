@@ -70,7 +70,7 @@ findings. Do not include line numbers. The report supplies local statistics and 
 """
 
 
-def repeated_tools(row: dict, findings: dict) -> set[str]:
+def repeated_tools(row: dict, findings: dict, *, positional: bool = False) -> set[str]:
     """Resolve cited calls locally. Never infer a tool from a free-text explanation."""
     check = findings.get("repeated_tool", {})
     if check.get("verdict") != "observed":
@@ -81,7 +81,11 @@ def repeated_tools(row: dict, findings: dict) -> set[str]:
         if not isinstance(item, dict) or item.get("type") != "function_call":
             continue
         item_id = item.get("id") or f"item-{index}"
-        ids = (item.get("id"), item.get("call_id"), f"nemo-gym-output-{index}-{item_id}")
+        ids = (
+            (f"output:{index}",)
+            if positional
+            else (item.get("id"), item.get("call_id"), f"nemo-gym-output-{index}-{item_id}")
+        )
         if any(isinstance(ref, str) and ref in cited for ref in ids):
             name = item.get("name")
             tools.add(name if isinstance(name, str) and name in _TOOLS else "other")
@@ -220,33 +224,37 @@ def _validated(content: str, facts: dict) -> dict:
     return result
 
 
+def judge_settings() -> tuple[str, str, str]:
+    """Resolve explicitly enabled judge requests on the worker only."""
+    url = os.environ.get("TRACE_JUDGE_URL", "").strip().rstrip("/")
+    model = os.environ.get("TRACE_JUDGE_MODEL", "").strip()
+    key = os.environ.get("TRACE_JUDGE_KEY", "").strip()
+    if not url or not model or not key:
+        raise ValueError(
+            "The judge requires TRACE_JUDGE_URL, TRACE_JUDGE_MODEL and TRACE_JUDGE_KEY"
+        )
+    target = urlsplit(url)
+    if (
+        not target.hostname
+        or target.username is not None
+        or target.query
+        or target.fragment
+        or not (
+            target.scheme == "https"
+            or (target.scheme == "http" and target.hostname in {"localhost", "127.0.0.1", "::1"})
+        )
+    ):
+        raise ValueError("Use an HTTPS judge base URL or a loopback test server")
+    return url, model, key
+
+
 class Synthesizer:
     """One optional worker-side request per analysis. Never send row-level data."""
 
     def __init__(self, language: str):
         self.language = language
-        url = os.environ.get("TRACE_JUDGE_URL", "").strip().rstrip("/")
-        self.model = os.environ.get("TRACE_JUDGE_MODEL", "").strip()
-        self.key = os.environ.get("TRACE_JUDGE_KEY", "").strip()
-        if not url or not self.model or not self.key:
-            raise ValueError(
-                "ai_summary requires TRACE_JUDGE_URL, TRACE_JUDGE_MODEL and TRACE_JUDGE_KEY"
-            )
-        target = urlsplit(url)
-        if (
-            not target.hostname
-            or target.username is not None
-            or target.query
-            or target.fragment
-            or not (
-                target.scheme == "https"
-                or (
-                    target.scheme == "http" and target.hostname in {"localhost", "127.0.0.1", "::1"}
-                )
-            )
-        ):
-            raise ValueError("Use an HTTPS judge base URL or a loopback test server")
-        self.target = target
+        url, self.model, self.key = judge_settings()
+        self.target = urlsplit(url)
         self.prompt = _PROMPT + (
             "Write in Simplified Chinese." if language == "zh" else "Write in English."
         )

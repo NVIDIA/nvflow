@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-"""Analyze completed Gym collections using a worker-installed Python provider."""
+"""Analyze completed Gym collections using built-in or worker-installed checks."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ from pathlib import Path, PurePath, PurePosixPath
 from tempfile import TemporaryDirectory
 from typing import Any, TextIO
 
-from nvfinance.utils.evaluation import trace_summary
+from nvfinance.utils.evaluation import trace_checks, trace_summary
 from nvflow.integrations.nemo_gym.native_contract import NativeGymOutputLayout
 from nvflow.integrations.nemo_gym.native_sharding import validate_rollout_completion
 
@@ -73,7 +73,7 @@ def validate_options(config: dict[str, Any]) -> None:
     if not isinstance(config.get("analyzer"), str) or not re.fullmatch(
         r"[a-z][a-z0-9_-]*", config["analyzer"]
     ):
-        raise ValueError("analyzer must name an installed trace analyzer")
+        raise ValueError("analyzer must name the built-in or an installed trace analyzer")
     checks = config.get("checks")
     if (
         not isinstance(checks, dict)
@@ -86,6 +86,8 @@ def validate_options(config: dict[str, Any]) -> None:
         )
     ):
         raise ValueError("checks must map each selected check to its options")
+    if config["analyzer"] == "builtin":
+        trace_checks.validate_checks(checks)
 
 
 def _check_separation(roots: list[PurePath]) -> None:
@@ -101,6 +103,8 @@ def _digest(value: object) -> str:
 
 
 def _load(name: str, checks: dict) -> Any:
+    if name == "builtin":
+        return trace_checks.BuiltinAnalyzer(checks)
     providers = list(entry_points(group="nvfinance.trace_analyzers", name=name))
     if len(providers) != 1:
         raise ValueError(f"Expected one installed {name!r} trace analyzer, found {len(providers)}")
@@ -225,7 +229,9 @@ def _analyze(
             }
             if summarize:
                 keys[key]["line"] = index
-                keys[key]["repeat_tools"] = trace_summary.repeated_tools(row, findings)
+                keys[key]["repeat_tools"] = trace_summary.repeated_tools(
+                    row, findings, positional=isinstance(provider, trace_checks.BuiltinAnalyzer)
+                )
             record = {
                 "collection": label,
                 "line": index,

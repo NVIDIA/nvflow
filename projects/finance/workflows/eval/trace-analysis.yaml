@@ -1,5 +1,5 @@
 # Offline follow-up to finance:eval/shared-gym-smoke -e fabv11.
-# Use a separate target with the analysis provider installed. No collection or training.
+# Uses the project code and standard library. No collection or training.
 workflow:
   name: trace-analysis
   type: evaluation
@@ -12,10 +12,13 @@ stages:
     collections:
       baseline: /workspace/outputs/finance/shared-gym-suite-smoke/qwen3-4b/collect-rollouts/fabv11
     output_dir: /workspace/outputs/finance/trace-analysis
-    analyzer: pinned
+    analyzer: builtin
     # Optional cross-run synthesis. Set to en or zh on a configured analysis worker.
     # ai_summary: en
-    # Judge requests require explicit selection and a configured worker endpoint.
     checks:
       repeated_tool: {min_calls: 2}
+      # Optional per-attempt checks require AutoFA and send trace content to the judge.
+      # OWN-IF: {}
+      # CTX-ST: {}
+      # TOOL-FN: {}
 pipeline_stages: [analyze_traces]

@@ -229,6 +229,7 @@ This document lists third-party open source and other software packages used in 
 | brotli | 1.2.1 | MIT | [License](https://github.com/google/brotli/blob/master/LICENSE) |
 | blinker-pypi | 1.9.0 | MIT | [License](https://github.com/pallets-eco/blinker/blob/main/LICENSE.txt) |
 | bcrypt | 5.0.0 | Apache 2.0 | [License](https://raw.githubusercontent.com/pyca/bcrypt/main/LICENSE) |
+| NVIDIA/AutoFA (optional finance worker) | 06590648525424c824ce65e0e93b843695dd0d4c | Apache 2.0 (source), CC BY 4.0 (documentation, skills and assets) | [License](https://github.com/NVIDIA/AutoFA/blob/06590648525424c824ce65e0e93b843695dd0d4c/LICENSE) |
 | asttokens | 3.0.1 | Apache 2.0 | [License](https://raw.githubusercontent.com/gristlabs/asttokens/master/LICENSE) |
 | appdirs | 1.4.4 | MIT | [License](https://pypi.org/project/appdirs/1.4.4/) |
 | anyio | 4.14.2 | MIT | [License](https://github.com/agronholm/anyio/blob/master/LICENSE) |
