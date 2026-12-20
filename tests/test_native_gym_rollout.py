@@ -38,6 +38,8 @@ from nvflow.integrations.nemo_gym.job_scripts import (  # noqa: E402
 )
 from nvflow.integrations.nemo_gym.native_contract import (  # noqa: E402
     NativeGymOutputLayout,
+    artifact_paths_for,
+    gym_log_path_for,
     run_manifest_path_for,
 )
 from nvflow.integrations.nemo_gym.native_rollout import (  # noqa: E402
@@ -601,6 +603,46 @@ def test_empty_chunk_guard_completes_before_installing_or_running_gym() -> None:
     assert script.index("selected_row_count") < script.index("INSTALL_GYM")
     assert script.index("selected_row_count") < script.index("gym eval run")
     assert "--shard-manifest" in script
+
+
+def test_gym_gets_its_log_back_before_it_runs_and_superseded_rows_leave_before_completion() -> None:
+    params = parse_rollout_config(_config())
+    script = native_rollout._collection_script(
+        params,
+        0,
+        params.policy.base_url,
+        None,
+        port_preamble="",
+    )
+
+    steps = [
+        "native_sharding validate",
+        "rollouts.jsonl.gym-log ] || mv -f",
+        "native_sharding repair",
+        "gym eval run",
+        "workers.select_rollouts --rollouts",
+        "native_sharding complete",
+    ]
+    # The last completion; an empty chunk completes earlier, without Gym.
+    positions = [script.rindex(step) for step in steps]
+    assert positions == sorted(positions)
+    syntax = subprocess.run(["bash", "-n"], input=script, text=True, capture_output=True)
+    assert syntax.returncode == 0, syntax.stderr
+
+
+def test_the_chunk_script_gives_gym_its_log_back_before_gym_runs(tmp_path: Path) -> None:
+    artifacts = artifact_paths_for(tmp_path / "rollouts.jsonl", tmp_path / "completion.json")
+    rollouts, gym_log = Path(artifacts.rollouts), Path(gym_log_path_for(artifacts.rollouts))
+    rollouts.write_bytes(b"one row per rollout\n")
+    gym_log.write_bytes(b"gym's full log\n")
+    restore = native_rollout._restore_gym_log(artifacts)
+
+    subprocess.run(["bash", "-euc", restore], check=True)
+    assert rollouts.read_bytes() == b"gym's full log\n"
+    assert not gym_log.exists()
+
+    subprocess.run(["bash", "-euc", restore], check=True)
+    assert rollouts.read_bytes() == b"gym's full log\n"
 
 
 def test_allowed_empty_input_publishes_empty_analysis_instead_of_running_gym() -> None:

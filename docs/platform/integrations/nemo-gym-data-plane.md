@@ -302,7 +302,21 @@ Each chunk:
 - starts Gym agent, resource-server, tool, and sandbox components;
 - runs every `num_repeats` value through `gym eval run --resume`;
 - records canonical successes and failure sidecars;
+- keeps the row Gym selected for each rollout;
 - validates counts and writes task-local `completion.json`.
+
+Gym appends to a chunk's `rollouts.jsonl`. When it re-judges an answer whose
+judge reply it could not grade, or runs a rollout again, it adds a row for a
+rollout that already has one and selects the later row. Once Gym finishes, a
+rollout with more than one row keeps only the one Gym selected, so the
+completion check, the merge and analysis read one row per rollout. When the
+outcome Gym selected is in `rollouts_failures.jsonl` (a failure or an
+omission), the rollout's rows stay and the completion check refuses the chunk.
+Gym's full log moves to `rollouts.jsonl.gym-log` beside it and moves back
+before Gym runs the chunk again. To run a Gym tool on such a chunk yourself,
+work on a copy of its `outputs` folder with the log moved back to
+`rollouts.jsonl`; moving it back in place makes NVFlow run the chunk's job
+again. A chunk in which no rollout has more than one row is left as it is.
 
 `num_chunks` is NVFlow's outer Slurm parallelism. `num_repeats` remains inside
 Gym, so adding repeats does not multiply endpoint deployments.

@@ -266,7 +266,8 @@ def _scan_source(source: Path, max_num_samples: int | None) -> _SourceScan:
     )
 
 
-def _sync_directory(path: Path) -> None:
+def sync_directory(path: Path) -> None:
+    """Flush *path*'s entries where the filesystem allows it."""
     flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
     try:
         directory_fd = os.open(path, flags)
@@ -295,7 +296,7 @@ def _atomic_text_writer(path: Path) -> Iterator[TextIO]:
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, path)
-        _sync_directory(path.parent)
+        sync_directory(path.parent)
     finally:
         try:
             temporary.unlink()
@@ -1122,5 +1123,6 @@ __all__ = [
     "publish_rollout_completion",
     "prepare_input_shard",
     "repair_truncated_jsonl_tail",
+    "sync_directory",
     "validate_rollout_completion",
 ]
