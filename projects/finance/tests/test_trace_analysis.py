@@ -405,3 +405,269 @@ def test_provider_required_and_versioned(tmp_path: Path, monkeypatch: pytest.Mon
     with pytest.raises(ValueError, match="found 0"):
         worker.analyze_traces({"baseline": source}, tmp_path / "out", "pinned", CHECKS)
     assert not (tmp_path / "out/completion.json").exists()
+
+
+@pytest.fixture
+def judge(monkeypatch: pytest.MonkeyPatch) -> list:
+    monkeypatch.setenv("TRACE_JUDGE_URL", "https://judge.example.invalid/v1")
+    monkeypatch.setenv("TRACE_JUDGE_MODEL", "version-1")
+    monkeypatch.setenv("TRACE_JUDGE_KEY", "test-key")
+    requests: list = []
+
+    def complete(self, data: str) -> str:
+        requests.append(json.loads(data))
+        assert "Simplified Chinese" in self.prompt
+        return _review()
+
+    monkeypatch.setattr(worker.trace_summary.Synthesizer, "_complete", complete)
+    return requests
+
+
+def _review(ref: str = "baseline.check.repeated_tool") -> str:
+    return json.dumps(
+        {
+            "overview": "检查计算结果的复用。",
+            "findings": [
+                {
+                    "skill": "结果复用",
+                    "observation": "<script>example</script>",
+                    "hypothesis": "可能遗漏了先前的结果。",
+                    "counterpoint": "也可能是主动核验。",
+                    "next_test": "比较相同任务首次获得正确结果后的调用次数。",
+                    "evidence": [ref],
+                }
+            ],
+        }
+    )
+
+
+def test_summary_plan_is_opt_in() -> None:
+    stage = AnalyzeTracesStage()
+    [default] = stage.plan(_context(CONFIG)).tasks
+    assert "--ai_summary" not in default.commands[0].command
+    config = {**CONFIG, "ai_summary": "zh"}
+    stage.validate_config(config)
+    [task] = stage.plan(_context(config)).tasks
+    assert task.commands[0].command == default.commands[0].command + " --ai_summary zh"
+    assert "TRACE_JUDGE" not in task.commands[0].command
+    with pytest.raises(ValueError, match="ai_summary"):
+        stage.validate_config({**CONFIG, "ai_summary": True})
+
+
+@pytest.mark.usefixtures("provider")
+def test_summary_uses_all_eligible_rows_and_only_aggregates(
+    tmp_path: Path, judge: list, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        _Analyzer, "labels", {"repeated_tool": "Repeated tool", "other": "hidden"}, raising=False
+    )
+    rows = [_row(i, "observed", obs_tool_calls_total=4) for i in range(12)]
+    for i, row in enumerate(rows):
+        row["response"]["output"].append(
+            {
+                "type": "function_call",
+                "name": "private-tool" if i < 11 else "calculator",
+                "call_id": "event-2",
+                "arguments": "sensitive",
+            }
+        )
+    rows[11]["obs_tool_err_invalid_args"] = 2
+    sources = {
+        "baseline": _bundle(tmp_path / "base", [*rows, _row(12, "observed", mask_sample=True)]),
+        "candidate": _bundle(
+            tmp_path / "candidate",
+            [
+                _row(11, "not_observed", obs_tool_calls_total=6, obs_tool_err_invalid_args=0),
+                _row(2, "error", obs_tool_calls_total=100),
+                _row(3, "observed"),
+            ],
+        ),
+    }
+    out = tmp_path / "out"
+    summary = worker.analyze_traces(sources, out, "pinned", CHECKS, "zh")
+    [request] = judge
+    assert request["checks"] == {"repeated_tool": "Repeated tool"}
+    assert request["coverage"]["baseline"] == {"assessed": 12, "masked": 1}
+    for term in (
+        "question",
+        "sensitive",
+        "private-tool",
+        "event-2",
+        "example",
+        "test-key",
+        "hidden",
+        '"line":',
+        "reward",
+    ):
+        assert term not in json.dumps(request)
+    assert len(summary["collections"]["baseline"]["examples"]) == 10
+    review = summary["ai_summary"]
+    assert review["status"] == "complete"
+    facts = review["facts"]
+    assert request["facts"] == {k: v["stat"] for k, v in facts.items()}
+    assert facts["baseline.repeats.calculator"] == {
+        "stat": {"attempts": 1, "repeat_hits": 12},
+        "examples": [{"baseline": 12}],
+    }
+    assert facts["baseline.repeats.other"]["stat"]["attempts"] == 11
+    assert facts["candidate.repeats.unattributed"]["stat"]["attempts"] == 1
+    assert facts["baseline.obs_tool_err_invalid_args"]["stat"] == {
+        "mean": 2,
+        "reported": 1,
+        "assessed": 12,
+        "affected": 1,
+    }
+    assert facts["pairs.obs_tool_err_invalid_args"]["stat"]["mean_delta"] == -2
+    assert "baseline.obs_tool_err_usage" not in facts
+    assert facts["pairs.check.repeated_tool"]["stat"] == {
+        "matched": 3,
+        "assessable": 2,
+        "persistent_hits": 1,
+        "new_hits": 0,
+        "resolved_hits": 1,
+    }
+    assert facts["pairs.repeated_tool.resolved"] == {
+        "stat": {"attempts": 1, "calls_reported_pairs": 1, "mean_calls_delta": 2},
+        "examples": [{"baseline": 12, "candidate": 1}],
+    }
+    assert facts["pairs.repeated_tool.persistent"]["stat"] == {
+        "attempts": 1,
+        "calls_reported_pairs": 0,
+    }
+    report = (out / "report.html").read_text()
+    assert report.index("AI 跨样本能力分析") < report.index("Matched attempts")
+    assert "检查计算结果的复用" in report and "baseline L1" in report
+    assert "&lt;script&gt;" in report and "<script>" not in report
+    for term in ("test-key", "judge.example.invalid", "version-1"):
+        assert term not in (out / "summary.json").read_text() + report
+    assert worker.analyze_traces(sources, out, "pinned", CHECKS, "zh") == summary
+    assert len(judge) == 1
+    for language in (None, "en"):
+        with pytest.raises(FileExistsError):
+            worker.analyze_traces(sources, out, "pinned", CHECKS, language)
+    monkeypatch.setenv("TRACE_JUDGE_MODEL", "version-2")
+    with pytest.raises(FileExistsError):
+        worker.analyze_traces(sources, out, "pinned", CHECKS, "zh")
+
+
+def test_tool_attribution_is_by_cited_calls() -> None:
+    row = _row(1, "observed")
+    row["response"]["output"] += [
+        {"type": "function_call", "name": "calculator", "id": "a"},
+        {"type": "function_call", "name": "web_search"},
+        {"type": "function_call", "name": "edgar_search", "id": "b"},
+    ]
+    findings = {
+        "repeated_tool": {
+            "verdict": "observed",
+            "event_ids": ["nemo-gym-output-2-a", "nemo-gym-output-3-item-3"],
+        }
+    }
+    assert worker.trace_summary.repeated_tools(row, findings) == {"calculator", "web_search"}
+
+
+@pytest.mark.usefixtures("provider")
+def test_overlap_excludes_failed_and_uncertain_checks(
+    tmp_path: Path, judge: list, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def assess(self, trace):
+        x, y = trace["response"]["output"][0]["content"].split()
+        return {
+            "repeated_tool": {"verdict": x, "event_ids": ["call"]},
+            "feedback": {"verdict": y, "event_ids": ["result"]},
+        }
+
+    monkeypatch.setattr(_Analyzer, "__init__", lambda *_: None)
+    monkeypatch.setattr(_Analyzer, "analyze", assess)
+    cases = [
+        "observed observed",
+        "observed error",
+        "not_observed not_observed",
+        "not_observed observed",
+        "insufficient_evidence observed",
+    ]
+    sources = {"baseline": _bundle(tmp_path / "base", [_row(i, v) for i, v in enumerate(cases)])}
+    worker.analyze_traces(sources, tmp_path / "out", "pinned", {**CHECKS, "feedback": {}}, "zh")
+    [request] = judge
+    assert request["facts"]["baseline.with_repeat.feedback"] == {"observed": 1, "assessable": 1}
+    assert request["facts"]["baseline.without_repeat.feedback"] == {"observed": 1, "assessable": 2}
+
+
+@pytest.mark.usefixtures("provider")
+@pytest.mark.parametrize(
+    "invalid", [None, "not-json", _review("missing"), '{"overview": "untrusted", "findings":[]}']
+)
+def test_summary_failure_keeps_numeric_report(
+    tmp_path: Path, judge: list, monkeypatch: pytest.MonkeyPatch, invalid: str | None
+) -> None:
+    def fail(*args):
+        if invalid is None:
+            raise TimeoutError("private service error")
+        return invalid
+
+    monkeypatch.setattr(worker.trace_summary.Synthesizer, "_complete", fail)
+    sources = {"baseline": _bundle(tmp_path / "base", [_row(1, "observed")])}
+    out = tmp_path / "out"
+    summary = worker.analyze_traces(sources, out, "pinned", CHECKS, "en")
+    assert summary["collections"]["baseline"]["checks"]["repeated_tool"]["observed"] == 1
+    assert summary["ai_summary"]["status"] == "unavailable"
+    assert "Statistics are available" in (out / "report.html").read_text()
+    assert (out / "completion.json").exists()
+    for term in ("private service error", "untrusted", "not-json", "检查计算结果"):
+        assert (
+            term not in json.dumps(summary, ensure_ascii=False) + (out / "report.html").read_text()
+        )
+
+
+@pytest.mark.usefixtures("provider")
+@pytest.mark.parametrize("masked", [True, False])
+def test_summary_abstains_without_definite_verdicts(
+    tmp_path: Path, judge: list, masked: bool
+) -> None:
+    sources = {
+        "baseline": _bundle(
+            tmp_path / "base", [_row(1, "insufficient_evidence", mask_sample=masked)]
+        )
+    }
+    result = worker.analyze_traces(sources, tmp_path / "out", "pinned", CHECKS, "zh")
+    assert result["ai_summary"]["status"] == "insufficient_evidence"
+    assert not judge
+
+
+@pytest.mark.usefixtures("provider")
+def test_summary_requires_private_settings_only_on_worker(
+    tmp_path: Path, judge: list, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sources = {"baseline": _bundle(tmp_path / "base", [_row(1, "observed")])}
+    out = tmp_path / "out"
+    for url in (
+        "http://example.invalid",
+        "https://user@example.invalid",
+        "https://example.invalid/?key=x",
+    ):
+        monkeypatch.setenv("TRACE_JUDGE_URL", url)
+        with pytest.raises(ValueError, match="HTTPS"):
+            worker.analyze_traces(sources, out, "pinned", CHECKS, "zh")
+    monkeypatch.delenv("TRACE_JUDGE_KEY")
+    with pytest.raises(ValueError, match="TRACE_JUDGE_KEY"):
+        worker.analyze_traces(sources, out, "pinned", CHECKS, "zh")
+    assert "ai_summary" not in worker.analyze_traces(sources, out, "pinned", CHECKS)
+    assert not judge
+
+
+@pytest.mark.usefixtures("provider")
+def test_summary_rechecks_source_before_publication(
+    tmp_path: Path, judge: list, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sources = {"baseline": _bundle(tmp_path / "base", [_row(1, "observed")])}
+    out = tmp_path / "out"
+
+    def mutate(*args):
+        (tmp_path / "base").rename(tmp_path / "original")
+        _bundle(tmp_path / "base", [_row(1, "not_observed")])
+        return _review()
+
+    monkeypatch.setattr(worker.trace_summary.Synthesizer, "_complete", mutate)
+    with pytest.raises(ValueError, match="changed during synthesis"):
+        worker.analyze_traces(sources, out, "pinned", CHECKS, "zh")
+    assert not (out / "completion.json").exists()

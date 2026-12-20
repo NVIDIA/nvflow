@@ -33,7 +33,9 @@ WORKER = "nvfinance.utils.evaluation.trace_analysis"
 class AnalyzeTracesStage(PlannedExecutionStage):
     def validate_config(self, config: dict[str, Any]) -> None:
         reject_unknown_options(
-            config, {"collections", "output_dir", "analyzer", "checks"}, "analyze_traces"
+            config,
+            {"collections", "output_dir", "analyzer", "checks", "ai_summary"},
+            "analyze_traces",
         )
         validate_options(config)
 
@@ -48,6 +50,7 @@ class AnalyzeTracesStage(PlannedExecutionStage):
             output_dir=output,
             analyzer=cfg["analyzer"],
             checks=json.dumps(cfg["checks"], sort_keys=True),
+            **({"ai_summary": cfg["ai_summary"]} if cfg.get("ai_summary") else {}),
         )
         with declare_task_outputs(
             ArtifactDeclaration("assessments", f"{output}/assessments.jsonl"),

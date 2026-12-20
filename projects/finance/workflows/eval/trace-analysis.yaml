@@ -13,6 +13,8 @@ stages:
       baseline: /workspace/outputs/finance/shared-gym-suite-smoke/qwen3-4b/collect-rollouts/fabv11
     output_dir: /workspace/outputs/finance/trace-analysis
     analyzer: pinned
+    # Optional cross-run synthesis. Set to en or zh on a configured analysis worker.
+    # ai_summary: en
     # Judge requests require explicit selection and a configured worker endpoint.
     checks:
       repeated_tool: {min_calls: 2}

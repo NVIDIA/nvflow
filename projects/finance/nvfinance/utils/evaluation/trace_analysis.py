@@ -31,6 +31,7 @@ from pathlib import Path, PurePath, PurePosixPath
 from tempfile import TemporaryDirectory
 from typing import Any, TextIO
 
+from nvfinance.utils.evaluation import trace_summary
 from nvflow.integrations.nemo_gym.native_contract import NativeGymOutputLayout
 from nvflow.integrations.nemo_gym.native_sharding import validate_rollout_completion
 
@@ -52,6 +53,8 @@ METRICS = (
 
 def validate_options(config: dict[str, Any]) -> None:
     """Validate target paths and analyzer options without inspecting the filesystem."""
+    if config.get("ai_summary") not in (None, "en", "zh"):
+        raise ValueError("ai_summary must be en or zh when enabled")
     sources = config.get("collections")
     if not isinstance(sources, dict) or set(sources) not in (
         {"baseline"},
@@ -170,9 +173,16 @@ def _assess(row: dict, provider: Any, checks: dict) -> tuple[str, dict]:
 
 
 def _analyze(
-    source: tuple[Path, str, str], label: str, provider: Any, checks: dict, stream: TextIO
+    source: tuple[Path, str, str],
+    label: str,
+    provider: Any,
+    checks: dict,
+    stream: TextIO,
+    *,
+    summarize: bool = False,
 ) -> tuple[dict, dict]:
     path, marker, expected = source
+    metrics = METRICS + trace_summary.ERROR_COUNTS if summarize else METRICS
     totals: Counter = Counter()
     counts: Counter = Counter()
     rates: dict[str, Counter[str]] = {name: Counter() for name in checks}
@@ -198,7 +208,7 @@ def _analyze(
                 if item["verdict"] != "not_observed" and len(examples) < 10:
                     examples.append({"line": index, "check": name, **item})
             usage = {}
-            for name in METRICS:
+            for name in metrics:
                 value = row.get(name)
                 if value is not None:
                     # Some JSON exporters serialize whole counts as floats.
@@ -213,6 +223,9 @@ def _analyze(
                 "verdicts": {name: item["verdict"] for name, item in findings.items()},
                 "metrics": usage,
             }
+            if summarize:
+                keys[key]["line"] = index
+                keys[key]["repeat_tools"] = trace_summary.repeated_tools(row, findings)
             record = {
                 "collection": label,
                 "line": index,
@@ -233,14 +246,14 @@ def _analyze(
                 "reported": counts[name],
                 "mean": (totals[name] / counts[name] if counts[name] else None),
             }
-            for name in METRICS
+            for name in metrics
         },
         "checks": {name: {v: count[v] for v in VERDICTS} for name, count in rates.items()},
     }
     return summary, keys
 
 
-def _compare(left: dict, right: dict, checks: dict) -> dict:
+def _compare(left: dict, right: dict, checks: dict, metrics: tuple[str, ...] = METRICS) -> dict:
     matched = left.keys() & right.keys()
     result: dict[str, Any] = {
         "matched": len(matched),
@@ -249,19 +262,17 @@ def _compare(left: dict, right: dict, checks: dict) -> dict:
         "checks": {},
     }
     for name in checks:
-        pairs = [
-            (left[k]["verdicts"][name], right[k]["verdicts"][name])
+        pairs = Counter(
+            trace_summary.TRANSITIONS.get((left[k]["verdicts"][name], right[k]["verdicts"][name]))
             for k in matched
-            if left[k]["verdicts"][name] in VERDICTS[:2]
-            and right[k]["verdicts"][name] in VERDICTS[:2]
-        ]
+        )
         result["checks"][name] = {
-            "assessable": len(pairs),
-            "new_hits": pairs.count(("not_observed", "observed")),
-            "resolved_hits": pairs.count(("observed", "not_observed")),
+            "assessable": len(matched) - pairs[None],
+            "new_hits": pairs["new"],
+            "resolved_hits": pairs["resolved"],
         }
     result["metrics"] = {}
-    for name in METRICS:
+    for name in metrics:
         deltas = [
             right[k]["metrics"][name] - left[k]["metrics"][name]
             for k in matched
@@ -277,6 +288,7 @@ def _compare(left: dict, right: dict, checks: dict) -> dict:
 def _report(summary: dict) -> str:
     lines = [
         """<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Finance trace review</title>
 <style>
 body{font:16px/1.55 system-ui;max-width:980px;margin:3% auto;padding:0 1rem;color:#193437}
@@ -289,6 +301,8 @@ summary{cursor:pointer;color:#006356}li{margin:.6rem 0}
 </style><h1>Finance trace review</h1>
 <p>Findings describe saved behavior. A hit alone does not establish why a task failed.</p>"""
     ]
+    if "ai_summary" in summary:
+        lines.append(trace_summary.render(summary["ai_summary"]))
     if "comparison" in summary:
         diff = summary["comparison"]
         lines.append(
@@ -397,7 +411,11 @@ def _completed_summary(output: Path, identity: dict, markers: dict[str, str]) ->
 
 
 def analyze_traces(
-    collections: dict[str, str], output_dir: Path, analyzer: str, checks: dict
+    collections: dict[str, str],
+    output_dir: Path,
+    analyzer: str,
+    checks: dict,
+    ai_summary: str | None = None,
 ) -> dict:
     """Publish assessments and a report, with completion evidence written last."""
     validate_options(
@@ -406,6 +424,7 @@ def analyze_traces(
             "output_dir": str(output_dir),
             "analyzer": analyzer,
             "checks": checks,
+            "ai_summary": ai_summary,
         }
     )
     roots = {k: Path(v).resolve() for k, v in collections.items()}
@@ -415,11 +434,15 @@ def analyze_traces(
     with _claim_output(output), TemporaryDirectory(dir=output) as directory:
         sources = {k: _validate(p) for k, p in roots.items()}
         provider = _load(analyzer, checks)
-        identity = {
+        synthesis = trace_summary.Synthesizer(ai_summary) if ai_summary else None
+        labels = getattr(provider, "labels", None) if synthesis else None
+        titles = dict(labels) if isinstance(labels, dict) else {}
+        identity: dict[str, Any] = {
             "protocol": 1,
             "analyzer": analyzer,
             "revision": provider.revision,
             "checks_sha256": _digest(checks),
+            "summary_config": synthesis.identity if synthesis else None,
         }
         if (output / "completion.json").exists():
             markers = {label: marker for label, (_, marker, _) in sources.items()}
@@ -430,12 +453,17 @@ def analyze_traces(
         with (tmp / "assessments.jsonl").open("w", encoding="utf-8") as stream:
             for label, source in sources.items():
                 summary["collections"][label], keys[label] = _analyze(
-                    source, label, provider, checks, stream
+                    source, label, provider, checks, stream, summarize=synthesis is not None
                 )
         if any(_validate(roots[label]) != source for label, source in sources.items()):
             raise ValueError("Source changed during analysis")
         if "candidate" in keys:
-            summary["comparison"] = _compare(keys["baseline"], keys["candidate"], checks)
+            metrics = tuple(summary["collections"]["baseline"]["metrics"])
+            summary["comparison"] = _compare(keys["baseline"], keys["candidate"], checks, metrics)
+        if synthesis:
+            summary["ai_summary"] = synthesis.generate(summary, keys, titles)
+            if any(_validate(roots[label]) != source for label, source in sources.items()):
+                raise ValueError("Source changed during synthesis")
         (tmp / "summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
         (tmp / "report.html").write_text(_report(summary), encoding="utf-8")
         hashes = _artifact_hashes(tmp)
@@ -457,6 +485,7 @@ def main() -> None:
     parser.add_argument("--output_dir", required=True, type=Path)
     parser.add_argument("--analyzer", required=True)
     parser.add_argument("--checks", required=True, type=json.loads)
+    parser.add_argument("--ai_summary", choices=("en", "zh"))
     args = parser.parse_args()
     previous = signal.signal(signal.SIGTERM, terminate)
     try:

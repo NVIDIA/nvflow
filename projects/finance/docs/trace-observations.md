@@ -177,6 +177,45 @@ path. Only consume results whose hashes match `completion.json`.
   New and resolved hits only count pairs with two definite verdicts. Mean changes
   use candidate minus baseline where both metrics exist. Missing values stay null.
 
+### Add a capability review
+
+Set `ai_summary: zh` (Simplified Chinese) or `ai_summary: en` (English)
+under `stages.analyze_traces` alongside `checks`. Omit it for the default
+offline report. This adds one synthesis request to the same task for a single
+run or a comparison. It works independently of any per-attempt judge.
+
+Configure `TRACE_JUDGE_URL` (an approved OpenAI-compatible HTTPS base URL
+such as `https://judge.example.invalid/v1`), `TRACE_JUDGE_MODEL` (a pinned
+model version) and `TRACE_JUDGE_KEY` in the worker environment. HTTP is
+limited to loopback tests. The endpoint must accept `/chat/completions`
+requests with JSON object mode. Keep credentials out of workflow files.
+
+The synthesis request contains check names and optional static analyzer
+labels, coverage, counts, known tool categories and aggregate metrics over
+**all unmasked attempts**. It excludes requests, arguments, results, grading
+data, event IDs, line numbers and individual explanations. A separate
+per-attempt judge may need trace content. Review its data policy independently.
+
+- Check repeated calls alongside the other selected checks. The report
+  compares their prevalence with and without repeats on definite verdicts.
+  Cited tool categories can overlap. Unresolved citations remain unattributed.
+- On matched attempts, compare changes in mean tool calls for new, resolved,
+  persistent and absent hits. Missing counts stay outside each denominator.
+  Where recorded, the report splits model errors into invalid tool names,
+  invalid arguments and usage errors.
+- Read the overview and prioritized hypotheses at the top of `report.html`.
+  Each includes an alternative explanation and a proposed test. Expand its
+  evidence to see locally computed statistics and available sample lines.
+  `summary.json` stores the review and evidence under `ai_summary`. The
+  worker validates structure and citation keys. Reviewers still need to
+  verify the interpretation and any relationship to task success.
+
+Missing settings fail configuration. No definite verdicts or an oversized
+aggregate input skips inference. A failed request or invalid response leaves
+the numeric report available with an explicit status. Completed reports
+include these outcomes. Use a fresh output directory to retry. Reuse checks
+the language, synthesis version and a digest of endpoint, model and prompt.
+
 ### Worker analyzer contract
 
 Use a separate, versioned worker image on the analysis target. Register exactly
