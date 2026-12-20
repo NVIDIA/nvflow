@@ -117,6 +117,12 @@ whose `nemo-skills` worker Python has a trusted analyzer installed as described
 below. The stock worker does not ship that plugin. Static planning does not
 check the target filesystem or installed packages.
 
+The default container is `nemo-skills`. For example, a Slurm task can use
+`installation_command: 'export PATH="/opt/analysis/bin:$PATH"'` to select a
+prepared worker environment before starting Python. NVFlow runs this setup
+under `set -e`. On Ray, provision dependencies in the worker image. Ray
+rejects runtime package installation.
+
 Set `collections.baseline` to the absolute collection root **above** `jobs/`.
 The default points to the FAB v1.1 smoke example. To compare runs, add
 `candidate` and choose a fresh writable directory outside both collections.
@@ -142,9 +148,20 @@ uv run nvflow run --workflow finance:eval/trace-analysis --cluster trace_eval --
 
 The worker checks the native analyzed completion record, materialized inputs,
 rollouts and all declared artifacts including `nvflow_metrics`. It skips masked
-samples and checks the sources again before publication. Use a new output path
-for every completed analysis. A concurrent writer or an existing completion
-record causes an error. Only consume results whose hashes match `completion.json`.
+samples and checks the sources again before publication. Whole counts written
+as `3.0` are accepted. Fractional counts, negative values and booleans are invalid.
+
+Repeating an identical run verifies the three output hashes in `completion.json`
+and reuses the report without calling the analyzer again. The input completion
+records, analyzer name, revision, protocol and check options must match. Choose
+a fresh `output_dir` for changed inputs, a different configuration or a fresh
+judge pass. A mismatched or damaged completed report is never overwritten.
+
+The worker claims the directory by atomically creating `.analysis-in-progress/`
+on the shared filesystem. Concurrent writers fail immediately. A hard stop may
+leave that directory behind. After verifying the previous job is no longer
+running, remove the empty claim directory with `rmdir` or select a new output
+path. Only consume results whose hashes match `completion.json`.
 
 - Open `report.html` for totals, coverage and up to ten examples per collection.
 - Use `assessments.jsonl` for every unmasked row, its one-based line in

@@ -103,18 +103,21 @@ def provider(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(worker, "entry_points", discover)
 
 
-def test_plan_is_one_worker_with_declared_outputs() -> None:
-    ctx = PlanningContext(
+def _context(config: dict) -> PlanningContext:
+    return PlanningContext(
         stage="analyze_traces",
-        config=CONFIG,
-        launcher_config=CONFIG,
+        config=config,
+        launcher_config=config,
         target=TargetBinding.resolve("test"),
         expname="inspect",
         run_after=(),
     )
+
+
+def test_plan_is_one_worker_with_declared_outputs() -> None:
     stage = AnalyzeTracesStage()
     stage.validate_config(CONFIG)
-    [task] = stage.plan(ctx).tasks
+    [task] = stage.plan(_context(CONFIG)).tasks
     [command] = task.commands
     args = shlex.split(command.command)
     assert args[:3] == ["python3", "-m", "nvfinance.utils.evaluation.trace_analysis"]
@@ -127,6 +130,22 @@ def test_plan_is_one_worker_with_declared_outputs() -> None:
         "/out/summary.json",
         "/out/completion.json",
     }
+
+
+def test_plan_prepends_worker_setup_and_defaults_container() -> None:
+    setup = 'export PATH="/opt/analysis/bin:$PATH"'
+    config = {**CONFIG, "installation_command": setup}
+    del config["container"]
+    stage = AnalyzeTracesStage()
+    stage.validate_config(config)
+    [task] = stage.plan(_context(config)).tasks
+    [command] = task.commands
+    assert command.container == "nemo-skills"
+    assert command.command.startswith(f"set -e\n{setup}\npython3 -m ")
+    assert command.command.count(setup) == 1
+    assert "installation_command" not in task.parameters
+    [custom] = stage.plan(_context({**config, "container": "analysis"})).tasks
+    assert custom.commands[0].container == "analysis"
 
 
 @pytest.mark.parametrize(
@@ -195,9 +214,93 @@ def test_comparison_and_coverage(tmp_path: Path) -> None:
     assert set(hashes) == {"assessments.jsonl", "summary.json", "report.html"}
     for name, digest in hashes.items():
         assert hashlib.sha256((out / name).read_bytes()).hexdigest() == digest
-    with pytest.raises(FileExistsError):
-        worker.analyze_traces(sources, out, "pinned", CHECKS)
+    assert worker.analyze_traces(sources, out, "pinned", CHECKS) == summary
     assert (out / "assessments.jsonl").read_text() == text
+
+
+@pytest.mark.usefixtures("provider")
+def test_rerun_checks_identity_and_output_hashes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sources = {"baseline": _bundle(tmp_path / "base", [_row(1, "observed")])}
+    out = tmp_path / "report"
+    summary = worker.analyze_traces(sources, out, "pinned", CHECKS)
+    monkeypatch.setattr(_Analyzer, "analyze", lambda *_: pytest.fail("reran a completed analysis"))
+    assert worker.analyze_traces(sources, out, "pinned", CHECKS) == summary
+    other = {"baseline": _bundle(tmp_path / "other", [_row(1, "not_observed")])}
+    with pytest.raises(FileExistsError, match="fresh output_dir"):
+        worker.analyze_traces(other, out, "pinned", CHECKS)
+    with monkeypatch.context() as change:
+        change.setattr(_Analyzer, "revision", "test-2")
+        with pytest.raises(FileExistsError, match="fresh output_dir"):
+            worker.analyze_traces(sources, out, "pinned", CHECKS)
+    with monkeypatch.context() as change:
+        change.setattr(_Analyzer, "__init__", lambda *_: None)
+        with pytest.raises(FileExistsError, match="fresh output_dir"):
+            worker.analyze_traces(sources, out, "pinned", {"repeated_tool": {"min_calls": 3}})
+    (out / "report.html").write_text("changed")
+    with pytest.raises(ValueError, match="completion evidence"):
+        worker.analyze_traces(sources, out, "pinned", CHECKS)
+    assert (out / "report.html").read_text() == "changed"
+
+
+@pytest.mark.usefixtures("provider")
+def test_concurrent_writer_cannot_take_over_or_release_claim(tmp_path: Path) -> None:
+    out = tmp_path / "report"
+    out.mkdir()
+    sources = {"baseline": _bundle(tmp_path / "base", [_row(1, "observed")])}
+    with worker._claim_output(out):
+        with pytest.raises(FileExistsError, match="active writer"):
+            worker.analyze_traces(sources, out, "pinned", CHECKS)
+        assert (out / ".analysis-in-progress").is_dir()
+        assert not (out / "completion.json").exists()
+    worker.analyze_traces(sources, out, "pinned", CHECKS)
+    assert not (out / ".analysis-in-progress").exists()
+
+
+@pytest.mark.usefixtures("provider")
+def test_whole_float_counts_are_normalized(tmp_path: Path) -> None:
+    rows = [_row(1, "observed", obs_tool_calls_total=3.0, obs_agent_input_tokens=0.0)]
+    out = tmp_path / "report"
+    sources = {"baseline": _bundle(tmp_path / "base", rows)}
+    summary = worker.analyze_traces(sources, out, "pinned", CHECKS)
+    usage = json.loads((out / "assessments.jsonl").read_text())["metrics"]
+    assert type(usage["obs_tool_calls_total"]) is int
+    assert usage["obs_tool_calls_total"] == 3
+    metrics = summary["collections"]["baseline"]["metrics"]
+    assert metrics["obs_agent_input_tokens"] == {"reported": 1, "mean": 0}
+
+
+@pytest.mark.usefixtures("provider")
+@pytest.mark.parametrize("count", [True, -1, -2.0, 1.25, "3"])
+def test_invalid_counts_do_not_publish(tmp_path: Path, count: object) -> None:
+    rows = [_row(1, "observed", obs_agent_input_tokens=count)]
+    sources = {"baseline": _bundle(tmp_path / "base", rows)}
+    out = tmp_path / "report"
+    with pytest.raises(ValueError, match="obs_agent_input_tokens at baseline line 1"):
+        worker.analyze_traces(sources, out, "pinned", CHECKS)
+    assert not (out / "completion.json").exists()
+    assert not (out / ".analysis-in-progress").exists()
+
+
+@pytest.mark.usefixtures("provider")
+@pytest.mark.parametrize(
+    "item",
+    [
+        None,
+        [],
+        pytest.param({"verdict": "observed"}, id="missing-event-ids"),
+        pytest.param({"event_ids": []}, id="missing-verdict"),
+    ],
+)
+def test_malformed_assessments_identify_failed_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, item: object
+) -> None:
+    sources = {"baseline": _bundle(tmp_path / "base", [_row(1, "observed")])}
+    monkeypatch.setattr(_Analyzer, "analyze", lambda *_: {"repeated_tool": item})
+    with pytest.raises(ValueError, match="repeated_tool"):
+        worker.analyze_traces(sources, tmp_path / "out", "pinned", CHECKS)
+    assert not (tmp_path / "out/completion.json").exists()
 
 
 @pytest.mark.usefixtures("provider")

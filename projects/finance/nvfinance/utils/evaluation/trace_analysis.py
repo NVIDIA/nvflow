@@ -17,13 +17,14 @@
 from __future__ import annotations
 
 import argparse
-import fcntl
 import hashlib
 import html
 import json
 import os
 import re
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from importlib.metadata import entry_points
 from pathlib import Path, PurePath, PurePosixPath
 from tempfile import TemporaryDirectory
@@ -33,6 +34,7 @@ from nvflow.integrations.nemo_gym.native_contract import NativeGymOutputLayout
 from nvflow.integrations.nemo_gym.native_sharding import validate_rollout_completion
 
 VERDICTS = ("observed", "not_observed", "insufficient_evidence", "error")
+ARTIFACTS = ("assessments.jsonl", "summary.json", "report.html")
 METRICS = (
     "obs_tool_calls_total",
     "obs_tool_err_model_total",
@@ -99,7 +101,8 @@ def _load(name: str, checks: dict) -> Any:
     if len(providers) != 1:
         raise ValueError(f"Expected one installed {name!r} trace analyzer, found {len(providers)}")
     provider = providers[0].load()(checks)
-    if provider.protocol != 1 or not isinstance(provider.revision, str) or not provider.revision:
+    revision = getattr(provider, "revision", None)
+    if getattr(provider, "protocol", None) != 1 or not isinstance(revision, str) or not revision:
         raise ValueError("Expected a versioned trace analyzer with protocol 1")
     return provider
 
@@ -144,15 +147,17 @@ def _assess(row: dict, provider: Any, checks: dict) -> tuple[str, dict]:
         raise ValueError("Analyzer returned a different set of checks")
     findings = {}
     for name, item in result.items():
-        verdict = item["verdict"]
-        events = item["event_ids"]
+        if not isinstance(item, dict):
+            raise ValueError(f"Expected an assessment object for {name}")
+        verdict = item.get("verdict")
+        events = item.get("event_ids")
         if (
             verdict not in VERDICTS
             or not isinstance(events, list)
             or not all(isinstance(e, str) and e for e in events)
             or (verdict == "observed" and not events)
         ):
-            raise ValueError("Invalid analyzer assessment or missing evidence")
+            raise ValueError(f"Invalid analyzer assessment or missing evidence for {name}")
         findings[name] = {"verdict": verdict, "event_ids": events}
         # Providers may supply a short, non-sensitive explanation, never raw judge output.
         reason = item.get("reason")
@@ -192,6 +197,9 @@ def _analyze(
             for name in METRICS:
                 value = row.get(name)
                 if value is not None:
+                    # Some JSON exporters serialize whole counts as floats.
+                    if isinstance(value, float) and value.is_integer():
+                        value = int(value)
                     if type(value) is not int or value < 0:
                         raise ValueError(f"Invalid {name} at {label} line {index}")
                     totals[name] += value
@@ -340,6 +348,42 @@ summary{cursor:pointer;color:#006356}li{margin:.6rem 0}
     return "\n".join(lines)
 
 
+@contextmanager
+def _claim_output(output: Path) -> Iterator[None]:
+    """Use atomic directory creation on shared mounts without advisory file locks."""
+    claim = output / ".analysis-in-progress"
+    try:
+        claim.mkdir()
+    except FileExistsError as exc:
+        raise FileExistsError(
+            f"Analysis already claimed {output}. Check for an active writer."
+        ) from exc
+    try:
+        yield
+    finally:
+        claim.rmdir()
+
+
+def _artifact_hashes(directory: Path) -> dict[str, str]:
+    hashes = {}
+    for name in ARTIFACTS:
+        with (directory / name).open("rb") as handle:
+            hashes[name] = hashlib.file_digest(handle, "sha256").hexdigest()
+    return hashes
+
+
+def _completed_summary(output: Path, identity: dict, markers: dict[str, str]) -> dict:
+    """Reuse only a verified report of the same inputs, analyzer revision and checks."""
+    completion = json.loads((output / "completion.json").read_bytes())
+    if completion != {"artifacts_sha256": _artifact_hashes(output)}:
+        raise ValueError(f"Trace analysis artifacts do not match completion evidence in {output}")
+    previous = json.loads((output / "summary.json").read_bytes())
+    recorded = {k: v["source_completion"] for k, v in previous["collections"].items()}
+    if recorded != markers or any(previous.get(k) != v for k, v in identity.items()):
+        raise FileExistsError(f"Different analysis in {output}. Use a fresh output_dir.")
+    return previous
+
+
 def analyze_traces(
     collections: dict[str, str], output_dir: Path, analyzer: str, checks: dict
 ) -> dict:
@@ -356,19 +400,19 @@ def analyze_traces(
     output = output_dir.resolve()
     _check_separation([*roots.values(), output])
     output.mkdir(parents=True, exist_ok=True)
-    with (output / ".analysis.lock").open("a") as lock, TemporaryDirectory(dir=output) as directory:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        if (output / "completion.json").exists():
-            raise FileExistsError("Use a fresh output_dir for each analysis")
+    with _claim_output(output), TemporaryDirectory(dir=output) as directory:
         sources = {k: _validate(p) for k, p in roots.items()}
         provider = _load(analyzer, checks)
-        summary: dict[str, Any] = {
+        identity = {
             "protocol": 1,
             "analyzer": analyzer,
             "revision": provider.revision,
             "checks_sha256": _digest(checks),
-            "collections": {},
         }
+        if (output / "completion.json").exists():
+            markers = {label: marker for label, (_, marker, _) in sources.items()}
+            return _completed_summary(output, identity, markers)
+        summary: dict[str, Any] = {**identity, "collections": {}}
         tmp = Path(directory)
         keys = {}
         with (tmp / "assessments.jsonl").open("w", encoding="utf-8") as stream:
@@ -382,10 +426,7 @@ def analyze_traces(
             summary["comparison"] = _compare(keys["baseline"], keys["candidate"], checks)
         (tmp / "summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
         (tmp / "report.html").write_text(_report(summary), encoding="utf-8")
-        hashes = {}
-        for file in sorted(tmp.iterdir()):
-            with file.open("rb") as handle:
-                hashes[file.name] = hashlib.file_digest(handle, "sha256").hexdigest()
+        hashes = _artifact_hashes(tmp)
         (tmp / "completion.json").write_text(
             json.dumps({"artifacts_sha256": hashes}, sort_keys=True) + "\n"
         )
