@@ -192,7 +192,6 @@ def test_campaign_blade_config_is_forwarded_to_shared_rollout_engine():
 
 def _capture_rollout(monkeypatch):
     """Replace rollout() with a recorder and return the list it appends to."""
-    pytest.importorskip("nemo_skills")  # rollout imports it at call time
     import nvflow.integrations.nemo_gym.native_rollout as rollout_module
 
     calls: list[dict] = []

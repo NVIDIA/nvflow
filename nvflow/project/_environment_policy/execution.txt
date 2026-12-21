@@ -1,4 +1,5 @@
 # Generated from the root pyproject.toml by
 # `python scripts/check_project_environment_policy.py --write`; do not edit.
-nemo-skills @ git+https://github.com/NVIDIA/NeMo-Skills.git@bcf059af55c20a89f797724598f9908d126153e6
-torch
+nemo-run @ git+https://github.com/NVIDIA-NeMo/Run@17ae86b64d7f75653351664f5d8c9e466faede00
+orjson>=3.11
+huggingface-hub>=0.30

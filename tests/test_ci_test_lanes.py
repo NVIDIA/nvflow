@@ -63,6 +63,16 @@ def test_gitlab_full_dependency_lane_can_compile_editdistance() -> None:
     assert "apt-get install -y -qq git g++" in body
 
 
+def test_the_lanes_split_the_suite_by_both_dependency_markers() -> None:
+    text = DRIVER.read_text(encoding="utf-8")
+
+    assert '-m "not requires_nemo and not requires_nemo_skills"' in text
+    assert '-m "requires_nemo or requires_nemo_skills"' in text
+    # The default install, NeMo-Run without NeMo-Skills, runs the NeMo-Run tests too.
+    assert "NVFLOW_TEST_UNINSTALLED=nemo_skills exec" in text
+    assert '-m "requires_nemo and not requires_nemo_skills"' in text
+
+
 def test_minimal_lane_checks_current_worker_runtime() -> None:
     text = DRIVER.read_text(encoding="utf-8")
 

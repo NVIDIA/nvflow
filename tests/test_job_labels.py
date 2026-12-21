@@ -76,7 +76,7 @@ def test_a_task_label_names_the_tasks_planned_experiment() -> None:
         task_id="generate.merge",
         stage="generate",
         name="demo-generate-merge",
-        operation="nemo_skills.run_cmd",
+        operation="command",
         parameters={"experiment_name": "demo-generate"},
     )
 

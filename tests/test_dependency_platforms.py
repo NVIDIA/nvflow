@@ -49,10 +49,12 @@ def test_cpu_torch_routing_and_intel_macos_policy() -> None:
     base_dependencies = {
         Requirement(value).name.lower() for value in config["project"]["dependencies"]
     }
-    execution_dependencies = config["project"]["optional-dependencies"]["execution"]
-    execution_names = {Requirement(value).name for value in execution_dependencies}
-    assert {"nemo-skills", "torch"} <= execution_names
-    assert {"nemo-skills", "torch"}.isdisjoint(base_dependencies)
+    extras = config["project"]["optional-dependencies"]
+    execution_names = {Requirement(value).name for value in extras["execution"]}
+    nemo_skills_names = {Requirement(value).name for value in extras["nemo-skills"]}
+    assert {"nemo-run", "orjson", "huggingface-hub"} <= execution_names
+    assert {"nemo-skills", "torch"} <= nemo_skills_names
+    assert {"nemo-skills", "torch"}.isdisjoint(base_dependencies | execution_names)
     assert "pyyaml" in base_dependencies
     nemo_run = next(
         Requirement(value)
@@ -557,7 +559,15 @@ def test_bundled_environment_policy_matches_root_uv_policy() -> None:
     assert {Requirement(value) for value in execution} == {
         Requirement(value) for value in root["project"]["optional-dependencies"]["execution"]
     }
-    for name in ("execution.txt", "overrides.txt", "constraints.txt"):
+    nemo_skills = [
+        line
+        for line in (policy_root / "nemo-skills.txt").read_text().splitlines()
+        if line and not line.startswith("#")
+    ]
+    assert {Requirement(value) for value in nemo_skills} == {
+        Requirement(value) for value in root["project"]["optional-dependencies"]["nemo-skills"]
+    }
+    for name in ("execution.txt", "nemo-skills.txt", "overrides.txt", "constraints.txt"):
         assert (policy_root / name).read_text().startswith("# Generated from")
     subprocess.run(
         [sys.executable, "scripts/check_project_environment_policy.py"],

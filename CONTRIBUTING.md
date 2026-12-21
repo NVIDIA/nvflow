@@ -103,7 +103,7 @@ Then open the PR on GitHub.
 
 - Follow existing code style and conventions in the project. [AGENTS.md](AGENTS.md) describes them for AI assistants and the AI review.
 - Before submitting, run the checks CI runs. With the README's [contributor setup](README.md#1-install-the-local-cli) installed, `uv run pre-commit run --all-files` runs the linters.
-- `scripts/run_ci_test_lane.sh minimal` runs the tests that need no NeMo-Skills, NeMo-Run, or Torch, and `scripts/run_ci_test_lane.sh nemo` runs the tests that need them. The `minimal` lane leaves only its CI dependencies installed, so rerun the contributor setup after it.
+- `scripts/run_ci_test_lane.sh minimal` runs the tests that need no NeMo-Skills, NeMo-Run, or Torch, and `scripts/run_ci_test_lane.sh nemo` runs the tests that need them, then those needing only NeMo-Run again without NeMo-Skills. The `minimal` lane leaves only its CI dependencies installed, so rerun the contributor setup after it.
 - Update documentation if you change behavior or add features.
 
 ## Dependency Updates

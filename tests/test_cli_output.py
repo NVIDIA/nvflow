@@ -220,6 +220,7 @@ def test_show_config_stdout_is_parseable_yaml(
     assert "\x1b[" not in result.stdout
 
 
+@pytest.mark.requires_nemo_skills
 def test_plan_json_keeps_payload_on_stdout_and_live_status_on_stderr(
     target_config: str,
     monkeypatch: pytest.MonkeyPatch,

@@ -57,7 +57,7 @@ def _target_has_nonempty_file(
 ) -> bool:
     """Probe a worker path through the selected target's filesystem transport."""
     if filesystem is None:
-        from nvflow.integrations.nemo_skills.filesystem import target_filesystem
+        from nvflow.cluster import target_filesystem
 
         filesystem = target_filesystem(cluster)
     return filesystem.is_nonempty_file(path)
@@ -224,8 +224,8 @@ def plan_gym_generation(
     call with a whole ``rollout`` block, which may also set ``render_container`` and
     ``fail_on_duplicate_prompts``."""
     from nvflow.execution.operations import with_installation_command
+    from nvflow.integrations.nemo_gym.job_groups import stage_plan_from_jobs
     from nvflow.integrations.nemo_gym.native_rollout import rollout
-    from nvflow.integrations.nemo_skills import stage_plan_from_jobs
 
     tasks: list[TaskPlan] = []
     output_dir = str(kwargs["output_dir"])
@@ -262,7 +262,7 @@ def plan_gym_generation(
                 task_id=f"{context.stage}.{task_index}",
                 stage=context.stage,
                 name=render_expname,
-                operation="nemo_skills.run_cmd",
+                operation="command",
                 commands=(
                     CommandPlan(
                         command=render_command,

@@ -92,8 +92,9 @@ uv sync --all-extras --group ci
 uv run pre-commit install
 ```
 
-`--all-extras` installs the `ray`, `execution`, and `dev` extras: Ray Jobs
-support, the execution stack, and the contributor tools. The `ci` group adds
+`--all-extras` installs the `ray`, `execution`, `nemo-skills`, and `dev` extras:
+Ray Jobs support, the execution stack, NeMo-Skills for the deprecated generation
+API, and the contributor tools. The `ci` group adds
 project-test dependencies used by the full suite. See
 [CONTRIBUTING.md](CONTRIBUTING.md) for contribution requirements.
 

@@ -370,7 +370,8 @@ plan, or run project stages must already execute in a prepared project
 environment. Structural loading and configuration inspection do not import the
 project stage class. The lightweight external-project `.venv` is therefore a CLI
 bootstrap, not an in-process execution environment. Checkout users developing
-against the Python execution API should install `uv sync --extra execution`.
+against the Python execution API should install `uv sync --extra execution`,
+adding `--extra nemo-skills` for the deprecated NeMo-Skills generation API.
 
 For script-oriented debugging, `scripts/run_flow.py` is a compatibility shim
 over the packaged module. Both stay in the caller's interpreter, so PuDB can
@@ -432,8 +433,8 @@ workflow.validate(stages=["download"])
 ### Plan
 
 ```python
+from nvflow.cluster import target_filesystem
 from nvflow.execution import TargetBinding, WorkflowPlanner
-from nvflow.integrations.nemo_skills import target_filesystem
 
 target = TargetBinding.resolve(workflow.cluster, "my_cluster")
 plan = WorkflowPlanner(workflow, target).plan()

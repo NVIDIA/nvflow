@@ -113,6 +113,7 @@ from nvflow.cli.workflow_selection import (  # noqa: E402
     discover_workflows,
     require_workflow,
 )
+from nvflow.cluster import bind_target_config, target_filesystem  # noqa: E402
 from nvflow.core import BaseStage, load_workflow  # noqa: E402
 from nvflow.core.workflow_structure import description_of  # noqa: E402
 from nvflow.execution import (  # noqa: E402
@@ -126,10 +127,6 @@ from nvflow.execution import (  # noqa: E402
 )
 from nvflow.execution.engines import ActiveJob, engine_for  # noqa: E402
 from nvflow.execution.job_labels import label_value, workflow_label  # noqa: E402
-from nvflow.integrations.nemo_skills.filesystem import target_filesystem  # noqa: E402
-from nvflow.integrations.nemo_skills.target import (  # noqa: E402
-    bind_target_config,
-)
 from nvflow.project import (  # noqa: E402
     ProjectContext,
     ProjectManifestError,
@@ -229,8 +226,8 @@ def _status_project() -> ProjectContext | None:
 
 
 def _execution_stack_installed() -> bool:
-    """Return whether this environment has the NeMo-Skills execution stack."""
-    return importlib.util.find_spec("nemo_skills") is not None
+    """Return whether this environment has the NeMo-Run execution stack."""
+    return importlib.util.find_spec("nemo_run") is not None
 
 
 def _project_environment_manager(*, status):
@@ -1133,7 +1130,7 @@ def _format_plan_warnings(caught: list[warnings.WarningMessage]) -> list[str]:
         if issubclass(caught_warning.category, ResourceWarning):
             continue
         warning_path = Path(caught_warning.filename)
-        if "site-packages" in warning_path.parts and issubclass(
+        if _installed_package(warning_path) not in {None, "nvflow"} and issubclass(
             caught_warning.category,
             DeprecationWarning | FutureWarning,
         ):
@@ -1156,6 +1153,15 @@ def _format_plan_warnings(caught: list[warnings.WarningMessage]) -> list[str]:
             seen.add(rendered)
             messages.append(rendered)
     return messages
+
+
+def _installed_package(path: Path) -> str | None:
+    """Return the installed package *path* belongs to, or None outside ``site-packages``."""
+    parts = path.parts
+    if "site-packages" not in parts:
+        return None
+    below = parts[len(parts) - parts[::-1].index("site-packages") :]
+    return below[0] if below else ""
 
 
 def _emit_plan_warnings(

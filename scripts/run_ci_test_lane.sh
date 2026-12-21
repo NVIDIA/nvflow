@@ -26,8 +26,10 @@ Usage: scripts/run_ci_test_lane.sh <minimal|nemo>
   minimal           Install the lightweight CI environment and run tests that
                     must not require NeMo-Skills, NeMo-Run, or Torch. Also
                     validate worker entrypoints on Python 3.13.14.
-  nemo              Install the full execution environment and run only tests
-                    explicitly marked requires_nemo.
+  nemo              Install the full execution environment, with the deprecated
+                    nemo-skills extra, and run only tests explicitly marked
+                    requires_nemo or requires_nemo_skills. Then run those that
+                    need only NeMo-Run again as if NeMo-Skills were not installed.
 EOF
 }
 
@@ -38,13 +40,15 @@ case "$lane" in
     environment_python=$(uv run --no-sync python -c "import sys; print(sys.executable)")
     uv pip install --python "$environment_python" -e . --no-deps --no-build-isolation
     uv run --no-sync python scripts/check_worker_python313.py
-    exec uv run --no-sync pytest -v --tb=short -m "not requires_nemo"
+    exec uv run --no-sync pytest -v --tb=short -m "not requires_nemo and not requires_nemo_skills"
     ;;
   nemo)
     uv sync --locked --all-extras --group ci
     uv run --no-sync python -c \
       "import nemo_run; from nemo_skills.inference.model.vllm import process_image_content"
-    exec uv run --no-sync pytest -v --tb=short --no-cov -m requires_nemo
+    uv run --no-sync pytest -v --tb=short --no-cov -m "requires_nemo or requires_nemo_skills"
+    NVFLOW_TEST_UNINSTALLED=nemo_skills exec uv run --no-sync pytest -v --tb=short --no-cov \
+      -m "requires_nemo and not requires_nemo_skills"
     ;;
   *)
     usage >&2

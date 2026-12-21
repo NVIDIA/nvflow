@@ -818,12 +818,12 @@ def test_black_box_stage_composes_private_steps() -> None:
     # Normalize, the direct pair, then the rubric step: render, collect,
     # analyze, parse.
     assert [task.operation for task in execution.tasks] == [
-        "nemo_skills.run_cmd",
-        "nemo_skills.run_cmd",
-        "nemo_skills.run_cmd",
-        "nemo_skills.pipeline",
-        "nemo_skills.pipeline",
-        "nemo_skills.run_cmd",
+        "command",
+        "command",
+        "command",
+        "command_groups",
+        "command_groups",
+        "command",
     ]
     normalize_config, method_config, generation_config = child_stage_configs(config)
     assert normalize_config["input_format"] == "openai_response"
@@ -944,13 +944,13 @@ def test_black_box_stage_composes_openrubric_ranking() -> None:
     stage.validate_config(config)
     execution = stage.execution(_planning_context("build_rubrics", config))
     model_step = [
-        "nemo_skills.run_cmd",
-        "nemo_skills.pipeline",
-        "nemo_skills.pipeline",
-        "nemo_skills.run_cmd",
+        "command",
+        "command_groups",
+        "command_groups",
+        "command",
     ]
     assert [task.operation for task in execution.tasks] == [
-        "nemo_skills.run_cmd",
+        "command",
         *model_step,
         *model_step,
     ]

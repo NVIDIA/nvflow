@@ -393,7 +393,11 @@ timeouts:
 - Jobs are killed if they exceed timeout
 - Set based on partition policies and workload requirements
 - For a comma-separated partition expression, add a timeout under that exact
-  combined key. NeMo-Skills performs an exact lookup.
+  combined key. The lookup is exact.
+- A partition missing from `timeouts` gets `default_timeout`, or 100 days when
+  that is unset. `nvflow run` warns about each partition its jobs use without
+  an entry, because Slurm rejects or holds a job that requests more time than
+  its partition allows.
 
 **Check partition limits:**
 ```bash

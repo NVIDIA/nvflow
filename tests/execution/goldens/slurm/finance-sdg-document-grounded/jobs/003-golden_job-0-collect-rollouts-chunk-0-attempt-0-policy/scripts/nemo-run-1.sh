@@ -1,0 +1,164 @@
+#!/usr/bin/bash
+export PYTHONPATH=$PYTHONPATH:/nemo_run/code && cd /nemo_run/code && export NVFLOW_CODE_ROOT="${NVFLOW_CODE_ROOT:-/nemo_run/code}"
+set -euo pipefail
+if [ -e /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/chunks ] || [ -e /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/logs ] || [ -e /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/state ] || [ -e /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/analysis ] || [ -e /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/rollouts.jsonl ] || [ -e /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/rollouts_materialized_inputs.jsonl ] || [ -e /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/rollouts.jsonl.done ] || [ -e /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/train.jsonl.done ] || [ -e /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/profile_selection_report.json ]; then
+  echo "ERROR: legacy flat Gym artifacts exist under /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated; use a fresh output root for the job-oriented layout" >&2
+  exit 1
+fi
+:
+if [ ! -f /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/manifest.json ] && { [ -e /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/outputs/rollouts.jsonl ] || [ -e /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/outputs/rollouts_materialized_inputs.jsonl ] || [ -e /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/outputs/rollouts_failures.jsonl ] || [ -e /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/completion.json ]; }; then
+  echo "ERROR: rollout artifacts exist without identity manifest /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/manifest.json; use a new output directory or remove the orphan artifacts" >&2
+  exit 1
+fi
+PYTHONPATH="/nemo_run/code${PYTHONPATH:+:$PYTHONPATH}" python3 -m nvflow.integrations.nemo_gym.native_sharding prepare --source /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/.responses_api_input.jsonl --output /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/outputs/rollouts/preprocessed_datasets/train.jsonl --manifest /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/manifest.json --chunk-index 0 --num-chunks 1 --num-repeats 1 --rollout-config-sha256 e013bf17e5f08db9db9564dc45b59e3bb1dfd5ccd8cdc8665dd85a4f22a1cc13 --accept-rollout-config-sha256 3845c2bc7cc57cb49bc2d1d3268ce604608e75d72c5d5711b3234a61888a49fc --nvflow-settings-sha256 107b6ab03201bfba2d04fc85142e63facac61b8255bbe8c2c92ce6ce2f281c63 --gym-run-manifest /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/outputs/rollouts_manifest.json
+if python3 -c 'import json,sys;data=json.load(open(sys.argv[1]));raise SystemExit(data['"'"'selected_row_count'"'"'] != 0)' /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/manifest.json; then
+  mkdir -p /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/outputs
+  : > /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/outputs/rollouts_materialized_inputs.jsonl
+: > /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/outputs/rollouts.jsonl
+: > /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/outputs/rollouts_failures.jsonl
+  PYTHONPATH="/nemo_run/code${PYTHONPATH:+:$PYTHONPATH}" python3 -m nvflow.integrations.nemo_gym.native_sharding complete --materialized-inputs /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/outputs/rollouts_materialized_inputs.jsonl --successes /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/outputs/rollouts.jsonl --completion /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/completion.json --behavior-sha256 e013bf17e5f08db9db9564dc45b59e3bb1dfd5ccd8cdc8665dd85a4f22a1cc13 --shard-manifest /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/manifest.json --source /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/.responses_api_input.jsonl --manifest-behavior-sha256 e013bf17e5f08db9db9564dc45b59e3bb1dfd5ccd8cdc8665dd85a4f22a1cc13 --accept-manifest-behavior-sha256 3845c2bc7cc57cb49bc2d1d3268ce604608e75d72c5d5711b3234a61888a49fc
+  exit 0
+fi
+if [ -f /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/completion.json ]; then
+  if PYTHONPATH="/nemo_run/code${PYTHONPATH:+:$PYTHONPATH}" python3 -m nvflow.integrations.nemo_gym.native_sharding validate --materialized-inputs /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/outputs/rollouts_materialized_inputs.jsonl --successes /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/outputs/rollouts.jsonl --completion /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/completion.json --behavior-sha256 e013bf17e5f08db9db9564dc45b59e3bb1dfd5ccd8cdc8665dd85a4f22a1cc13 --accept-behavior-sha256 3845c2bc7cc57cb49bc2d1d3268ce604608e75d72c5d5711b3234a61888a49fc --shard-manifest /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/manifest.json --source /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/.responses_api_input.jsonl --manifest-behavior-sha256 e013bf17e5f08db9db9564dc45b59e3bb1dfd5ccd8cdc8665dd85a4f22a1cc13 --accept-manifest-behavior-sha256 3845c2bc7cc57cb49bc2d1d3268ce604608e75d72c5d5711b3234a61888a49fc; then
+    exit 0
+  fi
+  echo "WARNING: removing invalid completion marker /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/completion.json" >&2
+  rm -f /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/completion.json
+fi
+true
+cd /opt/nemo-gym
+PYTHONPATH="/nemo_run/code${PYTHONPATH:+:$PYTHONPATH}" python3 -m nvflow.integrations.nemo_gym.runtime_binding --request eyJjb25maWdfcGF0aHMiOlsicmVzcG9uc2VzX2FwaV9tb2RlbHMvdmxsbV9tb2RlbC9jb25maWdzL3ZsbG1fbW9kZWwueWFtbCIsInt7TlZGTE9XX0NPREVfUk9PVH19L252Zmxvdy9pbnRlZ3JhdGlvbnMvbmVtb19neW0vY29uZmlncy9mb3JtYXRfdmVyaWZpY2F0aW9uLnlhbWwiXSwiYWdlbnRfbmFtZSI6InNkZ19mb3JtYXRfdmVyaWZpY2F0aW9uX3NpbXBsZV9hZ2VudCIsIm91dHB1dF9jb25maWciOiIvd29ya3NwYWNlL291dHB1dHMvZmluYW5jZS9kZW1vL3dvcmtmbG93LTMtZG9jdW1lbnQtZ3JvdW5kZWQtc2RnL3N0ZXAtMS1xdWVzdGlvbnMvZ2VuZXJhdGVkL2pvYnMvam9iLTAtY29sbGVjdC1yb2xsb3V0cy9jaHVua3MvY2h1bmstMC9vdXRwdXRzL2RhdGFzZXRfY29uZmlnLnlhbWwiLCJvdXRwdXRfYmluZGluZyI6Ii93b3Jrc3BhY2Uvb3V0cHV0cy9maW5hbmNlL2RlbW8vd29ya2Zsb3ctMy1kb2N1bWVudC1ncm91bmRlZC1zZGcvc3RlcC0xLXF1ZXN0aW9ucy9nZW5lcmF0ZWQvam9icy9qb2ItMC1jb2xsZWN0LXJvbGxvdXRzL2NodW5rcy9jaHVuay0wL291dHB1dHMvZ3ltX2JpbmRpbmcuanNvbiIsImRhdGFzZXRzIjpbeyJuYW1lIjoibnZmbG93IiwidHlwZSI6InRyYWluIiwibGljZW5zZSI6IlRCRCIsImpzb25sX2ZwYXRoIjoiL3dvcmtzcGFjZS9vdXRwdXRzL2ZpbmFuY2UvZGVtby93b3JrZmxvdy0zLWRvY3VtZW50LWdyb3VuZGVkLXNkZy9zdGVwLTEtcXVlc3Rpb25zL2dlbmVyYXRlZC9qb2JzL2pvYi0wLWNvbGxlY3Qtcm9sbG91dHMvY2h1bmtzL2NodW5rLTAvb3V0cHV0cy9yb2xsb3V0cy9wcmVwcm9jZXNzZWRfZGF0YXNldHMvdHJhaW4uanNvbmwifV0sImp1ZGdlX21vZGVsX25hbWUiOiJwb2xpY3lfbW9kZWwifQ==
+[ ! -e /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/outputs/rollouts.jsonl.gym-log ] || mv -f /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/outputs/rollouts.jsonl.gym-log /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/outputs/rollouts.jsonl
+[ ! -e /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/outputs/rollouts.jsonl ] || PYTHONPATH="/nemo_run/code${PYTHONPATH:+:$PYTHONPATH}" python3 -m nvflow.integrations.nemo_gym.native_sharding repair --jsonl /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/outputs/rollouts.jsonl
+[ ! -e /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/outputs/rollouts_failures.jsonl ] || PYTHONPATH="/nemo_run/code${PYTHONPATH:+:$PYTHONPATH}" python3 -m nvflow.integrations.nemo_gym.native_sharding repair --jsonl /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/outputs/rollouts_failures.jsonl
+find_free_port() {
+    python3 -c "import socket; s=socket.socket(); s.bind(('',0)); print(s.getsockname()[1]); s.close()"
+}
+
+read_port_file() {
+    local path="$1" name="$2" timeout="${3:-120}"
+    local elapsed=0
+    while [ ! -f "$path" ]; do
+        sleep 1
+        elapsed=$((elapsed + 1))
+        if [ $elapsed -ge $timeout ]; then
+            echo "ERROR: $name port file not found after ${timeout}s: $path" >&2
+            exit 1
+        fi
+    done
+    cat "$path"
+}
+
+if [ "${NVFLOW_ENGINE:-}" = "ray" ]; then
+    POLICY_PORT=$(read_port_file "/workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/attempts/attempt-0/logs/.vllm_port_policy_job-0-collect-rollouts-chunk-0-attempt-0.txt" "Policy vLLM" 300)
+    POLICY_HOST=$(read_port_file "/workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/attempts/attempt-0/logs/.vllm_host_policy_job-0-collect-rollouts-chunk-0-attempt-0.txt" "Policy vLLM host" 300)
+else
+    POLICY_PORT=$(read_port_file "/workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/attempts/attempt-0/logs/.vllm_port_policy_job-0-collect-rollouts-chunk-0-attempt-0_${SLURM_JOB_ID}_${SLURM_RESTART_COUNT:-0}.txt" "Policy vLLM" 300)
+    POLICY_HOST="${SLURM_MASTER_NODE:-127.0.0.1}"
+fi
+NVFLOW_POLICY_URL="http://$POLICY_HOST:$POLICY_PORT/v1"
+cd /opt/nemo-gym
+NVFLOW_JUDGES_IN_USE=""
+nvflow_server_up() {
+  curl -sf --noproxy '*' --max-time 60 "${1%/v1}/health" >/dev/null 2>&1 &
+  nvflow_child=$!
+  wait "$nvflow_child"
+}
+nvflow_judge_in_use() {
+  case " $NVFLOW_JUDGES_IN_USE " in *" $1 "*) return 0 ;; esac
+  return 1
+}
+nvflow_judge_up() {
+  return 1
+}
+nvflow_pause() {
+  sleep "$1" &
+  nvflow_child=$!
+  wait "$nvflow_child"
+}
+nvflow_signal() {
+  echo "[nvflow] $2" >&2
+  kill -"$1" "$NVFLOW_SCRIPT_PID" 2>/dev/null || true
+}
+nvflow_servers_exited() {
+  return 1
+}
+nvflow_watch_servers() {
+  trap 'kill "${nvflow_child:-}" 2>/dev/null; exit 0' TERM
+  local polls=0 policy_misses=0 judge_misses=0
+  local policy_seen= judge_seen=1
+  until [ -n "$policy_seen" ] && [ -n "$judge_seen" ]; do
+    kill -0 "$NVFLOW_SCRIPT_PID" 2>/dev/null || return 0
+    if nvflow_servers_exited; then return 0; fi
+    [ -n "$policy_seen" ] || ! nvflow_server_up "$NVFLOW_POLICY_URL" || policy_seen=1
+    [ -n "$policy_seen" ] && [ -n "$judge_seen" ] || nvflow_pause 15
+  done
+  while nvflow_pause 15 && kill -0 "$NVFLOW_SCRIPT_PID" 2>/dev/null; do
+    if nvflow_servers_exited; then return 0; fi
+    polls=$((polls + 1))
+    [ $((polls % 8)) -eq 0 ] || continue
+    if nvflow_server_up "$NVFLOW_POLICY_URL"; then policy_misses=0; else policy_misses=$((policy_misses + 1)); echo "[nvflow] Health check failed ($policy_misses/5): the policy" >&2; fi
+    if [ "$policy_misses" -ge 5 ]; then nvflow_signal USR2 "the policy stopped answering; stopping this chunk"; return 0; fi
+  done
+}
+nvflow_stop_watch() {
+  trap '' USR1 USR2
+  kill "$NVFLOW_WATCH_PID" 2>/dev/null || true
+  wait "$NVFLOW_WATCH_PID" 2>/dev/null || true
+  trap - USR1 USR2
+}
+nvflow_stop() {
+  NVFLOW_STOP_STATUS=$1
+  if [ -n "$NVFLOW_GYM_PID" ] && kill -0 "$NVFLOW_GYM_PID" 2>/dev/null; then
+    echo "[nvflow] Stopping NeMo Gym" >&2
+    kill -TERM "$NVFLOW_GYM_PID" 2>/dev/null || true
+    for _ in $(seq 1 30); do kill -0 "$NVFLOW_GYM_PID" 2>/dev/null || break; sleep 1; done
+    ! kill -0 "$NVFLOW_GYM_PID" 2>/dev/null || kill -KILL "$NVFLOW_GYM_PID" 2>/dev/null || true
+    exit "$1"
+  fi
+}
+NVFLOW_GYM_PID="" NVFLOW_STOP_STATUS=""
+# This shell's PID, which $$ isn't in a subshell; bash 3 has no $BASHPID.
+NVFLOW_SCRIPT_PID=$(exec sh -c 'echo "$PPID"')
+trap 'nvflow_stop 91' USR1
+trap 'nvflow_stop 92' USR2
+trap 'NVFLOW_STOP_STATUS=130' INT
+nvflow_watch_servers &
+NVFLOW_WATCH_PID=$!
+nvflow_rows() { if [ -f "$1" ]; then wc -l < "$1" | tr -d ' '; else echo 0; fi; }
+NVFLOW_GYM_ATTEMPT=1
+while :; do
+  [ -z "$NVFLOW_STOP_STATUS" ] || { nvflow_stop_watch; exit "$NVFLOW_STOP_STATUS"; }
+  NVFLOW_ROLLOUT_HEAD_PORT=$(find_free_port)
+  NVFLOW_ROWS_BEFORE=$(nvflow_rows /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/outputs/rollouts.jsonl)
+  set +e
+  python3 -c 'import os, signal, sys; [signal.signal(s, signal.SIG_DFL) for s in (signal.SIGINT, signal.SIGQUIT)]; os.execvp(sys.argv[1], sys.argv[1:])' gym eval run --config responses_api_models/vllm_model/configs/vllm_model.yaml --config '/nemo_run/code/nvflow/integrations/nemo_gym/configs/format_verification.yaml' --config /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/outputs/dataset_config.yaml --agent sdg_format_verification_simple_agent --split train --output /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/outputs/rollouts.jsonl --num-repeats 1 --resume --no-health-check '+head_server.host="127.0.0.1"' "+head_server.port=${NVFLOW_ROLLOUT_HEAD_PORT}" +num_repeats_add_seed=true '+policy_api_key="EMPTY"' "+policy_base_url=${NVFLOW_POLICY_URL}" '+policy_model_name="/hf_models/openai/gpt-oss-120b"' +responses_create_params.temperature=0.9 +responses_create_params.top_p=0.9 +reuse_existing_data_preparation=true +route_failures_to_sidecar=true +skip_venv_if_present=true +upload_rollouts=false &
+  NVFLOW_GYM_PID=$!
+  # A stop that came while Gym was starting, which found no Gym to stop.
+  [ -z "$NVFLOW_STOP_STATUS" ] || nvflow_stop "$NVFLOW_STOP_STATUS"
+  wait "$NVFLOW_GYM_PID"
+  NVFLOW_GYM_STATUS=$?
+  if [ -n "$NVFLOW_STOP_STATUS" ] && [ "$NVFLOW_GYM_STATUS" -gt 128 ]; then
+    # The stop interrupted the wait; Gym's own status decides.
+    wait "$NVFLOW_GYM_PID" 2>/dev/null
+    NVFLOW_WAITED=$?
+    [ "$NVFLOW_WAITED" -eq 127 ] || NVFLOW_GYM_STATUS=$NVFLOW_WAITED
+  fi
+  NVFLOW_GYM_PID=""
+  set -e
+  if [ "$NVFLOW_GYM_STATUS" -eq 0 ]; then
+    break
+  fi
+  [ -z "$NVFLOW_STOP_STATUS" ] || { nvflow_stop_watch; exit "$NVFLOW_STOP_STATUS"; }
+  if [ "$(nvflow_rows /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/outputs/rollouts.jsonl)" -ne "$NVFLOW_ROWS_BEFORE" ] || [ "$NVFLOW_GYM_ATTEMPT" -ge 3 ]; then
+    nvflow_stop_watch
+    exit "$NVFLOW_GYM_STATUS"
+  fi
+  NVFLOW_GYM_ATTEMPT=$((NVFLOW_GYM_ATTEMPT + 1))
+  echo "WARNING: NeMo Gym exited with status $NVFLOW_GYM_STATUS before collecting a rollout; starting it again (attempt $NVFLOW_GYM_ATTEMPT of 3)" >&2
+  sleep "${NVFLOW_GYM_RETRY_DELAY:-$((RANDOM % 20 + 5))}"
+done
+nvflow_stop_watch
+PYTHONPATH="/nemo_run/code${PYTHONPATH:+:$PYTHONPATH}" python3 -m nvflow.integrations.nemo_gym.workers.select_rollouts --rollouts /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/outputs/rollouts.jsonl --gym-log /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/outputs/rollouts.jsonl.gym-log
+PYTHONPATH="/nemo_run/code${PYTHONPATH:+:$PYTHONPATH}" python3 -m nvflow.integrations.nemo_gym.native_sharding complete --materialized-inputs /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/outputs/rollouts_materialized_inputs.jsonl --successes /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/outputs/rollouts.jsonl --completion /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/completion.json --behavior-sha256 e013bf17e5f08db9db9564dc45b59e3bb1dfd5ccd8cdc8665dd85a4f22a1cc13 --shard-manifest /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/jobs/job-0-collect-rollouts/chunks/chunk-0/manifest.json --source /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-1-questions/generated/.responses_api_input.jsonl --manifest-behavior-sha256 e013bf17e5f08db9db9564dc45b59e3bb1dfd5ccd8cdc8665dd85a4f22a1cc13 --accept-manifest-behavior-sha256 3845c2bc7cc57cb49bc2d1d3268ce604608e75d72c5d5711b3234a61888a49fc

@@ -38,7 +38,7 @@ class GymGenselectAnswersStage(CapturedExecutionStage):
         run_after: list[str] | None = None,
     ) -> None:
         """Execute genselect answer generation via rollout()."""
-        from nvflow.integrations.nemo_skills.commands import run_cmd, wrap_arguments
+        from nvflow.execution.commands import run_cmd, wrap_arguments
 
         declare_slurm_experiment_cleanup(
             [f"{expname}-prep", f"{expname}-gen", f"{expname}-gen-render", expname]

@@ -23,16 +23,17 @@ from collections.abc import Mapping
 from pathlib import PurePosixPath
 from typing import Any
 
+from nvflow.cluster import CONTAINER_CODE_DIR
 from nvflow.core import console
 from nvflow.execution.filesystem import TargetFilesystem
-from nvflow.integrations.nemo_skills.filesystem import CONTAINER_CODE_DIR
-from nvflow.integrations.nemo_skills.slurm import (
+from nvflow.integrations.nemo_run.policy import (
     dependency_sbatch_kwargs,
     parse_extra_sbatch_args,
 )
 
 from .compare import build_compare_command
 from .contracts import RewardConfig, result_gym_overrides
+from .job_groups import Command, CommandGroup, HardwareConfig
 from .job_scripts import (
     ServerAddress,
     _read_server_addresses,
@@ -695,8 +696,6 @@ def _build_attempt(
     expname: str,
     dependencies: list[Any] | None,
 ) -> dict[str, Any]:
-    from nemo_skills.pipeline.utils.declarative import Command, CommandGroup, HardwareConfig
-
     label = f"job-0-rejudge-rollouts-attempt-{attempt}"
     log_dir = params.layout.rejudge_attempt_logs_dir(attempt).as_posix()
     judge_server = None
@@ -774,8 +773,6 @@ def _build_analyze(
     expname: str,
     run_after: list[str] | None = None,
 ) -> dict[str, Any]:
-    from nemo_skills.pipeline.utils.declarative import Command, CommandGroup, HardwareConfig
-
     blade = build_blade_script(
         command=params.blade_command,
         output_dir=params.output_dir,
@@ -864,8 +861,6 @@ def _build_dataset_selection(
 ) -> dict[str, Any] | None:
     if not params.dataset_selection:
         return None
-    from nemo_skills.pipeline.utils.declarative import Command, CommandGroup, HardwareConfig
-
     assert params.dataset_source is not None
     selection = dict(params.dataset_selection)
     selection["provenance"] = {
@@ -953,16 +948,13 @@ def rejudge_operation(
     filesystem: TargetFilesystem | None = None,
 ) -> list[dict[str, Any]]:
     """Plan one normalized reward-recomputation operation."""
-    from nvflow.integrations.nemo_skills import portable_cluster_config
+    from nvflow.cluster.config import portable_cluster_config
 
     cluster_config = portable_cluster_config()
     if inspect_live_state and filesystem is None:
-        from nvflow.integrations.nemo_skills import load_target_config
-        from nvflow.integrations.nemo_skills.filesystem import (
-            NemoSkillsTargetFilesystem,
-        )
+        from nvflow.cluster import target_filesystem
 
-        filesystem = NemoSkillsTargetFilesystem(load_target_config(cluster))
+        filesystem = target_filesystem(cluster)
     rejudge_complete = (
         _rejudge_is_complete(params, filesystem)
         if inspect_live_state and filesystem is not None

@@ -115,6 +115,7 @@ def test_wheel_contains_project_recipe_contracts_but_no_concrete_projects(
         "nvflow/project/_environment_policy/overrides.txt",
         "nvflow/project/_environment_policy/constraints.txt",
         "nvflow/project/_environment_policy/execution.txt",
+        "nvflow/project/_environment_policy/nemo-skills.txt",
         "nvflow/core/workflow_structure.py",
         "nvflow/cli/bootstrap.py",
         "nvflow/cli/project_environment.py",
@@ -133,10 +134,14 @@ def test_wheel_contains_project_recipe_contracts_but_no_concrete_projects(
     requirements = [Requirement(value) for value in metadata.get_all("Requires-Dist", [])]
     by_name = {canonicalize_name(requirement.name): requirement for requirement in requirements}
     assert by_name[canonicalize_name("pyyaml")].marker is None
-    for name in ("nemo-skills", "torch"):
+    for name, extra in (
+        ("nemo-run", "execution"),
+        ("nemo-skills", "nemo-skills"),
+        ("torch", "nemo-skills"),
+    ):
         requirement = by_name[canonicalize_name(name)]
         assert requirement.marker is not None
-        assert "execution" in str(requirement.marker)
+        assert f'extra == "{extra}"' in str(requirement.marker)
 
     environment = tmp_path / "platform-venv"
     venv.EnvBuilder(with_pip=True).create(environment)

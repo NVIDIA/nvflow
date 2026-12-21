@@ -17,7 +17,9 @@ another repository. Follow
 
 The `generate_answer` stage reads `data/input.jsonl`, applies
 `prompts/generate_answer.yaml`, and declares NeMo-Skills generation with the
-configured Qwen model. The bundled input is intentionally a tiny runnable
+configured Qwen model. That generation API is deprecated and needs the
+`nemo-skills` extra; see
+[Moving generation from NeMo-Skills to NeMo Gym](../../docs/guides/moving-generation-to-gym.md). The bundled input is intentionally a tiny runnable
 fixture; real datasets should remain outside the project repository and be
 referenced through worker-visible cluster mounts.
 

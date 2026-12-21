@@ -26,8 +26,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any
 
-from nemo_skills.pipeline.utils.scripts import BaseJobScript, ServerScript
-
+from nvflow.cluster import CONTAINER_CODE_DIR
 from nvflow.core import console
 from nvflow.execution.filesystem import TargetFilesystem
 from nvflow.integrations.model_servers.health import (
@@ -38,8 +37,8 @@ from nvflow.integrations.model_servers.health import (
     JUDGE_STARTUP_LIMIT_SECONDS,
     MISSED_HEALTH_CHECKS,
 )
-from nvflow.integrations.nemo_skills.filesystem import CONTAINER_CODE_DIR
-from nvflow.integrations.nemo_skills.slurm import (
+from nvflow.integrations.model_servers.spec import ModelServer
+from nvflow.integrations.nemo_run.policy import (
     dependency_sbatch_kwargs,
     parse_extra_sbatch_args,
 )
@@ -51,7 +50,9 @@ from .contracts import (
     RolloutConfig,
     result_gym_overrides,
 )
+from .job_groups import Command, CommandGroup, HardwareConfig
 from .job_scripts import (
+    JobScript,
     ServerAddress,
     _read_server_addresses,
     make_bash_script,
@@ -979,17 +980,17 @@ cd {shlex.quote(NATIVE_GYM_SOURCE_ROOT)}
 
 
 @dataclass(kw_only=True)
-class NativeCollectionScript(BaseJobScript):
+class NativeCollectionScript(JobScript):
     """Lazily bind managed endpoint hostnames after heterogeneous planning."""
 
     params: RolloutConfig
     chunk_index: int
     job_label: str
     log_dir: str
-    policy_server: ServerScript | None = None
+    policy_server: ModelServer | None = None
     # The judges NVFlow serves for the job, with each one's port-file label, and
     # every chunk of the job.
-    judge_servers: tuple[ServerScript, ...] = ()
+    judge_servers: tuple[ModelServer, ...] = ()
     judge_labels: tuple[str, ...] = ()
     job_chunks: tuple[int, ...] = ()
 
@@ -1120,7 +1121,7 @@ def _server_script(
     log_dir: str,
     job_label: str,
     done_guard: str,
-) -> ServerScript | None:
+) -> ModelServer | None:
     if endpoint is None or not endpoint.nvflow_deployed:
         return None
     config = {
@@ -1179,7 +1180,7 @@ def _all_done_guard(params: RolloutConfig, chunks: Sequence[int]) -> str:
     return f"if {done}; then\n  exit 0\nfi"
 
 
-def _stay_up(server: ServerScript, exit_file: str, name: str) -> None:
+def _stay_up(server: ModelServer, exit_file: str, name: str) -> None:
     """Have *server*, in a job with judges, record its exit for the clients and keep its step."""
     note = (
         f'echo "[nvflow] {name} exited with status $NVFLOW_SERVER_STATUS; the job carries on" >&2'
@@ -1199,16 +1200,14 @@ def _server_container(params: RolloutConfig, endpoint: ModelEndpoint) -> str | N
 
 def _groups(
     params: RolloutConfig,
-    client_script: BaseJobScript,
-    policy_server: ServerScript | None,
+    client_script: JobScript,
+    policy_server: ModelServer | None,
     *,
     group_name: str,
     log_dir: str,
     cluster_config: dict[str, Any],
     retry_attempt: bool,
 ) -> list[Any]:
-    from nemo_skills.pipeline.utils.declarative import Command, CommandGroup, HardwareConfig
-
     hardware_sbatch_kwargs = dependency_sbatch_kwargs(
         parse_extra_sbatch_args(cluster_config),
         continue_after_failure=retry_attempt,
@@ -1380,8 +1379,6 @@ def _build_group_attempt(
     client reaches the job's judges. A server's step outlives its server, so one
     policy gone stops only its chunk, and the job ends once every judge is gone.
     """
-    from nemo_skills.pipeline.utils.declarative import Command, CommandGroup, HardwareConfig
-
     assert params.judge is not None
     label = f"job-0-collect-rollouts-group-{group.index}-attempt-{attempt}"
     log_dir = params.layout.group_attempt_logs_dir(group.index, attempt).as_posix()
@@ -1811,8 +1808,6 @@ def _build_analyze(
     dependencies: list[Any],
     after_any_end: bool,
 ) -> dict[str, Any]:
-    from nemo_skills.pipeline.utils.declarative import Command, CommandGroup, HardwareConfig
-
     group = CommandGroup(
         commands=[
             Command(
@@ -1847,8 +1842,6 @@ def _build_dataset_selection(
 ) -> dict[str, Any] | None:
     if not params.dataset_selection:
         return None
-    from nemo_skills.pipeline.utils.declarative import Command, CommandGroup, HardwareConfig
-
     selection = dict(params.dataset_selection)
     selection["provenance"] = {
         **dict(selection.get("provenance") or {}),
@@ -1960,16 +1953,13 @@ def rollout_operation(
     Static plans retain every chunk. Live execution prunes chunks with complete
     artifacts; the analyze job revalidates their identity and content.
     """
-    from nvflow.integrations.nemo_skills import portable_cluster_config
+    from nvflow.cluster.config import portable_cluster_config
 
     cluster_config = portable_cluster_config()
     if inspect_live_state and filesystem is None:
-        from nvflow.integrations.nemo_skills import load_target_config
-        from nvflow.integrations.nemo_skills.filesystem import (
-            NemoSkillsTargetFilesystem,
-        )
+        from nvflow.cluster import target_filesystem
 
-        filesystem = NemoSkillsTargetFilesystem(load_target_config(cluster))
+        filesystem = target_filesystem(cluster)
     completed_chunks = (
         _completed_chunks(params, filesystem)
         if inspect_live_state and filesystem is not None

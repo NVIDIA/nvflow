@@ -14,11 +14,26 @@
 #
 """Pytest configuration and fixtures."""
 
+import importlib.abc
 import os
 import sys
 from pathlib import Path
 
 import pytest
+
+# Comma-separated top-level packages the suite runs as if they were not installed.
+_UNINSTALLED = frozenset(filter(None, os.environ.get("NVFLOW_TEST_UNINSTALLED", "").split(",")))
+
+
+class _Uninstalled(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.partition(".")[0] in _UNINSTALLED:
+            raise ModuleNotFoundError(f"No module named {fullname!r}", name=fullname)
+        return None
+
+
+if _UNINSTALLED:
+    sys.meta_path.insert(0, _Uninstalled())
 
 _ROOT = Path(__file__).parents[1]
 _PROJECT_SOURCE_ROOTS = sorted(

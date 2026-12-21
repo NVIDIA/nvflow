@@ -20,12 +20,14 @@ NeMo-Run Slurm integration.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shlex
 import shutil
 import subprocess
 from collections import Counter
+from collections.abc import Collection
 from contextlib import AbstractContextManager
 from dataclasses import replace
 from pathlib import Path
@@ -42,7 +44,12 @@ from nvflow.execution.contracts import (
 )
 from nvflow.execution.engines.base import ActiveJob, EngineContext, ExecutionEngine, JobListing
 from nvflow.execution.job_labels import JobLabel, task_label
-from nvflow.execution.receipts import SubmissionReceipt, discover_submission_receipt
+from nvflow.execution.receipts import (
+    SubmissionReceipt,
+    capture_submissions,
+    discover_submission_receipt,
+    record_submission,
+)
 from nvflow.execution.target import ResolvedTarget
 
 # Fields are split on the unit separator, which no job name, comment or command
@@ -64,20 +71,15 @@ class DirectSlurmEngine(ExecutionEngine):
         if graph.engine != "slurm" or context.target.engine != "slurm":
             raise ValueError("DirectSlurmEngine requires a Slurm execution graph and target")
 
-        from nvflow.integrations.nemo_skills.commands import capture_submissions
-        from nvflow.integrations.nemo_skills.filesystem import submission_tunnel_scope
-        from nvflow.integrations.nemo_skills.slurm import (
-            apply_sbatch_args_autopatch,
-            job_comment,
-            jobs_excluded_from_dependencies,
-        )
-        from nvflow.integrations.nemo_skills.target import bind_target_config
+        from nvflow.cluster import bind_target_config
+        from nvflow.cluster.files import submission_tunnel_scope
+        from nvflow.integrations.nemo_run.experiments import experiment_handles
+        from nvflow.integrations.nemo_run.policy import job_comment, jobs_excluded_from_dependencies
         from nvflow.project.packaging import project_submission
 
         def labeled(task: TaskPlan) -> AbstractContextManager[None]:
             return job_comment(task_label(context.workflow, task).to_comment())
 
-        apply_sbatch_args_autopatch()
         groups = _job_groups(_topological_tasks(graph))
         tasks = tuple(_grouped_task(group) for group in groups)
         task_experiments = {task.task_id: _experiment_name(task) for task in tasks}
@@ -98,6 +100,7 @@ class DirectSlurmEngine(ExecutionEngine):
             capture_submissions() as captured,
             jobs_excluded_from_dependencies() as excluded_jobs,
         ):
+            _warn_about_cluster_config(tasks, cluster=context.target.binding.cluster)
             _clean_stale_experiments(
                 tasks,
                 cluster=context.target.binding.cluster,
@@ -147,7 +150,7 @@ class DirectSlurmEngine(ExecutionEngine):
                         submitted_pipelines.add(experiment)
                     continue
                 with labeled(task):
-                    _submit_task(
+                    _submit_command(
                         task,
                         cluster=context.target.binding.cluster,
                         dependency_names=tuple(
@@ -157,6 +160,7 @@ class DirectSlurmEngine(ExecutionEngine):
                                 if not dependency.external
                             )
                         ),
+                        excluded_jobs=excluded_jobs,
                     )
 
         handles = _receipt_handles(captured.handles_by_experiment(), tasks)
@@ -166,22 +170,25 @@ class DirectSlurmEngine(ExecutionEngine):
             engine="slurm",
             execution_digest=graph.digest,
             target_fingerprint=context.target.fingerprint,
+            experiment_handles=experiment_handles,
         )
 
     def jobs_per_stage(self, graph: ExecutionGraph) -> dict[str, int]:
         return dict(Counter(group[0].stage for group in _job_groups(_topological_tasks(graph))))
 
     def active_jobs(self, target: ResolvedTarget) -> JobListing:
-        from nvflow.integrations.nemo_skills import launcher_is_remote, load_target_config
-        from nvflow.integrations.nemo_skills.target import bind_target_config
+        from nvflow.cluster import (
+            bind_target_config,
+            launcher_is_remote,
+            load_target_config,
+            target_tunnel,
+        )
 
         command = ["squeue", "--me", "--noheader", f"--format={_SQUEUE_FORMAT}"]
         with bind_target_config(target.source_path):
             cluster_config = load_target_config(target.binding.cluster)
             if launcher_is_remote(cluster_config):
-                from nemo_skills.pipeline.utils.cluster import get_tunnel
-
-                output = get_tunnel(cluster_config).run(shlex.join(command), hide=True).stdout
+                output = target_tunnel(cluster_config).run(shlex.join(command), hide=True).stdout
             else:
                 output = subprocess.run(command, check=True, capture_output=True, text=True).stdout
         rows = []
@@ -281,6 +288,28 @@ def _gpus_per_node(tres: str) -> int | None:
     return None
 
 
+def _warn_about_cluster_config(
+    tasks: tuple[TaskPlan, ...],
+    *,
+    cluster: str,
+) -> None:
+    """Warn about cluster settings that likely misconfigure this submission's jobs."""
+    from nvflow.cluster import cluster_config_warnings, load_target_config
+    from nvflow.core import console
+    from nvflow.integrations.nemo_run.policy import job_partition
+
+    cluster_config = load_target_config(cluster)
+    partitions = {
+        job_partition(cluster_config, resource.partition, resource.gpus_per_node)
+        for task in tasks
+        for resource in task.resources
+    }
+    for message in cluster_config_warnings(
+        cluster_config, (str(partition) for partition in partitions if partition)
+    ):
+        console.warning(message)
+
+
 def _clean_stale_experiments(
     tasks: tuple[TaskPlan, ...],
     *,
@@ -299,7 +328,7 @@ def _clean_stale_experiments(
     if any(not name or Path(name).name != name or name in {".", ".."} for name in names):
         raise ValueError("Slurm cleanup experiment names must be safe basenames")
 
-    from nvflow.integrations.nemo_skills import launcher_is_remote, load_target_config
+    from nvflow.cluster import launcher_is_remote, load_target_config, target_tunnel
 
     cluster_config = load_target_config(cluster)
     tunnel_config = cluster_config.get("ssh_tunnel") or {}
@@ -309,10 +338,8 @@ def _clean_stale_experiments(
     root = Path(str(job_dir)) / "experiments"
     targets = tuple(root / name for name in names)
     if launcher_is_remote(cluster_config):
-        from nemo_skills.pipeline.utils.cluster import get_tunnel
-
         command = "rm -rf -- " + " ".join(shlex.quote(str(target)) for target in targets)
-        get_tunnel(cluster_config).run(command, hide=True)
+        target_tunnel(cluster_config).run(command, hide=True)
         return
     for target in targets:
         shutil.rmtree(target, ignore_errors=True)
@@ -341,17 +368,13 @@ def _clear_service_readiness(
     if not values:
         return
 
-    from nemo_skills.pipeline.utils import get_unmounted_path
-
-    from nvflow.integrations.nemo_skills import launcher_is_remote, load_target_config
+    from nvflow.cluster import cluster_path, launcher_is_remote, load_target_config, target_tunnel
 
     cluster_config = load_target_config(cluster)
-    paths = tuple(str(get_unmounted_path(cluster_config, value)) for value in values)
+    paths = tuple(str(cluster_path(cluster_config, value)) for value in values)
     if launcher_is_remote(cluster_config):
-        from nemo_skills.pipeline.utils.cluster import get_tunnel
-
         command = "rm -f -- " + " ".join(shlex.quote(path) for path in paths)
-        get_tunnel(cluster_config).run(command, hide=True)
+        target_tunnel(cluster_config).run(command, hide=True)
         return
     for path in paths:
         Path(path).unlink(missing_ok=True)
@@ -384,17 +407,13 @@ def _prepare_log_dirs(
     if not values:
         return
 
-    from nemo_skills.pipeline.utils import get_unmounted_path
-
-    from nvflow.integrations.nemo_skills import launcher_is_remote, load_target_config
+    from nvflow.cluster import cluster_path, launcher_is_remote, load_target_config, target_tunnel
 
     cluster_config = load_target_config(cluster)
-    paths = tuple(dict.fromkeys(str(get_unmounted_path(cluster_config, value)) for value in values))
+    paths = tuple(dict.fromkeys(str(cluster_path(cluster_config, value)) for value in values))
     unwritable: list[str] = []
     if launcher_is_remote(cluster_config):
-        from nemo_skills.pipeline.utils.cluster import get_tunnel
-
-        tunnel = get_tunnel(cluster_config)
+        tunnel = target_tunnel(cluster_config)
         batch_size = 40
         for start in range(0, len(paths), batch_size):
             group = paths[start : start + batch_size]
@@ -431,15 +450,6 @@ def _prepare_log_dirs(
         )
 
 
-def _submit_task(
-    task: TaskPlan,
-    *,
-    cluster: str,
-    dependency_names: tuple[str, ...],
-) -> None:
-    _submit_command(task, cluster=cluster, dependency_names=dependency_names)
-
-
 def _submit_pipeline(
     tasks: tuple[TaskPlan, ...],
     *,
@@ -447,50 +457,49 @@ def _submit_pipeline(
     task_experiments: dict[str, str],
     excluded_jobs: set[str],
 ) -> None:
-    from nemo_skills.pipeline.utils.declarative import (
-        Command,
-        CommandGroup,
-        HardwareConfig,
-        Pipeline,
+    from nvflow.cluster import load_target_config
+    from nvflow.integrations.nemo_run.experiments import (
+        SlurmGroup,
+        SlurmStep,
+        add_slurm_job,
+        check_hf_home,
+        experiments_jobs,
+        run_slurm_experiment,
+        slurm_experiment,
     )
 
-    from nvflow.integrations.nemo_gym.job_scripts import BashScript
-    from nvflow.integrations.nemo_skills import load_target_config
-
-    job_by_task: dict[str, dict[str, Any]] = {}
-    jobs = []
+    cluster_config = load_target_config(cluster)
+    check_hf_home(cluster_config)
+    containers = cluster_config["containers"]
+    planned: list[tuple[TaskPlan, list[SlurmGroup], str | None, list[str]]] = []
     external_dependencies: list[str] = []
+    seen: set[str] = set()
     for task in tasks:
         resources = {resource.role: resource for resource in task.resources}
-        commands_by_group: dict[str, list[Any]] = {}
+        steps_by_group: dict[str, list[SlurmStep]] = {}
         for command in task.commands:
             resource = resources.get(command.group)
-            commands_by_group.setdefault(command.group, []).append(
-                Command(
-                    script=BashScript(
-                        cmd=_slurm_command(command.command),
-                        span_group_nodes=(
-                            command.kind == "service"
-                            and resource is not None
-                            and resource.nodes > 1
-                        ),
+            steps_by_group.setdefault(command.group, []).append(
+                SlurmStep(
+                    command=_slurm_command(command.command),
+                    container=containers.get(command.container, command.container),
+                    spans_group=(
+                        command.kind == "service" and resource is not None and resource.nodes > 1
                     ),
-                    container=command.container,
-                    name=command.role,
                 )
             )
         log_dirs = task.parameters.get("group_log_dirs") or {}
+        condition = _one_dependency_condition(task.dependencies)
         groups = []
-        for group_name, commands in commands_by_group.items():
+        for group_name, steps in steps_by_group.items():
             resource = resources.get(group_name)
             if resource is None:
                 raise ValueError(
                     f"Slurm task {task.task_id!r} has no resources for group {group_name!r}"
                 )
-            sbatch_kwargs = {}
+            sbatch_kwargs: dict[str, Any] = {}
             if resource.exclusive is not None:
                 sbatch_kwargs["exclusive"] = resource.exclusive
-            condition = _one_dependency_condition(task.dependencies)
             if condition != "after_success":
                 sbatch_kwargs["dependency_type"] = {
                     "after_start": "after",
@@ -498,48 +507,49 @@ def _submit_pipeline(
                     "after_any": "afterany",
                 }[condition]
             groups.append(
-                CommandGroup(
-                    commands=commands,
-                    hardware=HardwareConfig(
-                        partition=resource.partition,
-                        account=resource.account,
-                        num_gpus=resource.gpus_per_node,
-                        num_nodes=resource.nodes,
-                        num_tasks=resource.tasks_per_node,
-                        sbatch_kwargs=sbatch_kwargs or None,
-                    ),
+                SlurmGroup(
                     name=group_name,
-                    log_dir=log_dirs.get(group_name),
+                    steps=tuple(steps),
+                    nodes=resource.nodes,
+                    gpus_per_node=resource.gpus_per_node,
+                    tasks_per_node=resource.tasks_per_node,
+                    partition=resource.partition,
+                    account=resource.account,
+                    sbatch_kwargs=sbatch_kwargs or None,
                 )
             )
-        dependencies = []
+        internal = []
         for dependency in task.dependencies:
             if dependency.external:
                 external_dependencies.append(dependency.upstream)
-            elif dependency.upstream not in job_by_task:
+            elif dependency.upstream not in seen:
                 external_dependencies.append(task_experiments[dependency.upstream])
             else:
-                dependencies.append(job_by_task[dependency.upstream])
-        key = "group" if len(groups) == 1 else "groups"
-        job = {
-            "name": task.name,
-            key: groups[0] if len(groups) == 1 else groups,
-            "dependencies": dependencies or None,
-        }
-        jobs.append(job)
-        job_by_task[task.task_id] = job
+                internal.append(dependency.upstream)
+        planned.append((task, groups, log_dirs.get(groups[0].name), internal))
+        seen.add(task.task_id)
 
-    experiment = Pipeline(
-        name=_experiment_name(tasks[0]),
-        cluster_config=load_target_config(cluster),
-        jobs=jobs,
-        run_after=list(dict.fromkeys(external_dependencies)) or None,
-    ).run()
+    run_after = list(dict.fromkeys(external_dependencies))
+    job_ids: dict[str, Any] = {}
+    with slurm_experiment(_experiment_name(tasks[0]), cluster_config) as experiment:
+        for task, groups, log_dir, internal in planned:
+            # A job waiting on none of the experiment's own jobs waits on the other experiments.
+            after_jobs = experiments_jobs(run_after) if not internal else []
+            job_ids[task.task_id] = add_slurm_job(
+                experiment,
+                groups=groups,
+                cluster_config=cluster_config,
+                log_dir=log_dir,
+                dependencies=[job_ids[upstream] for upstream in internal],
+                after_jobs=after_jobs or None,
+                excluded_dependencies=excluded_jobs,
+            )
+        run_slurm_experiment(experiment, cluster_config)
     completion = set(completion_task_ids(tasks))
     superseded = [index for index, task in enumerate(tasks) if task.task_id not in completion]
     if not superseded:
         return
-    # NeMo-Skills names every job of a pipeline alike and adds them in job order.
+    # The experiment names every job alike and keeps them in the order they were added.
     launched = [_job_handle(job) for job in getattr(experiment, "jobs", None) or ()]
     if len(launched) != len(tasks):
         from nvflow.core import console
@@ -559,19 +569,20 @@ def _submit_nemo_rl(
     task_experiments: dict[str, str],
     excluded_jobs: set[str],
 ) -> None:
-    from nemo_skills.pipeline.nemo_rl.grpo import parse_kwargs
-    from nemo_skills.pipeline.utils.cluster import get_slurm_timeout_str, get_timeout_str
-    from nemo_skills.pipeline.utils.exp import add_task, get_exp, run_exp
-
+    from nvflow.cluster import load_target_config, nemo_rl_time_limit, slurm_time_limit
     from nvflow.execution.runtime import CHECKPOINT_SAVE_BY_ENV
-    from nvflow.integrations.nemo_skills import load_target_config
-    from nvflow.integrations.nemo_skills.slurm import dependency_sbatch_kwargs
+    from nvflow.integrations.nemo_run.experiments import (
+        add_slurm_task,
+        run_slurm_experiment,
+        slurm_experiment,
+    )
+    from nvflow.integrations.nemo_run.policy import dependency_sbatch_kwargs
 
     cluster_config = load_target_config(cluster)
     handles: dict[str, Any] = {}
     cleanup_tasks = [task for task in tasks if task.operation == "cleanup"]
     experiment = _experiment_name(tasks[0])
-    with get_exp(experiment, cluster_config) as exp:
+    with slurm_experiment(experiment, cluster_config) as exp:
         for task in tasks:
             if task.operation == "cleanup":
                 continue
@@ -599,7 +610,7 @@ def _submit_nemo_rl(
                 "sbatch_kwargs",
                 "",
             )
-            sbatch_kwargs = parse_kwargs(raw_sbatch)
+            sbatch_kwargs = _sbatch_kwargs(raw_sbatch)
             condition = _one_dependency_condition(task.dependencies)
             sbatch_kwargs = dict(
                 dependency_sbatch_kwargs(
@@ -612,21 +623,21 @@ def _submit_nemo_rl(
                 sbatch_kwargs["dependency_type"] = "after"
             environment = {}
             if task.operation in {"nemo_rl.sft", "nemo_rl.grpo"}:
-                environment[CHECKPOINT_SAVE_BY_ENV] = get_timeout_str(
+                environment[CHECKPOINT_SAVE_BY_ENV] = nemo_rl_time_limit(
                     cluster_config,
                     resource.partition,
                 )
             elif task.operation == "service":
                 sbatch_kwargs.setdefault(
                     "time",
-                    get_slurm_timeout_str(
+                    slurm_time_limit(
                         cluster_config,
                         resource.partition,
                         with_save_delay=False,
                     ),
                 )
             with_ray = bool(task.parameters.get("ray_application"))
-            handles[task.task_id] = add_task(
+            handles[task.task_id] = add_slurm_task(
                 exp,
                 cmd=_slurm_command(command.command, environment),
                 task_name=task.name,
@@ -648,8 +659,9 @@ def _submit_nemo_rl(
                 partition=resource.partition,
                 run_after=list(dict.fromkeys(run_after)) or None,
                 task_dependencies=internal_dependencies or None,
+                excluded_dependencies=excluded_jobs,
             )
-        run_exp(exp, cluster_config, sequential=False)
+        run_slurm_experiment(exp, cluster_config)
         launched = _launched_job_handles(exp)
         no_requeue: list[str] = []
         for task in tasks:
@@ -674,6 +686,22 @@ def _submit_nemo_rl(
             )
 
 
+def _sbatch_kwargs(raw: str | dict[str, Any] | None, **extra: Any) -> dict[str, Any] | None:
+    """Read a task's ``sbatch_kwargs``, a mapping or its JSON text, over the *extra*
+    options that are set; None when empty."""
+    merged = {key: value for key, value in extra.items() if value is not None}
+    if isinstance(raw, dict):
+        merged.update(raw)
+    elif isinstance(raw, str) and raw:
+        try:
+            merged.update(json.loads(raw))
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Failed to parse kwargs with JSON: {exc}") from exc
+    elif raw:
+        raise ValueError(f"kwargs must be a string or dict, got {type(raw).__name__}")
+    return merged or None
+
+
 def _disable_requeue(slurm_job_ids: list[str], cluster_config: dict[str, Any]) -> None:
     """Turn off requeueing for submitted jobs that must not restart alone.
 
@@ -681,17 +709,17 @@ def _disable_requeue(slurm_job_ids: list[str], cluster_config: dict[str, Any]) -
     ``--no-requeue``, so requeueing is turned off once the jobs exist. The jobs
     are already submitted, so one left requeueable is a warning, not an error.
     """
+    from nvflow.cluster import launcher_is_remote, target_tunnel
     from nvflow.core import console
-    from nvflow.integrations.nemo_skills import launcher_is_remote
 
     remote = launcher_is_remote(cluster_config)
     for job_id in slurm_job_ids:
         command = ["scontrol", "update", f"JobId={job_id}", "Requeue=0"]
         try:
             if remote:
-                from nemo_skills.pipeline.utils.cluster import get_tunnel
-
-                result = get_tunnel(cluster_config).run(shlex.join(command), hide=True, warn=True)
+                result = target_tunnel(cluster_config).run(
+                    shlex.join(command), hide=True, warn=True
+                )
                 exited = getattr(result, "exited", getattr(result, "return_code", 1))
                 error = str(getattr(result, "stderr", "")).strip()
             else:
@@ -770,16 +798,14 @@ def _sbatch_host_cleanup(
     *,
     target_job_id: str | None = None,
 ) -> None:
-    from nemo_skills.pipeline.utils import get_unmounted_path
-
-    from nvflow.integrations.nemo_skills import launcher_is_remote
-    from nvflow.integrations.nemo_skills.slurm import active_job_comment
+    from nvflow.cluster import cluster_path, launcher_is_remote, target_tunnel
+    from nvflow.integrations.nemo_run.policy import active_job_comment, parse_extra_sbatch_args
 
     target = str(task.parameters["slurm_cleanup_target"])
     prefix = str(cluster_config.get("job_name_prefix", ""))
     account = str(cluster_config.get("account", ""))
     partition = str(cluster_config.get("cpu_partition") or cluster_config.get("partition", "batch"))
-    log_dir = get_unmounted_path(cluster_config, str(task.parameters["slurm"]["log_dir"]))
+    log_dir = cluster_path(cluster_config, str(task.parameters["slurm"]["log_dir"]))
     directives = [
         "#!/bin/bash",
         f"#SBATCH --job-name={prefix}{task.name}",
@@ -794,8 +820,16 @@ def _sbatch_host_cleanup(
     ]
     if account:
         directives.insert(2, f"#SBATCH --account={account}")
-    if comment := active_job_comment():
-        directives.append(f"#SBATCH --comment={shlex.quote(comment)}")
+    # The cluster's extra_sbatch_args apply as they do to every job, the cleanup's own flags first.
+    own = {line.removeprefix("#SBATCH --").split("=", 1)[0] for line in directives[1:]}
+    extras = parse_extra_sbatch_args(cluster_config)
+    comment = extras.pop("comment", None) or active_job_comment()
+    for key, value in extras.items():
+        flag = key.replace("_", "-")
+        if flag not in own:
+            directives.append(f"#SBATCH --{flag}" if value is True else f"#SBATCH --{flag}={value}")
+    if comment:
+        directives.append(f"#SBATCH --comment={shlex.quote(str(comment))}")
     cancel_command = (
         f"scancel {target_job_id} 2>/dev/null || true"
         if target_job_id is not None
@@ -809,9 +843,7 @@ def _sbatch_host_cleanup(
         ]
     )
     if launcher_is_remote(cluster_config):
-        from nemo_skills.pipeline.utils.cluster import get_tunnel
-
-        result = get_tunnel(cluster_config).run(
+        result = target_tunnel(cluster_config).run(
             "sbatch <<'NVFLOW_SBATCH_EOF'\n" + script + "NVFLOW_SBATCH_EOF\n",
             hide=True,
             warn=True,
@@ -837,13 +869,50 @@ def _sbatch_host_cleanup(
         raise RuntimeError(f"Failed to submit cleanup task {task.task_id!r}: {stderr.strip()}")
 
 
+_COMMAND_OPTIONS = frozenset(
+    {
+        "account",
+        "check_mounted_paths",
+        "cluster",
+        "command",
+        "config_dir",
+        "container",
+        "dependent_jobs",
+        "exclusive",
+        "expname",
+        "installation_command",
+        "log_dir",
+        "num_gpus",
+        "num_nodes",
+        "num_tasks",
+        "partition",
+        "qos",
+        "reuse_code",
+        "run_after",
+        "sbatch_kwargs",
+        "skip_hf_home_check",
+        "time_min",
+    }
+)
+"""The ``run_cmd`` options NVFlow submits itself."""
+
+
 def _submit_command(
     task: TaskPlan,
     *,
     cluster: str,
     dependency_names: tuple[str, ...],
+    excluded_jobs: set[str],
 ) -> None:
-    from nvflow.integrations.nemo_skills.commands import run_cmd, wrap_arguments
+    """Submit one command task as ``run_cmd`` would, through NeMo-Run.
+
+    A task using an option only NeMo-Skills' ``run_cmd`` implements, such as a
+    server or sandbox in its job, is submitted through ``run_cmd`` itself.
+    """
+    from nvflow.execution.deprecation import (
+        NEMO_SKILLS_COMMAND_DEFAULTS,
+        nemo_skills_command_options,
+    )
 
     if any(command.runtime_template for command in task.commands):
         raise ValueError(f"Slurm task {task.task_id!r} still contains runtime templates")
@@ -860,6 +929,73 @@ def _submit_command(
     parameters.setdefault("command", command_text)
     parameters.setdefault("container", next(iter(containers)))
     _apply_resources(parameters, task.resources)
+    unknown = parameters.keys() - _COMMAND_OPTIONS - NEMO_SKILLS_COMMAND_DEFAULTS.keys()
+    if unknown:
+        raise ValueError(
+            f"Slurm task {task.task_id!r} has unknown run_cmd options: {', '.join(sorted(unknown))}"
+        )
+    if nemo_skills_command_options(parameters):
+        _submit_nemo_skills_command(parameters)
+    else:
+        _run_command(parameters, excluded_jobs=excluded_jobs)
+
+
+def _run_command(parameters: dict[str, Any], *, excluded_jobs: Collection[str]) -> None:
+    """Submit what ``run_cmd(**parameters)`` would, through NeMo-Run."""
+    from nvflow.cluster import load_target_config
+    from nvflow.integrations.nemo_run.experiments import (
+        CODE_ON_PATH,
+        add_slurm_task,
+        mounted_log_dir,
+        run_slurm_experiment,
+        slurm_experiment,
+    )
+
+    config = load_target_config(parameters["cluster"], config_dir=parameters.get("config_dir"))
+    expname = parameters["expname"]
+    log_dir = mounted_log_dir(
+        config, parameters.get("log_dir"), create=bool(parameters.get("check_mounted_paths"))
+    )
+    container = parameters["container"]
+    command = f"export HYDRA_FULL_ERROR=1 && {CODE_ON_PATH}{parameters['command'].strip()} "
+    with slurm_experiment(expname, config) as experiment:
+        previous = None
+        for _ in range(int(parameters.get("dependent_jobs") or 0) + 1):
+            previous = add_slurm_task(
+                experiment,
+                cmd=command,
+                task_name=expname,
+                cluster_config=config,
+                container=config.get("containers", {}).get(container, container),
+                log_dir=log_dir,
+                num_gpus=parameters.get("num_gpus"),
+                num_nodes=parameters.get("num_nodes", 1),
+                tasks_per_node=parameters.get("num_tasks", 1),
+                partition=parameters.get("partition"),
+                account=parameters.get("account"),
+                sbatch_kwargs=_sbatch_kwargs(
+                    parameters.get("sbatch_kwargs"),
+                    exclusive=parameters.get("exclusive"),
+                    qos=parameters.get("qos"),
+                    time_min=parameters.get("time_min"),
+                ),
+                installation_command=parameters.get("installation_command"),
+                run_after=parameters.get("run_after"),
+                task_dependencies=None if previous is None else [previous],
+                excluded_dependencies=excluded_jobs,
+                sandbox_port=6000,
+                reuse_code=parameters.get("reuse_code", True),
+                skip_hf_home_check=parameters.get("skip_hf_home_check"),
+            )
+        run_slurm_experiment(experiment, config)
+    record_submission(expname, experiment)
+
+
+def _submit_nemo_skills_command(parameters: dict[str, Any]) -> None:
+    from nvflow.integrations.nemo_skills.commands import run_cmd, wrap_arguments
+    from nvflow.integrations.nemo_skills.slurm import apply_sbatch_args_autopatch
+
+    apply_sbatch_args_autopatch()
     run_cmd(ctx=wrap_arguments(""), **parameters)
 
 
@@ -980,7 +1116,9 @@ def _submit_generation(
 ) -> None:
     """Submit one captured generation invocation through NeMo-Skills ``generate``."""
     from nvflow.integrations.nemo_skills.commands import generate, wrap_arguments
+    from nvflow.integrations.nemo_skills.slurm import apply_sbatch_args_autopatch
 
+    apply_sbatch_args_autopatch()
     source = tasks[0]
     members = {task.task_id for task in tasks}
     parameters = _render_value(dict(source.parameters), "/nemo_run/code")
@@ -1012,7 +1150,7 @@ def _experiment_name(task: TaskPlan) -> str:
 
 
 def _is_generation_merge(task: TaskPlan) -> bool:
-    return task.operation == "nemo_skills.run_cmd" and "generation_invocation" in task.parameters
+    return task.operation == "command" and "generation_invocation" in task.parameters
 
 
 def _receipt_handles(
@@ -1029,7 +1167,7 @@ def _receipt_handles(
 
 def _requires_pipeline(task: TaskPlan) -> bool:
     return (
-        task.operation == "nemo_skills.pipeline"
+        task.operation == "command_groups"
         or len(task.resources) > 1
         or len({command.container for command in task.commands}) > 1
     )
@@ -1110,7 +1248,7 @@ _GROUPABLE_PARAMETERS = frozenset(
 def _groupable(task: TaskPlan) -> bool:
     return (
         task.parameters.get(SLURM_GROUP_JOBS) is True
-        and task.operation in {"nemo_skills.run_cmd", "nemo_skills.pipeline"}
+        and task.operation in {"command", "command_groups"}
         and len(task.commands) == 1
         and task.commands[0].kind == "command"
         and not task.commands[0].runtime_template
@@ -1193,7 +1331,7 @@ def _grouped_task(group: list[TaskPlan]) -> TaskPlan:
     )
     return replace(
         last,
-        operation="nemo_skills.run_cmd",
+        operation="command",
         commands=(
             replace(
                 first.commands[0],

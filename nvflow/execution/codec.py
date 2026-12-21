@@ -20,6 +20,7 @@ from collections.abc import Mapping
 from typing import Any, cast
 
 from nvflow.execution.contracts import (
+    LEGACY_OPERATIONS,
     ArtifactDeclaration,
     CommandPlan,
     DependencyPlan,
@@ -80,11 +81,13 @@ def _stage(value: object) -> StageExecution:
 
 def _task(value: object) -> TaskPlan:
     mapping = _mapping(value, "task")
+    # A graph saved before the rename reads back under the new names, without warning.
+    operation = _string(mapping, "operation")
     return TaskPlan(
         task_id=_string(mapping, "task_id"),
         stage=_string(mapping, "stage"),
         name=_string(mapping, "name"),
-        operation=_string(mapping, "operation"),
+        operation=LEGACY_OPERATIONS.get(operation, operation),
         commands=tuple(
             CommandPlan(**dict(_mapping(item, "command"))) for item in _list(mapping, "commands")
         ),

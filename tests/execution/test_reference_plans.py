@@ -98,6 +98,32 @@ def _assert_declared_outputs_match_config(definition, plan) -> None:
 
 WORKFLOWS = _runnable_workflows()
 EXPECTED_RUNNABLE_WORKFLOW_COUNT = 60
+# Maintained workflows that still generate through NeMo-Skills or run it in their jobs.
+NEEDS_NEMO_SKILLS = {
+    "projects/finance/workflows/grpo/nemotron-3.5-lightning-combined-rl-noweb.yaml",
+    "projects/finance/workflows/grpo/nemotron_nano_30b_a3b.yaml",
+    "projects/finance/workflows/grpo/qwen3_30b_a3b.yaml",
+    "projects/finance/workflows/grpo/qwen3_4b.yaml",
+    "projects/finance/workflows/grpo/qwen3_4b_template_production.yaml",
+    "projects/finance/workflows/sdg/template-based-sdg-demo.yaml",
+    "projects/finance/workflows/sdg/template-based-sdg-smoke.yaml",
+    "projects/finance/workflows/sdg/template-based-sdg-vals-noweb.yaml",
+    "projects/finance/workflows/sdg/template-based-sdg.yaml",
+    "projects/finance/workflows/sdg/vals-agentic-trajectories.yaml",
+    "projects/finance/workflows/sft/gemma3_1b_it.yaml",
+    "projects/finance/workflows/sft/gemma3_27b_it.yaml",
+    "projects/finance/workflows/sft/gemma3_4b_it.yaml",
+    "projects/finance/workflows/sft/nemotron-3-nano.yaml",
+    "projects/finance/workflows/sft/qwen3_14b.yaml",
+    "projects/finance/workflows/sft/qwen3_4b.yaml",
+    "projects/finance/workflows/sft/qwen3_4b_production.yaml",
+    "projects/finance/workflows/sft/qwen3_4b_smoke.yaml",
+    "projects/hopchain/workflows/image_filter/demo.yaml",
+    "projects/hopchain/workflows/image_filter/full.yaml",
+    "projects/hopchain/workflows/sdg/demo.yaml",
+    "projects/hopchain/workflows/sdg/full.yaml",
+    "projects/starter/workflows/generate.yaml",
+}
 EXPECTED_DOWNLOAD_STAGES = {
     "projects/finance/workflows/download/demo.yaml": ["download", "build_index", "prefetch_cache"],
     "projects/finance/workflows/download/smoke.yaml": ["download", "build_index"],
@@ -146,6 +172,7 @@ def test_grpo_reward_source_switches_input_and_dependency_together() -> None:
 
 def test_reference_workflow_inventory_is_expected() -> None:
     assert len(WORKFLOWS) == EXPECTED_RUNNABLE_WORKFLOW_COUNT
+    assert NEEDS_NEMO_SKILLS <= set(WORKFLOWS)
     assert {
         path for path in WORKFLOWS if path.startswith("projects/finance/workflows/download/")
     } == {
@@ -171,22 +198,15 @@ def planning_cluster(monkeypatch) -> dict:
         },
     }
     monkeypatch.setattr(
-        "nvflow.integrations.nemo_skills.load_target_config",
+        "nvflow.cluster.load_target_config",
         lambda *_args, **_kwargs: pytest.fail("planning loaded the Slurm target config"),
-    )
-    monkeypatch.setattr(
-        "nemo_skills.pipeline.utils.cluster.get_cluster_config",
-        lambda *_args, **_kwargs: cluster,
-    )
-    monkeypatch.setattr(
-        "nemo_skills.pipeline.nemo_rl.grpo.get_timeout_str",
-        lambda *_args, **_kwargs: "00:30:00",
     )
     monkeypatch.setenv("SEC_IDENTITY_EMAIL", "nvflow-tests@example.com")
     monkeypatch.setenv("SEC_IDENTITY_COMPANY", "NVFlow Tests")
     return cluster
 
 
+@pytest.mark.requires_nemo_skills
 def test_finance_grpo_planning_does_not_load_slurm_target_schema(planning_cluster: dict) -> None:
     definition = load_workflow(PROJECT_ROOT / "projects/finance/workflows/grpo/qwen3_4b.yaml")
 
@@ -261,7 +281,15 @@ def _assert_commands_run_as_planned(plan) -> None:
                         assert shipped.is_file(), f"{task.task_id}: {path} is not shipped"
 
 
-@pytest.mark.parametrize("relative_path", WORKFLOWS)
+@pytest.mark.parametrize(
+    "relative_path",
+    [
+        pytest.param(path, marks=pytest.mark.requires_nemo_skills)
+        if path in NEEDS_NEMO_SKILLS
+        else path
+        for path in WORKFLOWS
+    ],
+)
 def test_reference_workflow_has_complete_plan(
     relative_path: str,
     planning_cluster: dict,
@@ -391,8 +419,8 @@ def test_gym_generation_capture_plan_shape_is_stable(
         *(f"evaluate_answers.gym1.{index}" for index in range(13)),
         "evaluate_answers.14",
     ]
-    assert [task.operation for task in plan.tasks].count("nemo_skills.run_cmd") == 2
-    assert [task.operation for task in plan.tasks].count("nemo_skills.pipeline") == 13
+    assert [task.operation for task in plan.tasks].count("command") == 2
+    assert [task.operation for task in plan.tasks].count("command_groups") == 13
     assert plan.tasks[0].name == "document_grounded_sdg-evaluate_answers-gen-render"
     assert [len(task.dependencies) for task in plan.tasks[1:13]] == [1] * 12
     assert all(

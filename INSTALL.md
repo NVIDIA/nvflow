@@ -254,11 +254,16 @@ uv python install 3.13.14
 uv sync
 ```
 
-### NeMo-Skills not found
+### NeMo-Run or NeMo-Skills not found
 ```bash
 uv run nvflow sync-project --project <name>   # rebuild a project's environment
-uv sync --extra execution                     # add NeMo-Skills to the checkout's own environment
+uv sync --extra execution                     # add NeMo-Run to the checkout's own environment
+uv sync --extra execution --extra nemo-skills  # also add NeMo-Skills, for its deprecated generation API
 ```
+
+Project environments that NVFlow manages include NeMo-Skills until its deprecated
+generation API is removed; see
+[Moving generation from NeMo-Skills to NeMo Gym](docs/guides/moving-generation-to-gym.md).
 
 ### Container build / conversion issues
 Building images, registry login, and `enroot import` quirks (the output filename and the `#` registry separator) are covered in **[docs/maintainers/containers.md](docs/maintainers/containers.md)**.

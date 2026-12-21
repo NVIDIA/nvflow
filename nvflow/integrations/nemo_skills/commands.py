@@ -12,102 +12,61 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-"""Lazy, narrow NeMo-Skills command entrypoints used by NVFlow stages."""
+"""Lazy, narrow NeMo-Skills command entrypoints, for recipes that still import them.
+
+NVFlow's own stages plan command jobs through ``nvflow.execution.commands``.
+"""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from contextlib import contextmanager
-from contextvars import ContextVar
-from dataclasses import dataclass
+import importlib
 from typing import Any
 
-
-@dataclass
-class ArgumentsContext:
-    """Minimal Typer context consumed by NeMo-Skills command functions."""
-
-    args: list[str]
-    obj: None = None
-
-
-@dataclass
-class SubmissionCapture:
-    """Authoritative handles returned by commands in one workflow submission."""
-
-    _handles: dict[str, list[str]]
-
-    def record(self, experiment: str, result: Any) -> None:
-        handles = self._handles.setdefault(experiment, [])
-        for handle in _submission_handles(result):
-            if handle not in handles:
-                handles.append(handle)
-
-    def handles_by_experiment(self) -> dict[str, tuple[str, ...]]:
-        return {name: tuple(handles) for name, handles in self._handles.items()}
-
-
-_ACTIVE_CAPTURE: ContextVar[SubmissionCapture | None] = ContextVar(
-    "nvflow_nemo_skills_submission_capture",
-    default=None,
-)
-
-
-@contextmanager
-def capture_submissions() -> Iterator[SubmissionCapture]:
-    """Collect command results without reconstructing live experiments."""
-    capture = SubmissionCapture(_handles={})
-    token = _ACTIVE_CAPTURE.set(capture)
-    try:
-        yield capture
-    finally:
-        _ACTIVE_CAPTURE.reset(token)
-
-
-def wrap_arguments(arguments: str) -> ArgumentsContext:
-    """Match NeMo-Skills' whitespace-splitting programmatic CLI context."""
-    return ArgumentsContext(args=[argument for argument in arguments.split(" ") if argument])
+from nvflow.execution.commands import ArgumentsContext, wrap_arguments
+from nvflow.execution.receipts import SubmissionCapture, capture_submissions, record_submission
 
 
 def generate(*args: Any, **kwargs: Any) -> Any:
-    """Call only the NeMo-Skills generation leaf module."""
-    from nemo_skills.pipeline.generate import generate as nemo_generate
+    """Call only the NeMo-Skills generation leaf module.
 
-    result = nemo_generate(*args, **kwargs)
+    Deprecated with NVFlow's NeMo-Skills generation API; needs the ``nemo-skills`` extra.
+    """
+    result = _nemo_skills_function("nemo_skills.pipeline.generate", "generate")(*args, **kwargs)
     _record_submission(kwargs, result)
     return result
 
 
 def run_cmd(*args: Any, **kwargs: Any) -> Any:
-    """Call only the NeMo-Skills command leaf module."""
-    from nemo_skills.pipeline.run_cmd import run_cmd as nemo_run_cmd
-
-    result = nemo_run_cmd(*args, **kwargs)
+    """Call only the NeMo-Skills command leaf module; needs the ``nemo-skills`` extra."""
+    result = _nemo_skills_function("nemo_skills.pipeline.run_cmd", "run_cmd")(*args, **kwargs)
     _record_submission(kwargs, result)
     return result
 
 
+def _nemo_skills_function(module: str, name: str) -> Any:
+    try:
+        return getattr(importlib.import_module(module), name)
+    except ModuleNotFoundError as error:
+        if (error.name or "").partition(".")[0] != "nemo_skills":
+            raise
+        raise ModuleNotFoundError(
+            f"{module} needs the nemo-skills extra: install nvflow[nemo-skills]",
+            name="nemo_skills",
+        ) from error
+
+
 def _record_submission(kwargs: dict[str, Any], result: Any) -> None:
-    capture = _ACTIVE_CAPTURE.get()
     experiment = kwargs.get("expname")
-    if capture is not None and isinstance(experiment, str) and experiment:
-        capture.record(experiment, result)
+    if isinstance(experiment, str):
+        record_submission(experiment, result)
 
 
-def _submission_handles(result: Any) -> tuple[str, ...]:
-    if result is None:
-        return ()
-    if isinstance(result, list | tuple):
-        return tuple(str(handle) for handle in result if handle)
-    jobs = getattr(result, "jobs", ())
-    if not isinstance(jobs, list | tuple):
-        return ()
-    handles: list[str] = []
-    for job in jobs:
-        handle = getattr(job, "handle", None)
-        if handle:
-            handles.append(str(handle))
-        group_handles = getattr(job, "handles", ())
-        if isinstance(group_handles, list | tuple):
-            handles.extend(str(item) for item in group_handles if item)
-    return tuple(dict.fromkeys(handles))
+__all__ = [
+    "ArgumentsContext",
+    "SubmissionCapture",
+    "capture_submissions",
+    "generate",
+    "record_submission",
+    "run_cmd",
+    "wrap_arguments",
+]

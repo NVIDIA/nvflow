@@ -34,12 +34,10 @@ def test_legacy_launcher_filesystem_import_is_a_compatibility_alias() -> None:
     assert isinstance(filesystem, MutableTargetFilesystem)
 
 
-@pytest.mark.requires_nemo
 def test_missing_local_stage_path_is_normal_filesystem_state(tmp_path: Path) -> None:
     assert LauncherFS({"executor": "none"}).exists(str(tmp_path / "missing")) is False
 
 
-@pytest.mark.requires_nemo
 def test_login_node_maps_workspace_through_target_mounts(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -62,7 +60,6 @@ def test_login_node_maps_workspace_through_target_mounts(
     assert not marker.exists()
 
 
-@pytest.mark.requires_nemo
 def test_login_node_completion_probe_rejects_paths_outside_the_mounts(tmp_path: Path) -> None:
     filesystem = LauncherFS({"executor": "slurm", "mounts": [f"{tmp_path}:/workspace"]})
     probe = {
@@ -92,7 +89,6 @@ def test_existence_cache_avoids_duplicate_remote_probe(monkeypatch) -> None:
     assert calls == 1
 
 
-@pytest.mark.requires_nemo
 def test_remove_invalidates_cached_local_existence(tmp_path: Path) -> None:
     output = tmp_path / "output.jsonl"
     output.write_text("{}\n")
@@ -103,7 +99,6 @@ def test_remove_invalidates_cached_local_existence(tmp_path: Path) -> None:
     assert filesystem.exists(str(output)) is False
 
 
-@pytest.mark.requires_nemo
 def test_local_nonempty_file_probe_distinguishes_missing_empty_and_populated(
     tmp_path: Path,
 ) -> None:
@@ -118,7 +113,6 @@ def test_local_nonempty_file_probe_distinguishes_missing_empty_and_populated(
     assert filesystem.is_nonempty_file(str(populated)) is True
 
 
-@pytest.mark.requires_nemo
 def test_local_line_count_handles_missing_and_populated_files(tmp_path: Path) -> None:
     populated = tmp_path / "records.jsonl"
     populated.write_text("one\ntwo\nthree\n")

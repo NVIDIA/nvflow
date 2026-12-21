@@ -74,6 +74,7 @@ def test_project_class_imports_only_during_semantic_validation() -> None:
     }
 
 
+@pytest.mark.requires_nemo_skills
 def test_copyable_starter_resolves_and_plans_its_project_stage() -> None:
     config = STARTER_ROOT / "workflows" / "generate.yaml"
     result = _run(

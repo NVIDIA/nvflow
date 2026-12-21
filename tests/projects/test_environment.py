@@ -421,9 +421,10 @@ def test_manager_builds_native_uv_project_once_and_reuses_without_uv(
     rendered = tomllib.loads(first.pyproject.read_text(encoding="utf-8"))
     assert rendered["tool"]["uv"]["package"] is False
     assert rendered["project"]["dependencies"][0] == "nvflow"
-    assert any(
-        Requirement(value).name == "nemo-skills" for value in rendered["project"]["dependencies"]
-    )
+    # Project environments keep NeMo-Skills while its deprecated generation API exists.
+    assert {"nemo-run", "nemo-skills"} <= {
+        Requirement(value).name for value in rendered["project"]["dependencies"]
+    }
     assert "demo-project" not in rendered["tool"]["uv"]["sources"]
     assert rendered["tool"]["uv"]["sources"]["nvflow"]["editable"] is True
     stamp = json.loads(first.stamp.read_text(encoding="utf-8"))

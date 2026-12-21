@@ -1,0 +1,3 @@
+#!/usr/bin/bash
+export HYDRA_FULL_ERROR=1 && export PYTHONPATH=$PYTHONPATH:/nemo_run/code && cd /nemo_run/code && export NVFLOW_CODE_ROOT="${NVFLOW_CODE_ROOT:-/nemo_run/code}"
+python3 -m nvfinance.utils.shared.dataset_transformer /workspace/outputs/finance/demo/workflow-3-template-based-sdg/step-5-filter-answers/final_result.jsonl --output_file /workspace/outputs/finance/demo/workflow-4-sft/qwen3_4b/step-0-data-transformation/final_result.jsonl --source_format separated --reasoning_mode thinking --num_chunks 10 --context_min_percentile 0.5 --context_max_percentile 100 --reasoning_min_percentile 0.25 --reasoning_max_percentile 99.5 --filter_outliers

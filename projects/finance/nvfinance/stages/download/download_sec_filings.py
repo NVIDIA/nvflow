@@ -114,7 +114,7 @@ class DownloadSecFilingsStage(PlannedExecutionStage):
             task_id=f"{context.stage}.main",
             stage=context.stage,
             name=context.expname,
-            operation="nemo_skills.run_cmd",
+            operation="command",
             commands=(
                 CommandPlan(
                     command=command,

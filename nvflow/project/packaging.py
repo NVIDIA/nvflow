@@ -123,9 +123,10 @@ def build_worker_bundle(
         PurePosixPath("/nemo_run/code")
     )
     entries: dict[str, tuple[bytes, int]] = {}
-    # Worker images omit the nemo_skills package, so the bundle carries the
-    # installed copy, as the Slurm code archive does.
-    for package in (_nemo_skills_package_source(), platform):
+    # Worker images omit the nemo_skills package, so with the nemo-skills extra
+    # the bundle carries the installed copy, as the Slurm code archive does.
+    packages = (_nemo_skills_package_source(), platform)
+    for package in (package for package in packages if package is not None):
         for source in package.files:
             if source.is_symlink():
                 raise ProjectManifestError(
@@ -398,7 +399,11 @@ class ProjectOverlayPackager(Packager):
             )
         nemo_skills_source = _nemo_skills_package_source()
         platform_digest = _package_source_digest(platform_source)[:12]
-        nemo_skills_digest = _package_source_digest(nemo_skills_source)[:12]
+        nemo_skills_digest = (
+            "none"
+            if nemo_skills_source is None
+            else _package_source_digest(nemo_skills_source)[:12]
+        )
         project_digest = str(provenance.content_digest).removeprefix("sha256:")[:12]
         final_archive = (
             Path(job_dir) / f"{name}_{nemo_skills_digest}_{platform_digest}_{project_digest}.tar.gz"
@@ -452,7 +457,7 @@ def _combine_archives(
     project_archive: Path,
     destination: PurePosixPath,
     output: Path,
-    nemo_skills_source: _PackageSource,
+    nemo_skills_source: _PackageSource | None,
     platform_source: _PackageSource,
 ) -> None:
     if destination.is_absolute() or ".." in destination.parts:
@@ -465,7 +470,8 @@ def _combine_archives(
             tarfile.open(project_archive, "r:*") as project_tar,
             tarfile.open(temporary, "w:gz") as combined,
         ):
-            _add_package_source(combined, names, nemo_skills_source)
+            if nemo_skills_source is not None:
+                _add_package_source(combined, names, nemo_skills_source)
             _add_package_source(combined, names, platform_source)
 
             for member in project_tar:
@@ -568,7 +574,12 @@ def _wheel_package_source(package_root: Path) -> _PackageSource:
     return _installed_package_source("nvflow", "nvflow", package_root=package_root)
 
 
-def _nemo_skills_package_source() -> _PackageSource:
+def _nemo_skills_package_source() -> _PackageSource | None:
+    """Return the installed nemo_skills package, which only the ``nemo-skills`` extra installs."""
+    try:
+        metadata.distribution("nemo-skills")
+    except metadata.PackageNotFoundError:
+        return None
     return _installed_package_source("nemo-skills", "nemo_skills")
 
 

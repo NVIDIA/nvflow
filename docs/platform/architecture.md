@@ -241,8 +241,9 @@ stage must provide the exact execution contract.
 
 A stage implements `BaseStage.execution()`, or subclasses one of the two bases
 exported from `nvflow.execution`: `PlannedExecutionStage` returns a `StagePlan`
-from `plan(context)`, and `CapturedExecutionStage` records the NeMo-Skills calls
-its `build_tasks` command builder makes, as selected by `capture_strategy`.
+from `plan(context)`, and `CapturedExecutionStage` records the `run_cmd` and
+generation calls its `build_tasks` command builder makes, as selected by
+`capture_strategy`.
 Capture runs only during graph construction, intercepts every supported submit
 call, and has no execution-engine authority.
 
@@ -312,9 +313,10 @@ Slurm fields or infrastructure lifecycle behavior.
 Projects never operate that filesystem directly. They declare expected paths with
 `ArtifactDeclaration`, and the platform reports presence uniformly.
 
-Direct Slurm retains NeMo-Skills/NeMo-Run lowering. Ray submission, status,
-logs, cancellation, controller state, and cross-cluster dependencies are owned
-by NVFlow. See the [Ray execution guide](../ray/README.md).
+Direct Slurm lowers tasks onto NeMo-Run in `nvflow.integrations.nemo_run`; only
+the deprecated NeMo-Skills generation API still submits through NeMo-Skills. Ray
+submission, status, logs, cancellation, controller state, and cross-cluster
+dependencies are owned by NVFlow. See the [Ray execution guide](../ray/README.md).
 
 ## Submission receipts
 

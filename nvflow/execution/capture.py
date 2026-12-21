@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-"""Capture supported NeMo-Skills invocations from existing stage builders."""
+"""Capture the command jobs and generation calls of stage builders as tasks."""
 
 from __future__ import annotations
 
@@ -72,7 +72,8 @@ def capture_first_party_execution(
     stage_module_name = stage.__class__.__module__
     strategy = stage.capture_strategy
 
-    import nvflow.integrations.nemo_skills.commands as pipeline_cli
+    import nvflow.execution.commands as commands
+    import nvflow.integrations.nemo_skills.commands as legacy_commands
 
     tasks: list[TaskPlan] = []
     no_op_reasons: list[str] = []
@@ -83,7 +84,7 @@ def capture_first_party_execution(
             task_from_invocation(
                 context,
                 index=len(tasks),
-                operation="nemo_skills.run_cmd",
+                operation="command",
                 positional=args,
                 keyword=kwargs,
             )
@@ -135,8 +136,9 @@ def capture_first_party_execution(
     filesystem_token = _LIVE_FILESYSTEM.set(context.filesystem if context.live else None)
     try:
         with contextlib.ExitStack() as stack:
-            stack.enter_context(patch.object(pipeline_cli, "run_cmd", capture_run_cmd))
-            stack.enter_context(patch.object(pipeline_cli, "generate", capture_generate))
+            stack.enter_context(commands.capturing_run_cmd(capture_run_cmd))
+            stack.enter_context(patch.object(legacy_commands, "run_cmd", capture_run_cmd))
+            stack.enter_context(patch.object(legacy_commands, "generate", capture_generate))
             if strategy == "gym_generation":
                 stage_module = sys.modules[stage_module_name]
                 stack.enter_context(

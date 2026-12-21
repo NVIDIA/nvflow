@@ -366,7 +366,7 @@ def render_runtime_binding_command(
 ) -> str:
     """Render the worker-only resolver without importing Gym on the launcher."""
     # Workers run this module inside Gym's venv, which lacks NVFlow's dependencies.
-    from nvflow.integrations.nemo_skills.filesystem import CONTAINER_CODE_DIR
+    from nvflow.cluster import CONTAINER_CODE_DIR
 
     request: dict[str, Any] = {
         "config_paths": [os.fspath(path) for path in config_paths],

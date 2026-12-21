@@ -12,44 +12,35 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-"""Apply NVFlow's dependency policy and global sbatch arguments.
+"""Apply NVFlow's submission policy to the deprecated paths that submit through NeMo-Skills.
 
-Cluster configs may declare global Slurm flags via ``extra_sbatch_args``
-(e.g. ``--qos=xlarge_qos``, ``--exclusive``).  These must reach the
-generated sbatch script for every stage — SDG, SFT, eval, and GRPO.
+NVFlow's own Slurm lowering applies the policy in :mod:`nvflow.integrations.nemo_run.policy`
+directly. :func:`apply_sbatch_args_autopatch` patches
+``nemo_skills.pipeline.utils.exp.get_executor``, the single funnel through which
+NeMo-Skills creates every ``SlurmExecutor``, to apply it too. It also replaces
+aliases captured by already-imported pipeline modules; modules imported later
+receive the patched function from ``exp``. NeMo-Skills takes its SSH tunnels, the
+experiment whose packaged code it reuses, and earlier experiments' job handles
+from NVFlow, so jobs NVFlow submits itself and those NeMo-Skills submits share one
+connection, one code upload and one status lookup per experiment.
 
-NVFlow defaults omitted ``dependency_type`` to ``afterok`` so ordinary
-downstream work is fail-closed. Explicit retry and analyze jobs opt into
-``afterany`` through :func:`dependency_sbatch_kwargs`.
-
-NeMo-Skills expands a ``run_after`` experiment into every pending job in it,
-including services that end by cancellation and retry attempts that a later
-attempt supersedes. Jobs therefore never wait on the jobs recorded in
-:func:`jobs_excluded_from_dependencies`.
-
-Jobs created inside :func:`job_comment` carry its comment, which ``nvflow status``
-reads to tell the workflow and stage of each job. A comment the cluster's
-``extra_sbatch_args`` or the task's ``sbatch_kwargs`` already set wins; ``status``
-then gives such a job the label of the jobs submitted with it, when they all carry
-the same one.
-
-This module patches ``nemo_skills.pipeline.utils.exp.get_executor``, the
-single funnel through which all ``SlurmExecutor`` instances are created.
-It also replaces aliases captured by already-imported pipeline modules;
-modules imported later receive the patched function from ``exp``. It also
-writes a heterogeneous job's dependencies into every component of its script.
-
-:func:`parse_extra_sbatch_args` is also used by the NeMo-Gym rollout adapter
-which previously inlined the same parsing loop.
+The policy's names remain importable here for existing callers.
 """
 
 from __future__ import annotations
 
-import contextlib
 import functools
 import sys
-from collections.abc import Iterator
 from typing import Any
+
+from nvflow.integrations.nemo_run.policy import (
+    active_job_comment,
+    dependency_sbatch_kwargs,
+    excluded_jobs,
+    job_comment,
+    jobs_excluded_from_dependencies,
+    parse_extra_sbatch_args,
+)
 
 __all__ = [
     "active_job_comment",
@@ -59,67 +50,6 @@ __all__ = [
     "jobs_excluded_from_dependencies",
     "parse_extra_sbatch_args",
 ]
-
-_EXCLUDED_JOBS: set[str] = set()
-_JOB_COMMENT: list[str] = []
-
-
-@contextlib.contextmanager
-def jobs_excluded_from_dependencies() -> Iterator[set[str]]:
-    """Yield the set of job handles no job in this submission may wait on."""
-    _EXCLUDED_JOBS.clear()
-    try:
-        yield _EXCLUDED_JOBS
-    finally:
-        _EXCLUDED_JOBS.clear()
-
-
-@contextlib.contextmanager
-def job_comment(comment: str) -> Iterator[None]:
-    """Give every Slurm job created inside the block *comment* as its job comment."""
-    _JOB_COMMENT.append(comment)
-    try:
-        yield
-    finally:
-        _JOB_COMMENT.pop()
-
-
-def active_job_comment() -> str | None:
-    """Return the comment jobs created now receive, if any."""
-    return _JOB_COMMENT[-1] if _JOB_COMMENT else None
-
-
-def parse_extra_sbatch_args(cluster_config: dict | None) -> dict[str, Any]:
-    """Parse ``extra_sbatch_args`` list into a kwargs dict.
-
-    Accepts entries like ``--qos=xlarge_qos`` (value) or ``--exclusive``
-    (boolean flag).  Leading dashes are stripped.  Empty / non-string
-    entries are skipped so malformed YAML doesn't crash submission.
-    """
-    if not cluster_config:
-        return {}
-    out: dict[str, Any] = {}
-    for arg in cluster_config.get("extra_sbatch_args") or []:
-        if not isinstance(arg, str):
-            continue
-        key, sep, val = arg.lstrip("-").partition("=")
-        if not key:
-            continue
-        out[key] = val if sep else True
-    return out
-
-
-def dependency_sbatch_kwargs(
-    sbatch_kwargs: dict[str, Any] | None,
-    *,
-    continue_after_failure: bool,
-) -> dict[str, Any] | None:
-    """Keep ``afterok`` by default and opt retry/postprocess edges into ``afterany``."""
-    merged = dict(sbatch_kwargs or {})
-    if continue_after_failure:
-        merged["dependency_type"] = "afterany"
-    return merged or None
-
 
 _PATCHED = False
 _PATCHED_ATTRIBUTES: list[tuple[Any, str, Any]] = []
@@ -153,9 +83,9 @@ def apply_sbatch_args_autopatch() -> None:
     def _patched_get_executor(cluster_config, *args, **kwargs):
         cluster_config = dict(cluster_config)
         cluster_config.setdefault("dependency_type", "afterok")
-        if kwargs.get("dependencies") and _EXCLUDED_JOBS:
+        if kwargs.get("dependencies") and excluded_jobs():
             kwargs["dependencies"] = [
-                handle for handle in kwargs["dependencies"] if handle not in _EXCLUDED_JOBS
+                handle for handle in kwargs["dependencies"] if handle not in excluded_jobs()
             ] or None
         extras = parse_extra_sbatch_args(cluster_config)
         if extras:
@@ -181,9 +111,7 @@ def apply_sbatch_args_autopatch() -> None:
 
     @functools.wraps(_original_check_mounts)
     def _patched_check_mounts(directories, cluster_config, exit_on_failure=True):
-        from nvflow.integrations.nemo_skills.filesystem import (
-            check_remote_mount_directories,
-        )
+        from nvflow.cluster.files import check_remote_mount_directories
 
         return check_remote_mount_directories(
             directories,
@@ -191,56 +119,39 @@ def apply_sbatch_args_autopatch() -> None:
             exit_on_failure=exit_on_failure,
         )
 
+    replacements: list[tuple[str, Any, Any]] = [
+        ("get_executor", _original_get_executor, _patched_get_executor),
+        ("get_packager", _original_get_packager, _patched_get_packager),
+        ("check_remote_mount_directories", _original_check_mounts, _patched_check_mounts),
+    ]
+    cluster_mod = sys.modules.get("nemo_skills.pipeline.utils.cluster")
+    original_tunnel_cache = getattr(cluster_mod, "_get_tunnel_cached", None)
+    if original_tunnel_cache is not None:
+        from nvflow.cluster.access import cached_ssh_tunnel
+
+        replacements.append(("_get_tunnel_cached", original_tunnel_cache, cached_ssh_tunnel))
+    from nvflow.integrations.nemo_run.experiments import CODE_REUSE, experiment_handles
+
+    for attribute, replacement in (
+        ("REUSE_CODE_EXP", CODE_REUSE),
+        ("get_exp_handles", experiment_handles),
+    ):
+        original = getattr(exp_mod, attribute, None)
+        if original is not None:
+            replacements.append((attribute, original, replacement))
     for module_name, module in tuple(sys.modules.items()):
         if not module_name.startswith("nemo_skills.pipeline") or module is None:
             continue
-        for attribute, original, replacement in (
-            ("get_executor", _original_get_executor, _patched_get_executor),
-            ("get_packager", _original_get_packager, _patched_get_packager),
-            (
-                "check_remote_mount_directories",
-                _original_check_mounts,
-                _patched_check_mounts,
-            ),
-        ):
+        for attribute, original, replacement in replacements:
             if getattr(module, attribute, None) is original:
                 setattr(module, attribute, replacement)
                 _PATCHED_ATTRIBUTES.append((module, attribute, original))
 
     try:
-        from nemo_run.core.execution.slurm import SlurmBatchRequest
+        from nvflow.integrations.nemo_run.executors import patch_heterogeneous_dependencies
     except ImportError:
         return
-    _original_materialize = SlurmBatchRequest.materialize
-
-    @functools.wraps(_original_materialize)
-    def _patched_materialize(self):
-        """Put a heterogeneous job's dependency in every component of its script.
-
-        NeMo-Run writes ``--dependency`` after the last ``#SBATCH hetjob``, where
-        Slurm applies it to the last component only. In an experiment with
-        dependencies between its own jobs, NeMo-Run replaces the executor's
-        dependencies after rendering, so one on another experiment is left only
-        in the script.
-        """
-        executor = self.executor
-        if not executor.heterogeneous or not executor.dependencies:
-            return _original_materialize(self)
-        dependencies = executor.dependencies
-        additional_parameters = executor.additional_parameters
-        executor.additional_parameters = {
-            **(additional_parameters or {}),
-            "dependency": f"{executor.dependency_type}:{':'.join(executor.parse_deps())}",
-        }
-        executor.dependencies = []
-        try:
-            return _original_materialize(self)
-        finally:
-            executor.dependencies = dependencies
-            executor.additional_parameters = additional_parameters
-
-    SlurmBatchRequest.materialize = _patched_materialize
-    _PATCHED_ATTRIBUTES.append((SlurmBatchRequest, "materialize", _original_materialize))
+    patch_heterogeneous_dependencies()
 
 
 def _reset_for_tests() -> None:

@@ -21,6 +21,7 @@ import importlib
 import json
 import subprocess
 import sys
+import sysconfig
 import types
 from copy import deepcopy
 from pathlib import Path
@@ -28,16 +29,13 @@ from typing import Any, cast
 
 import pytest
 
-pytestmark = pytest.mark.requires_nemo
-pytest.importorskip("nemo_skills")
-
-import nvflow.integrations.nemo_gym.native_rewards as native_rewards  # noqa: E402
-from nvflow.integrations.nemo_gym.native_contract import NativeGymOutputLayout  # noqa: E402
-from nvflow.integrations.nemo_gym.native_rewards import (  # noqa: E402
+import nvflow.integrations.nemo_gym.native_rewards as native_rewards
+from nvflow.integrations.nemo_gym.native_contract import NativeGymOutputLayout
+from nvflow.integrations.nemo_gym.native_rewards import (
     build_reward_jobs,
     parse_reward_config,
 )
-from nvflow.integrations.nemo_gym.native_rollout import (  # noqa: E402
+from nvflow.integrations.nemo_gym.native_rollout import (
     NativeRolloutConfigError,
 )
 
@@ -554,22 +552,18 @@ def test_live_rejudge_plan_keeps_guarded_judge_attempt() -> None:
     ]
 
 
+@pytest.mark.requires_nemo
 @pytest.mark.parametrize("server_nodes", [1, 2, 4, 8])
 def test_live_rejudge_plan_matches_static_plan_without_building_executors(
     monkeypatch: pytest.MonkeyPatch,
     server_nodes: int,
 ) -> None:
-    import nemo_skills
-    import nemo_skills.pipeline.utils.declarative as declarative
-    import nemo_skills.pipeline.utils.exp as exp
-
-    from nvflow.integrations.nemo_skills import stage_plan_from_jobs
+    from nvflow.integrations.nemo_gym.job_groups import stage_plan_from_jobs
 
     def no_executor(*_args: Any, **_kwargs: Any) -> None:
         pytest.fail("planning built a scheduler executor")
 
-    monkeypatch.setattr(exp, "get_executor", no_executor)
-    monkeypatch.setattr(declarative, "get_executor", no_executor)
+    monkeypatch.setattr("nvflow.integrations.nemo_run.executors.slurm_executor", no_executor)
 
     class _MissingFilesystem:
         def batch_exists(self, paths: list[str]) -> dict[str, bool]:
@@ -601,7 +595,7 @@ def test_live_rejudge_plan_matches_static_plan_without_building_executors(
     assert server_nodes in {resource.nodes for task in live for resource in task.resources}
     commands = "\n".join(command.command for task in live for command in task.commands)
     assert "/nemo_run/code" in commands
-    assert str(Path(nemo_skills.__file__).parents[1]) not in commands
+    assert sysconfig.get_paths()["purelib"] not in commands
 
 
 def test_live_rejudge_prunes_only_source_bound_validated_output() -> None:

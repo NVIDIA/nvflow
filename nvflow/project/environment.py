@@ -539,7 +539,11 @@ def _project_fingerprint(project_data: dict) -> dict[str, object]:
 def _environment_policy() -> dict[str, object]:
     policy = resources.files(_POLICY_PACKAGE)
     return {
-        "execution": _requirements(policy.joinpath("execution.txt").read_text()),
+        # Project environments keep NeMo-Skills while its deprecated generation API exists.
+        "execution": [
+            *_requirements(policy.joinpath("execution.txt").read_text()),
+            *_requirements(policy.joinpath("nemo-skills.txt").read_text()),
+        ],
         "overrides": _requirements(policy.joinpath("overrides.txt").read_text()),
         "constraints": _requirements(policy.joinpath("constraints.txt").read_text()),
         "required_uv": str(_MINIMUM_UV_VERSION),

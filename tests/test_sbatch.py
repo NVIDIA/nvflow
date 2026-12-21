@@ -287,6 +287,7 @@ def test_a_comment_the_cluster_or_task_sets_wins_over_the_job_comment(
 
 
 @pytest.mark.requires_nemo
+@pytest.mark.requires_nemo_skills
 def test_nemo_skills_executors_receive_the_job_comment(tmp_path):
     import nemo_skills.pipeline.utils.exp as exp_mod
 
@@ -381,12 +382,15 @@ def test_ray_on_slurm_jobs_carry_the_job_comment(tmp_path):
 
 
 @pytest.mark.requires_nemo
-def test_every_heterogeneous_component_waits_on_the_dependencies(fake_nemo_skills, tmp_path):
+def test_every_heterogeneous_component_waits_on_the_dependencies(tmp_path):
     import nemo_run as run
     from nemo_run.core.execution.slurm import SlurmBatchRequest
     from nemo_run.core.tunnel.client import LocalTunnel
 
-    sbatch.apply_sbatch_args_autopatch()
+    from nvflow.integrations.nemo_run.executors import patch_heterogeneous_dependencies
+
+    patch_heterogeneous_dependencies()
+    patch_heterogeneous_dependencies()
     executor = run.SlurmExecutor.merge(
         [
             run.SlurmExecutor(

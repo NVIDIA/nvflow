@@ -144,7 +144,7 @@ class RejudgeRolloutsStage(PlannedExecutionStage):
 
     def plan(self, context: PlanningContext) -> StagePlan:
         from nvflow.execution import StagePlan
-        from nvflow.integrations.nemo_skills import stage_plan_from_jobs
+        from nvflow.integrations.nemo_gym.job_groups import stage_plan_from_jobs
 
         extensions = parse_worker_extensions(context.config.get("extensions"))
         tasks: list[TaskPlan] = []

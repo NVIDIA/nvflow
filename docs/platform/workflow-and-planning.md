@@ -296,7 +296,9 @@ command payload, while progress, warnings, and errors use stderr.
 For NeMo-Skills generation tasks, the listed service and client commands are
 the supplied-Ray lowering. Direct Slurm submits the same invocation through
 NeMo-Skills `generate` with its captured arguments. Both engines run the listed
-merge task as its own job after the chunks.
+merge task as its own job after the chunks. This generation API is deprecated
+and needs the `nemo-skills` extra; see
+[Moving generation from NeMo-Skills to NeMo Gym](../guides/moving-generation-to-gym.md).
 
 Optional positional stages restrict task generation to that subset.
 Dependencies outside the subset are assumed to be satisfied by an earlier run;
@@ -327,7 +329,8 @@ def execution(self, context):
     )
 ```
 
-`plan_generate` provides exact generation client/service commands. Custom
+`plan_generate` provides exact generation client/service commands through the
+deprecated NeMo-Skills generation API; new stages generate with NeMo Gym. Custom
 builders attach `ArtifactDeclaration` and typed service/dependency contracts
 directly.
 

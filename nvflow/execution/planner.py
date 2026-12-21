@@ -33,6 +33,7 @@ from nvflow.execution.contracts import (
     installs_packages,
     internalize_dependencies,
 )
+from nvflow.execution.deprecation import check_nemo_skills_use
 from nvflow.execution.filesystem import TargetFilesystem
 from nvflow.execution.inspection import (
     StageOutputInspection,
@@ -201,6 +202,7 @@ class WorkflowPlanner:
                     f"Stage execution identity {execution.stage!r} does not match "
                     f"configured stage {stage_name!r}"
                 )
+            check_nemo_skills_use(execution)
             executions.append(
                 replace(
                     _portable_code_root(execution),

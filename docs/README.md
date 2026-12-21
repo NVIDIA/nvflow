@@ -28,6 +28,7 @@ Choose the path that matches your role.
 - [Train with NVFlow's shared stages](guides/training-stages.md)
 - [Dedup, decontaminate, and filter datasets](guides/data-stages.md)
 - [Generate rubrics with shared stages](guides/rubric-generation.md)
+- [Move generation from NeMo-Skills to NeMo Gym](guides/moving-generation-to-gym.md)
 
 ## Operate NVFlow
 

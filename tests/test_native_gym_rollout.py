@@ -20,35 +20,33 @@ import json
 import os
 import shlex
 import subprocess
+import sysconfig
 from copy import deepcopy
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
 
-pytestmark = pytest.mark.requires_nemo
-pytest.importorskip("nemo_skills")
-
-import nvflow.integrations.nemo_gym.native_rollout as native_rollout  # noqa: E402
-from nvflow.integrations.nemo_gym.generation import build_rollout_config  # noqa: E402
-from nvflow.integrations.nemo_gym.job_scripts import (  # noqa: E402
+import nvflow.integrations.nemo_gym.native_rollout as native_rollout
+from nvflow.integrations.nemo_gym.generation import build_rollout_config
+from nvflow.integrations.nemo_gym.job_scripts import (
     ServerAddress,
     _read_server_addresses,
     _wrap_server_with_dynamic_port,
 )
-from nvflow.integrations.nemo_gym.native_contract import (  # noqa: E402
+from nvflow.integrations.nemo_gym.native_contract import (
     NativeGymOutputLayout,
     artifact_paths_for,
     gym_log_path_for,
     run_manifest_path_for,
 )
-from nvflow.integrations.nemo_gym.native_rollout import (  # noqa: E402
+from nvflow.integrations.nemo_gym.native_rollout import (
     NativeRolloutConfigError,
     build_rollout_jobs,
     parse_rollout_config,
 )
-from nvflow.integrations.nemo_gym.native_sharding import prepare_input_shard  # noqa: E402
-from nvflow.integrations.nemo_gym.vllm_judge import build_vllm_server_args  # noqa: E402
+from nvflow.integrations.nemo_gym.native_sharding import prepare_input_shard
+from nvflow.integrations.nemo_gym.vllm_judge import build_vllm_server_args
 
 
 def _config(**rollout_overrides: Any) -> dict[str, Any]:
@@ -478,22 +476,18 @@ def test_live_plan_keeps_guarded_attempts_for_completed_chunks(
     assert "removing invalid completion marker" in attempt
 
 
+@pytest.mark.requires_nemo
 @pytest.mark.parametrize("server_nodes", [1, 2, 4, 8])
 def test_live_plan_matches_static_plan_without_building_executors(
     monkeypatch: pytest.MonkeyPatch,
     server_nodes: int,
 ) -> None:
-    import nemo_skills
-    import nemo_skills.pipeline.utils.declarative as declarative
-    import nemo_skills.pipeline.utils.exp as exp
-
-    from nvflow.integrations.nemo_skills import stage_plan_from_jobs
+    from nvflow.integrations.nemo_gym.job_groups import stage_plan_from_jobs
 
     def no_executor(*_args: Any, **_kwargs: Any) -> None:
         pytest.fail("planning built a scheduler executor")
 
-    monkeypatch.setattr(exp, "get_executor", no_executor)
-    monkeypatch.setattr(declarative, "get_executor", no_executor)
+    monkeypatch.setattr("nvflow.integrations.nemo_run.executors.slurm_executor", no_executor)
 
     class _MissingFilesystem:
         def batch_exists(self, paths: list[str]) -> dict[str, bool]:
@@ -522,7 +516,7 @@ def test_live_plan_matches_static_plan_without_building_executors(
     assert server_nodes in {resource.nodes for task in live for resource in task.resources}
     commands = "\n".join(command.command for task in live for command in task.commands)
     assert "/nemo_run/code" in commands
-    assert str(Path(nemo_skills.__file__).parents[1]) not in commands
+    assert sysconfig.get_paths()["purelib"] not in commands
 
 
 def test_live_resume_prunes_only_content_validated_chunks() -> None:
@@ -2851,7 +2845,7 @@ def test_a_server_clears_an_earlier_runs_exit_file_before_it_starts(tmp_path: Pa
     exit_file.touch()
     server = _FakeServer("judge")
     server.set_inline(f'[ -e "{exit_file}" ] && echo stale || echo fresh; (exit 3)')
-    native_rollout._stay_up(server, str(exit_file), "Judge 0")
+    native_rollout._stay_up(cast(Any, server), str(exit_file), "Judge 0")
 
     result = subprocess.run(
         ["bash", "-c", server.inline],

@@ -46,7 +46,9 @@ def _nemo_skills_commit(requirements: list[str]) -> str:
     requirement = next(value for value in requirements if value.startswith("nemo-skills @ git+"))
     match = re.search(r"@([0-9a-f]{40})$", requirement)
     if match is None:
-        raise SystemExit(f"NVFlow execution uses an invalid NeMo-Skills pin: {requirement}")
+        raise SystemExit(
+            f"NVFlow's nemo-skills extra uses an invalid NeMo-Skills pin: {requirement}"
+        )
     return match.group(1)
 
 
@@ -60,12 +62,14 @@ def main() -> None:
     args = parser.parse_args()
     root = tomllib.loads((PROJECT_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     uv = root["tool"]["uv"]
+    extras = root["project"]["optional-dependencies"]
     expected = {
-        "execution.txt": root["project"]["optional-dependencies"]["execution"],
+        "execution.txt": extras["execution"],
+        "nemo-skills.txt": extras["nemo-skills"],
         "overrides.txt": uv["override-dependencies"],
         "constraints.txt": uv.get("constraint-dependencies", []),
     }
-    nemo_skills_commit = _nemo_skills_commit(expected["execution.txt"])
+    nemo_skills_commit = _nemo_skills_commit(extras["nemo-skills"])
     if args.write:
         for name, requirements in expected.items():
             (POLICY_ROOT / name).write_text(_render(requirements), encoding="utf-8")
@@ -93,7 +97,7 @@ def main() -> None:
     dockerfile = NEMO_SKILLS_DOCKERFILE.read_text(encoding="utf-8")
     if f"ARG NEMO_SKILLS_COMMIT={nemo_skills_commit}" not in dockerfile:
         raise SystemExit(
-            "Dockerfile.nemo-skills differs from the root NVFlow execution pin. "
+            "Dockerfile.nemo-skills differs from the root NVFlow nemo-skills pin. "
             "Regenerate it with "
             "`python scripts/check_project_environment_policy.py --write`."
         )

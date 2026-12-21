@@ -33,6 +33,16 @@ ray = [
 # NVFlow-managed project environments. External-project `uv sync` installs the
 # lightweight CLI above, then semantic commands hand off into this stack.
 execution = [
+    # The launcher submits through NeMo-Run, at the commit the override below pins.
+    "nemo-run @ git+https://github.com/NVIDIA-NeMo/Run@17ae86b64d7f75653351664f5d8c9e466faede00",
+    # nvflow.utils reads and writes JSONL with orjson.
+    "orjson>=3.11",
+    # Jobs receive HF_TOKEN from the launcher's Hugging Face token file.
+    "huggingface-hub>=0.30",
+]
+# Deprecated: NVFlow's NeMo-Skills generation API, and recipes that run
+# nemo_skills on workers, need it until they move to NeMo Gym.
+nemo-skills = [
     # Pinned because nemo-skills has no version tags. Must match
     # NEMO_SKILLS_COMMIT in dockerfiles/Dockerfile.nemo-skills.
     "nemo-skills @ git+https://github.com/NVIDIA/NeMo-Skills.git@bcf059af55c20a89f797724598f9908d126153e6",
@@ -117,7 +127,8 @@ addopts = "-v --cov=nvflow --cov-report=html --cov-report=term-missing"
 timeout = 300
 strict_markers = true
 markers = [
-    "requires_nemo: requires the full NeMo-Skills/NeMo-Run dependency stack",
+    "requires_nemo: requires the NeMo-Run execution stack, or NeMo-Skills to compare against",
+    "requires_nemo_skills: needs NeMo-Skills installed, for NVFlow's deprecated generation API or jobs that run nemo_skills",
 ]
 
 [tool.uv]
@@ -134,7 +145,8 @@ override-dependencies = [
     # but [tool.uv] from a dep is ignored — overrides must be at the top-level project.
     "httpx[http2]>=0.28.1",
     # NeMo-Skills depends on NeMo-Run HEAD. Pin the launcher API so root and
-    # cache-owned project environments resolve the same tested commit.
+    # cache-owned project environments resolve the same tested commit, with or
+    # without the nemo-skills extra.
     "nemo-run @ git+https://github.com/NVIDIA-NeMo/Run@17ae86b64d7f75653351664f5d8c9e466faede00",
     # Force minimum versions of transitive deps for security/maintenance updates
     "cryptography>=50.0.0",  # CVE-2026-69247

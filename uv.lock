@@ -2399,6 +2399,11 @@ dev = [
     { name = "types-requests" },
 ]
 execution = [
+    { name = "huggingface-hub" },
+    { name = "nemo-run" },
+    { name = "orjson" },
+]
+nemo-skills = [
     { name = "nemo-skills" },
     { name = "torch", version = "2.13.0", source = { registry = "https://pypi.org/simple" }, marker = "(platform_machine != 'AMD64' and platform_machine != 'aarch64' and platform_machine != 'x86_64') or sys_platform == 'darwin'" },
     { name = "torch", version = "2.13.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(platform_machine == 'AMD64' and sys_platform != 'darwin') or (platform_machine == 'aarch64' and sys_platform != 'darwin') or (platform_machine == 'x86_64' and sys_platform != 'darwin')" },
@@ -2451,10 +2456,13 @@ publish = [
 requires-dist = [
     { name = "click", specifier = ">=8.1.0" },
     { name = "filelock", specifier = ">=3.20.0" },
+    { name = "huggingface-hub", marker = "extra == 'execution'", specifier = ">=0.30" },
     { name = "jsonlines", specifier = ">=4.0.0" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.7.0" },
-    { name = "nemo-skills", marker = "extra == 'execution'", git = "https://github.com/NVIDIA/NeMo-Skills.git?rev=bcf059af55c20a89f797724598f9908d126153e6" },
+    { name = "nemo-run", marker = "extra == 'execution'", git = "https://github.com/NVIDIA-NeMo/Run?rev=17ae86b64d7f75653351664f5d8c9e466faede00" },
+    { name = "nemo-skills", marker = "extra == 'nemo-skills'", git = "https://github.com/NVIDIA/NeMo-Skills.git?rev=bcf059af55c20a89f797724598f9908d126153e6" },
     { name = "omegaconf", specifier = ">=2.3.0" },
+    { name = "orjson", marker = "extra == 'execution'", specifier = ">=3.11" },
     { name = "packaging", specifier = ">=26.3" },
     { name = "pre-commit", marker = "extra == 'dev'", specifier = ">=3.5.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=9.0.3" },
@@ -2465,13 +2473,13 @@ requires-dist = [
     { name = "ray", extras = ["default"], marker = "extra == 'ray'", specifier = "==2.58.0" },
     { name = "rich", specifier = ">=13.0.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.1.0" },
-    { name = "torch", marker = "(platform_machine == 'AMD64' and sys_platform != 'darwin' and extra == 'execution') or (platform_machine == 'aarch64' and sys_platform != 'darwin' and extra == 'execution') or (platform_machine == 'x86_64' and sys_platform != 'darwin' and extra == 'execution')", index = "https://download.pytorch.org/whl/cpu" },
-    { name = "torch", marker = "(platform_machine != 'AMD64' and platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'execution') or (sys_platform == 'darwin' and extra == 'execution')" },
+    { name = "torch", marker = "(platform_machine == 'AMD64' and sys_platform != 'darwin' and extra == 'nemo-skills') or (platform_machine == 'aarch64' and sys_platform != 'darwin' and extra == 'nemo-skills') or (platform_machine == 'x86_64' and sys_platform != 'darwin' and extra == 'nemo-skills')", index = "https://download.pytorch.org/whl/cpu" },
+    { name = "torch", marker = "(platform_machine != 'AMD64' and platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'nemo-skills') or (sys_platform == 'darwin' and extra == 'nemo-skills')" },
     { name = "typer", specifier = ">=0.9.0" },
     { name = "types-pyyaml", marker = "extra == 'dev'" },
     { name = "types-requests", marker = "extra == 'dev'" },
 ]
-provides-extras = ["dev", "execution", "ray"]
+provides-extras = ["dev", "execution", "nemo-skills", "ray"]
 
 [package.metadata.requires-dev]
 build = [

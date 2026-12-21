@@ -14,12 +14,10 @@
 #
 """Compatibility imports for the relocated target filesystem integration."""
 
-from nvflow.integrations.nemo_skills.filesystem import (
-    CONTAINER_CODE_DIR,
-    LauncherFS,
-    NemoSkillsTargetFilesystem,
-    launcher_is_remote,
-)
+from nvflow.cluster import CONTAINER_CODE_DIR, ClusterFilesystem, launcher_is_remote
+
+LauncherFS = ClusterFilesystem
+NemoSkillsTargetFilesystem = ClusterFilesystem
 
 __all__ = [
     "CONTAINER_CODE_DIR",

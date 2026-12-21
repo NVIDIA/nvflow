@@ -37,6 +37,7 @@ from nvflow.execution.contracts import (
     StagePlan,
     TaskPlan,
 )
+from nvflow.execution.deprecation import deprecated_nemo_skills_use
 from nvflow.execution.planner import PlanningContext
 
 _DECLARED_TASK_OUTPUTS: ContextVar[tuple[ArtifactDeclaration, ...] | None] = ContextVar(
@@ -87,7 +88,12 @@ def plan_generate(
     arguments: str,
     **parameters: Any,
 ) -> StagePlan:
-    """Build exact generation client/service commands without scheduler calls."""
+    """Build exact generation client/service commands without scheduler calls.
+
+    Deprecated: generation through NeMo-Skills needs the ``nemo-skills`` extra; generate
+    with NeMo Gym instead, as ``nvflow/stages/rubric_generation/gym_generation.py`` does.
+    """
+    deprecated_nemo_skills_use(context.stage, "NVFlow's NeMo-Skills generation API")
     tasks = _generation_tasks(context, arguments, parameters)
     declared = declared_task_outputs()
     if declared is not None and tasks:
@@ -104,11 +110,11 @@ def plan_run_cmd(
     arguments: str,
     **parameters: Any,
 ) -> StagePlan:
-    """Plan one NeMo-Skills run_cmd invocation without submitting it."""
+    """Plan one command job without submitting it."""
     task = task_from_invocation(
         context,
         index=0,
-        operation="nemo_skills.run_cmd",
+        operation="command",
         positional=(),
         keyword=parameters,
         arguments=arguments,
@@ -360,7 +366,7 @@ def _generation_tasks(
                     task_id=merge_id,
                     stage=context.stage,
                     name=f"{context.expname}-merge" + ("" if seed is None else f"-rs{seed}"),
-                    operation="nemo_skills.run_cmd",
+                    operation="command",
                     commands=(
                         CommandPlan(
                             command=merge_command,

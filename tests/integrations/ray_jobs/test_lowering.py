@@ -33,7 +33,7 @@ def test_heterogeneous_group_lowers_to_service_and_client_jobs() -> None:
         task_id="rollout.0",
         stage="rollout",
         name="rollout",
-        operation="nemo_skills.pipeline",
+        operation="command_groups",
         commands=(
             CommandPlan(
                 "python -m vllm.entrypoints.openai.api_server",
@@ -132,7 +132,7 @@ def test_clients_sharing_a_judge_wait_for_their_own_policy_and_the_judge() -> No
         task_id="rollout.0",
         stage="rollout",
         name="rollout",
-        operation="nemo_skills.pipeline",
+        operation="command_groups",
         commands=(
             service("policy-0", "chunk-0"),
             client("client-0", "chunk-0"),

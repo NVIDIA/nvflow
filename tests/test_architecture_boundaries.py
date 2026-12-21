@@ -147,11 +147,52 @@ def test_execution_concrete_integrations_are_limited_to_composition_points() -> 
             "nvflow.integrations.nemo_gym.generation",
             "nvflow.integrations.nemo_skills.commands",
         ],
-        "runner.py": [
-            "nvflow.integrations.nemo_skills.filesystem",
-            "nvflow.integrations.nemo_skills.target",
-        ],
     }
+
+
+def test_nvflows_own_submission_path_imports_no_nemo_skills() -> None:
+    forbidden = ("nemo_skills", "nvflow.integrations.nemo_skills")
+    actual = {
+        str(path.relative_to(PROJECT_ROOT)): sorted(
+            module for module in _imports(path) if module.startswith(forbidden)
+        )
+        for package in ("nemo_run", "nemo_gym")
+        for path in (PROJECT_ROOT / "nvflow" / "integrations" / package).rglob("*.py")
+    }
+    actual = {path: imports for path, imports in actual.items() if imports}
+
+    # Saved NeMo-Run experiments name NeMo-Skills' script class by this module.
+    assert actual == {
+        "nvflow/integrations/nemo_gym/job_scripts.py": ["nvflow.integrations.nemo_skills.scripts"]
+    }
+
+
+def test_platform_stages_plan_commands_without_the_nemo_skills_integration() -> None:
+    stages = PROJECT_ROOT / "nvflow" / "stages"
+    actual = {
+        str(path.relative_to(PROJECT_ROOT)): sorted(
+            module
+            for module in _imports(path)
+            if module.startswith(("nemo_skills", "nvflow.integrations.nemo_skills"))
+        )
+        for path in stages.rglob("*.py")
+    }
+
+    assert {path: imports for path, imports in actual.items() if imports} == {}
+
+
+def test_cluster_layer_imports_neither_engine_nor_nemo_skills() -> None:
+    cluster = PROJECT_ROOT / "nvflow" / "cluster"
+    forbidden_prefixes = ("nemo_skills", "nvflow.execution", "nvflow.integrations")
+    actual = {
+        path.name: sorted(
+            module for module in _imports(path) if module.startswith(forbidden_prefixes)
+        )
+        for path in cluster.glob("*.py")
+    }
+    actual = {path: imports for path, imports in actual.items() if imports}
+
+    assert actual == {"files.py": ["nvflow.integrations.nemo_gym.native_sharding"]}
 
 
 def test_nemo_gym_modules_and_workers_are_split_at_explicit_boundaries() -> None:
@@ -340,6 +381,62 @@ loaded = sorted(
     or name.startswith("torch.")
 )
 assert not loaded, loaded
+"""
+    subprocess.run([sys.executable, "-c", script], cwd=PROJECT_ROOT, check=True)
+
+
+def test_gym_rollout_and_rejudge_plan_without_the_nemo_stack() -> None:
+    script = """
+import importlib.abc
+import sys
+
+blocked = {"nemo_run", "nemo_skills", "torch"}
+
+class BlockNemoStack(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.split(".", 1)[0] in blocked:
+            raise ImportError(f"Gym planning imported {fullname}")
+        return None
+
+sys.meta_path.insert(0, BlockNemoStack())
+from nvflow.integrations.nemo_gym.job_groups import stage_plan_from_jobs
+from nvflow.integrations.nemo_gym.native_rewards import rejudge
+from nvflow.integrations.nemo_gym.native_rollout import rollout
+
+served = {"deployment": "nvflow", "model": "/models/served", "num_gpus": 8}
+environments = {"finance": {"config_paths": ["env.yaml"], "agent_name": "finance_agent"}}
+collect = rollout(
+    {
+        "output_dir": "/outputs/collect",
+        "container": "nemo-gym",
+        "vllm_container": "vllm",
+        "environments": environments,
+        "rollout": {
+            "input_data": "/data/input.jsonl",
+            "num_repeats": 1,
+            "num_chunks": 4,
+            "judge_servers": 2,
+            "models": {"policy": served, "judge": served},
+        },
+    },
+    "cluster",
+    "collect",
+)
+rewards = rejudge(
+    {
+        "output_dir": "/outputs/rejudge",
+        "rollouts_dir": "/outputs/collect",
+        "container": "nemo-gym",
+        "vllm_container": "vllm",
+        "environments": environments,
+        "rejudge": {"mode": "native", "models": {"judge": served}},
+    },
+    "cluster",
+    "rejudge",
+)
+for stage, jobs in (("collect", collect), ("rejudge", rewards)):
+    tasks = stage_plan_from_jobs(stage, jobs, output_dir=f"/outputs/{stage}").tasks
+    assert any(command.kind == "service" for task in tasks for command in task.commands)
 """
     subprocess.run([sys.executable, "-c", script], cwd=PROJECT_ROOT, check=True)
 

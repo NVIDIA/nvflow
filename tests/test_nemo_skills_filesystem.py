@@ -25,12 +25,13 @@ from typing import cast
 
 import pytest
 
+from nvflow.cluster import files as filesystem_module
+from nvflow.cluster.files import _COMPLETION_PROBE_SCRIPT
 from nvflow.integrations.nemo_gym.native_sharding import (
     bind_behavior_manifest,
     publish_rollout_completion,
 )
 from nvflow.integrations.nemo_skills.filesystem import (
-    _COMPLETION_PROBE_SCRIPT,
     NemoSkillsTargetFilesystem,
     check_remote_mount_directories,
     remote_batch_exists,
@@ -52,20 +53,6 @@ class FakeTunnel:
         self.cleanups += 1
 
 
-def _install_nemo_mount_modules(monkeypatch, tunnel: FakeTunnel) -> None:
-    for name in ("nemo_skills", "nemo_skills.pipeline", "nemo_skills.pipeline.utils"):
-        module = types.ModuleType(name)
-        module.__path__ = []  # type: ignore[attr-defined]
-        monkeypatch.setitem(sys.modules, name, module)
-    cluster = types.ModuleType("nemo_skills.pipeline.utils.cluster")
-    cluster.__dict__["get_tunnel"] = lambda _config: tunnel
-    mounts = types.ModuleType("nemo_skills.pipeline.utils.mounts")
-    mounts.__dict__["get_unmounted_path"] = lambda _config, path: path
-    mounts.__dict__["is_mounted_filepath"] = lambda _config, _path: False
-    monkeypatch.setitem(sys.modules, "nemo_skills.pipeline.utils.cluster", cluster)
-    monkeypatch.setitem(sys.modules, "nemo_skills.pipeline.utils.mounts", mounts)
-
-
 def test_remote_batch_exists_quotes_paths_and_uses_one_call() -> None:
     tunnel = FakeTunnel("0:Y\n1:N\n")
 
@@ -78,7 +65,7 @@ def test_remote_batch_exists_quotes_paths_and_uses_one_call() -> None:
 
 def test_mount_checks_retain_tunnel_until_submission_scope(monkeypatch) -> None:
     tunnel = FakeTunnel("0:Y\n1:N\n")
-    _install_nemo_mount_modules(monkeypatch, tunnel)
+    monkeypatch.setattr(filesystem_module, "target_tunnel", lambda _config: tunnel)
 
     with submission_tunnel_scope():
         check_remote_mount_directories(
@@ -94,7 +81,7 @@ def test_mount_checks_retain_tunnel_until_submission_scope(monkeypatch) -> None:
 
 def test_mount_check_reports_missing_and_cleans_without_scope(monkeypatch) -> None:
     tunnel = FakeTunnel("0:N\n")
-    _install_nemo_mount_modules(monkeypatch, tunnel)
+    monkeypatch.setattr(filesystem_module, "target_tunnel", lambda _config: tunnel)
 
     with pytest.raises(FileNotFoundError, match="/missing DOES NOT exist"):
         check_remote_mount_directories(["/missing"], {"executor": "slurm"})
@@ -109,7 +96,6 @@ def test_remote_batch_exists_rejects_malformed_response() -> None:
         remote_batch_exists(tunnel, ["/path"])
 
 
-@pytest.mark.requires_nemo
 def test_local_completion_probe_validates_content_hashes(tmp_path: Path) -> None:
     compile(_COMPLETION_PROBE_SCRIPT, "<completion-probe>", "exec")
     materialized = tmp_path / "inputs.jsonl"
@@ -135,7 +121,6 @@ def test_local_completion_probe_validates_content_hashes(tmp_path: Path) -> None
     assert filesystem.batch_completion_matches([probe]) == [False]
 
 
-@pytest.mark.requires_nemo
 def test_completion_probes_accept_evidence_recorded_under_an_accepted_fingerprint(
     tmp_path: Path,
 ) -> None:
@@ -171,7 +156,6 @@ def test_completion_probes_accept_evidence_recorded_under_an_accepted_fingerprin
     assert on_login_node([probe, accepting]) == [False, True]
 
 
-@pytest.mark.requires_nemo
 def test_local_completion_probe_accepts_schema_one_behavior_manifest(
     tmp_path: Path,
 ) -> None:

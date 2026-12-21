@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -47,7 +48,8 @@ from nvflow.execution.engines.slurm import (
     _job_groups,
     _prepare_log_dirs,
     _submission_order,
-    _submit_task,
+    _submit_command,
+    _warn_about_cluster_config,
 )
 
 
@@ -67,7 +69,7 @@ def _job(
         task_id=task_id,
         stage=stage,
         name=task_id,
-        operation="nemo_skills.run_cmd",
+        operation="command",
         commands=(CommandPlan(command, container, runtime_role=container),),
         resources=(ResourceRequest(gpus_per_node=gpus),),
         dependencies=tuple(DependencyPlan(upstream) for upstream in after),
@@ -223,11 +225,11 @@ def _slurm_status(
             return SimpleNamespace(stdout="".join("\x1f".join(row) + "\n" for row in rows))
 
     monkeypatch.setattr(
-        "nvflow.integrations.nemo_skills.load_target_config",
+        "nvflow.cluster.load_target_config",
         lambda _name: {"ssh_tunnel": {"host": "login"}},
     )
-    monkeypatch.setattr("nvflow.integrations.nemo_skills.launcher_is_remote", lambda _config: True)
-    monkeypatch.setattr("nemo_skills.pipeline.utils.cluster.get_tunnel", lambda _config: Tunnel())
+    monkeypatch.setattr("nvflow.cluster.launcher_is_remote", lambda _config: True)
+    monkeypatch.setattr("nvflow.cluster.target_tunnel", lambda _config: Tunnel())
     target = ResolvedTarget(
         binding=TargetBinding.resolve("cluster"),
         engine="slurm",
@@ -401,11 +403,11 @@ def test_declared_stale_experiments_are_removed_locally(
     (stale / "cached-script.sh").write_text("old", encoding="utf-8")
 
     monkeypatch.setattr(
-        "nvflow.integrations.nemo_skills.load_target_config",
+        "nvflow.cluster.load_target_config",
         lambda _cluster: {"job_dir": str(tmp_path)},
     )
     monkeypatch.setattr(
-        "nvflow.integrations.nemo_skills.launcher_is_remote",
+        "nvflow.cluster.launcher_is_remote",
         lambda _config: False,
     )
 
@@ -432,7 +434,7 @@ def test_declared_stale_experiments_use_remote_tunnel(
             commands.append(command)
 
     monkeypatch.setattr(
-        "nvflow.integrations.nemo_skills.load_target_config",
+        "nvflow.cluster.load_target_config",
         lambda _cluster: {
             "ssh_tunnel": {
                 "job_dir": "/remote/jobs",
@@ -440,11 +442,11 @@ def test_declared_stale_experiments_use_remote_tunnel(
         },
     )
     monkeypatch.setattr(
-        "nvflow.integrations.nemo_skills.launcher_is_remote",
+        "nvflow.cluster.launcher_is_remote",
         lambda _config: True,
     )
     monkeypatch.setattr(
-        "nemo_skills.pipeline.utils.cluster.get_tunnel",
+        "nvflow.cluster.target_tunnel",
         lambda _config: Tunnel(),
     )
 
@@ -467,11 +469,11 @@ def _logged_task(task_id: str, **parameters: Any) -> TaskPlan:
 
 def _mounted_target(monkeypatch: pytest.MonkeyPatch, host_root: str, *, remote: bool) -> None:
     monkeypatch.setattr(
-        "nvflow.integrations.nemo_skills.load_target_config",
+        "nvflow.cluster.load_target_config",
         lambda _cluster: {"executor": "slurm", "mounts": [f"{host_root}:/workspace/outputs"]},
     )
     monkeypatch.setattr(
-        "nvflow.integrations.nemo_skills.launcher_is_remote",
+        "nvflow.cluster.launcher_is_remote",
         lambda _config: remote,
     )
 
@@ -489,7 +491,7 @@ def test_every_slurm_log_folder_is_created_through_the_tunnel_before_submission(
             return SimpleNamespace(stdout="\n".join(f"{index}:Y" for index in range(folders)))
 
     _mounted_target(monkeypatch, "/remote/out", remote=True)
-    monkeypatch.setattr("nemo_skills.pipeline.utils.cluster.get_tunnel", lambda _config: Tunnel())
+    monkeypatch.setattr("nvflow.cluster.target_tunnel", lambda _config: Tunnel())
 
     _prepare_log_dirs(
         (
@@ -522,7 +524,7 @@ def test_a_log_folder_slurm_cannot_write_stops_the_submission_by_name(
             return SimpleNamespace(stdout="0:Y\n1:N")
 
     _mounted_target(monkeypatch, "/remote/out", remote=True)
-    monkeypatch.setattr("nemo_skills.pipeline.utils.cluster.get_tunnel", lambda _config: Tunnel())
+    monkeypatch.setattr("nvflow.cluster.target_tunnel", lambda _config: Tunnel())
 
     with pytest.raises(RuntimeError, match="/remote/out/closed/logs$"):
         _prepare_log_dirs(
@@ -566,7 +568,7 @@ def test_tasks_without_log_folders_leave_the_target_alone(
     def load_target_config(_cluster: str) -> dict[str, Any]:
         raise AssertionError("the target was read")
 
-    monkeypatch.setattr("nvflow.integrations.nemo_skills.load_target_config", load_target_config)
+    monkeypatch.setattr("nvflow.cluster.load_target_config", load_target_config)
 
     _prepare_log_dirs((_logged_task("plain"),), cluster="test")
 
@@ -598,11 +600,11 @@ def test_a_services_leftover_readiness_files_are_removed_locally(
     unrelated = tmp_path / "train.jsonl"
     unrelated.write_text("{}\n", encoding="utf-8")
     monkeypatch.setattr(
-        "nvflow.integrations.nemo_skills.load_target_config",
+        "nvflow.cluster.load_target_config",
         lambda _cluster: {"executor": "none"},
     )
     monkeypatch.setattr(
-        "nvflow.integrations.nemo_skills.launcher_is_remote",
+        "nvflow.cluster.launcher_is_remote",
         lambda _config: False,
     )
 
@@ -631,15 +633,15 @@ def test_a_services_readiness_files_are_removed_on_the_cluster(
             commands.append(command)
 
     monkeypatch.setattr(
-        "nvflow.integrations.nemo_skills.load_target_config",
+        "nvflow.cluster.load_target_config",
         lambda _cluster: {"executor": "slurm", "mounts": ["/lustre/runs:/workspace/runs"]},
     )
     monkeypatch.setattr(
-        "nvflow.integrations.nemo_skills.launcher_is_remote",
+        "nvflow.cluster.launcher_is_remote",
         lambda _config: True,
     )
     monkeypatch.setattr(
-        "nemo_skills.pipeline.utils.cluster.get_tunnel",
+        "nvflow.cluster.target_tunnel",
         lambda _config: Tunnel(),
     )
 
@@ -672,8 +674,8 @@ def test_requeueing_is_turned_off_for_each_job_through_the_tunnel_or_warned_abou
             exited = first_exited if len(commands) == 1 else 0
             return SimpleNamespace(exited=exited, stderr="Access/permission denied")
 
-    monkeypatch.setattr("nvflow.integrations.nemo_skills.launcher_is_remote", lambda _config: True)
-    monkeypatch.setattr("nemo_skills.pipeline.utils.cluster.get_tunnel", lambda _config: Tunnel())
+    monkeypatch.setattr("nvflow.cluster.launcher_is_remote", lambda _config: True)
+    monkeypatch.setattr("nvflow.cluster.target_tunnel", lambda _config: Tunnel())
     monkeypatch.setattr("nvflow.core.console.warning", warnings.append)
 
     _disable_requeue(["2459012", "2459013"], {})
@@ -701,7 +703,7 @@ def test_a_local_requeue_update_that_cannot_run_is_a_warning(
     def run(*_args: Any, **_kwargs: Any) -> None:
         raise failure
 
-    monkeypatch.setattr("nvflow.integrations.nemo_skills.launcher_is_remote", lambda _config: False)
+    monkeypatch.setattr("nvflow.cluster.launcher_is_remote", lambda _config: False)
     monkeypatch.setattr("nvflow.execution.engines.slurm.subprocess.run", run)
     monkeypatch.setattr("nvflow.core.console.warning", warnings.append)
 
@@ -713,31 +715,55 @@ def test_a_local_requeue_update_that_cannot_run_is_a_warning(
     ]
 
 
+def test_each_partition_without_a_time_limit_is_warned_about_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    warnings: list[str] = []
+    config = {
+        "executor": "slurm",
+        "partition": "batch",
+        "cpu_partition": "cpu",
+        "timeouts": {"batch": "04:00:00"},
+        "timeout": {"cpu": "04:00:00"},
+    }
+    monkeypatch.setattr("nvflow.cluster.load_target_config", lambda _cluster: config)
+    monkeypatch.setattr("nvflow.core.console.warning", warnings.append)
+    tasks = (_job("train.0", gpus=8), _job("prepare.0"), _job("score.0"))
+
+    _warn_about_cluster_config(tasks, cluster="test")
+
+    assert len(warnings) == 2
+    assert "partition 'cpu'" in warnings[0] and "100-00:00:00" in warnings[0]
+    assert "'timeout' is not used; did you mean 'timeouts'?" in warnings[1]
+
+
 def test_tasks_without_readiness_files_leave_the_cluster_alone(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def unexpected(_cluster: str) -> dict[str, Any]:
         raise AssertionError("no readiness file to remove")
 
-    monkeypatch.setattr("nvflow.integrations.nemo_skills.load_target_config", unexpected)
+    monkeypatch.setattr("nvflow.cluster.load_target_config", unexpected)
 
     _clear_service_readiness((_service_task("after_start"), _task()), cluster="test")
+
+
+def _submitted_commands(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        "nvflow.execution.engines.slurm._run_command",
+        lambda parameters, **_kwargs: calls.append(parameters),
+    )
+    return calls
 
 
 def test_a_substage_task_alone_in_its_job_submits_without_the_grouping_marker(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls: list[dict[str, object]] = []
-    monkeypatch.setattr(
-        "nvflow.integrations.nemo_skills.commands.run_cmd", lambda **kwargs: calls.append(kwargs)
-    )
-    monkeypatch.setattr(
-        "nvflow.integrations.nemo_skills.commands.wrap_arguments",
-        lambda value: value,
-    )
+    calls = _submitted_commands(monkeypatch)
     [group] = _job_groups((_job("embed.0", "vllm", gpus=1),))
 
-    _submit_task(_grouped_task(group), cluster="test", dependency_names=())
+    _submit_command(_grouped_task(group), cluster="test", dependency_names=(), excluded_jobs=set())
 
     [call] = calls
     assert SLURM_GROUP_JOBS not in call
@@ -747,40 +773,12 @@ def test_a_substage_task_alone_in_its_job_submits_without_the_grouping_marker(
 def test_cleanup_declaration_is_not_forwarded_to_run_cmd(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls: list[dict[str, object]] = []
-
-    def run_cmd(
-        *,
-        ctx: str,
-        command: str,
-        cluster: str,
-        expname: str,
-        run_after: None,
-        container: str,
-        log_dir: str,
-    ) -> None:
-        calls.append(
-            {
-                "ctx": ctx,
-                "command": command,
-                "cluster": cluster,
-                "expname": expname,
-                "run_after": run_after,
-                "container": container,
-                "log_dir": log_dir,
-            }
-        )
-
-    monkeypatch.setattr("nvflow.integrations.nemo_skills.commands.run_cmd", run_cmd)
-    monkeypatch.setattr(
-        "nvflow.integrations.nemo_skills.commands.wrap_arguments",
-        lambda value: value,
-    )
+    calls = _submitted_commands(monkeypatch)
     task = TaskPlan(
         task_id="stage.main",
         stage="stage",
         name="stage",
-        operation="nemo_skills.run_cmd",
+        operation="command",
         commands=(
             CommandPlan(
                 "echo ready",
@@ -794,9 +792,40 @@ def test_cleanup_declaration_is_not_forwarded_to_run_cmd(
         },
     )
 
-    _submit_task(task, cluster="test", dependency_names=())
+    _submit_command(task, cluster="test", dependency_names=(), excluded_jobs=set())
 
-    assert len(calls) == 1
+    [call] = calls
+    assert set(call) == {"command", "cluster", "expname", "run_after", "container", "log_dir"}
+
+
+def test_commands_with_options_only_nemo_skills_implements_submit_through_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    native = _submitted_commands(monkeypatch)
+    delegated: list[dict[str, Any]] = []
+    patched: list[bool] = []
+    monkeypatch.setattr(
+        "nvflow.integrations.nemo_skills.slurm.apply_sbatch_args_autopatch",
+        lambda: patched.append(True),
+    )
+    monkeypatch.setattr(
+        "nvflow.integrations.nemo_skills.commands.run_cmd",
+        lambda *, ctx, **parameters: delegated.append(parameters) if patched else None,
+    )
+
+    def submit(**parameters: Any) -> None:
+        task = _grouped_task([_job("serve.0", gpus=1)])
+        task = replace(task, parameters={**task.parameters, **parameters})
+        _submit_command(task, cluster="test", dependency_names=(), excluded_jobs=set())
+
+    submit(with_sandbox=False, server_nodes=1, model=None)
+    submit(model="/models/judge", server_gpus=8)
+
+    assert len(native) == 1
+    [call] = delegated
+    assert (call["model"], call["server_gpus"]) == ("/models/judge", 8)
+    with pytest.raises(ValueError, match="unknown run_cmd options: server_gpu"):
+        submit(server_gpu=8)
 
 
 @pytest.mark.requires_nemo
@@ -811,7 +840,7 @@ def test_service_cleanup_job_carries_the_job_comment(monkeypatch: pytest.MonkeyP
         return SimpleNamespace(returncode=0, stdout="Submitted batch job 2", stderr="")
 
     monkeypatch.setattr("nvflow.execution.engines.slurm.subprocess", SimpleNamespace(run=run))
-    monkeypatch.setattr("nvflow.integrations.nemo_skills.launcher_is_remote", lambda _config: False)
+    monkeypatch.setattr("nvflow.cluster.launcher_is_remote", lambda _config: False)
     task = TaskPlan(
         task_id="training.cleanup.0",
         stage="training",
@@ -828,3 +857,50 @@ def test_service_cleanup_job_carries_the_job_comment(monkeypatch: pytest.MonkeyP
 
     assert f"#SBATCH --comment={comment}" in scripts[0].splitlines()
     assert "--comment" not in scripts[1]
+
+
+@pytest.mark.requires_nemo
+def test_service_cleanup_job_honours_the_clusters_extra_sbatch_args(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from nvflow.execution.engines.slurm import _sbatch_host_cleanup
+    from nvflow.integrations.nemo_skills.slurm import job_comment
+
+    scripts: list[str] = []
+
+    def run(_argv: list[str], *, input: str, **_kwargs: object) -> SimpleNamespace:
+        scripts.append(input)
+        return SimpleNamespace(returncode=0, stdout="Submitted batch job 2", stderr="")
+
+    monkeypatch.setattr("nvflow.execution.engines.slurm.subprocess", SimpleNamespace(run=run))
+    monkeypatch.setattr("nvflow.cluster.launcher_is_remote", lambda _config: False)
+    task = TaskPlan(
+        task_id="training.cleanup.0",
+        stage="training",
+        name="train-judge-cleanup-0",
+        operation="cleanup",
+        parameters={"slurm_cleanup_target": "train-judge-0", "slurm": {"log_dir": "/logs"}},
+    )
+    config = {
+        "executor": "slurm",
+        "account": "acct",
+        "mounts": ["/lustre/logs:/logs"],
+        "extra_sbatch_args": [
+            "--qos=high",
+            "--exclusive",
+            "--time=01:00:00",
+            "--comment=cluster-label",
+        ],
+    }
+
+    with job_comment("nvflow,stage=training"):
+        _sbatch_host_cleanup(task, "1000", config)
+
+    lines = scripts[0].splitlines()
+    assert {"#SBATCH --qos=high", "#SBATCH --exclusive"} <= set(lines)
+    assert [line for line in lines if line.startswith("#SBATCH --time")] == [
+        "#SBATCH --time=00:05:00"
+    ]
+    assert [line for line in lines if line.startswith("#SBATCH --comment")] == [
+        "#SBATCH --comment=cluster-label"
+    ]

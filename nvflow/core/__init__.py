@@ -48,7 +48,3 @@ def __getattr__(name: str) -> Any:
 
         return WorkflowRunner
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
-
-# Note: nemo-skills functions are imported directly in stage files when needed:
-# from nvflow.integrations.nemo_skills.commands import generate, run_cmd, wrap_arguments

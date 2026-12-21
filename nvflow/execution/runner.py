@@ -210,14 +210,14 @@ class WorkflowRunner:
     def _target_filesystem(self, target: ResolvedTarget) -> TargetFilesystem:
         if target.engine == "ray":
             return LocalTargetFilesystem()
-        from nvflow.integrations.nemo_skills.filesystem import lazy_target_filesystem
+        from nvflow.cluster import lazy_target_filesystem
 
         return lazy_target_filesystem(self.target.cluster)
 
     def _planning_target_scope(self, target: ResolvedTarget):
         if target.engine == "ray":
             return contextlib.nullcontext()
-        from nvflow.integrations.nemo_skills.target import bind_target_config
+        from nvflow.cluster import bind_target_config
 
         return bind_target_config(target.source_path)
 
