@@ -24,17 +24,16 @@ import os
 import re
 import signal
 from collections import Counter
-from collections.abc import Iterator
-from contextlib import ExitStack, contextmanager
 from importlib.metadata import entry_points
-from pathlib import Path, PurePath, PurePosixPath
+from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from typing import Any, TextIO
 
 from nvfinance.utils.evaluation import trace_checks, trace_summary
-from nvflow.integrations.nemo_gym.native_contract import NativeGymOutputLayout
-from nvflow.integrations.nemo_gym.native_sharding import validate_rollout_completion
+from nvflow.integrations.nemo_gym.native_sharding import validate_analyzed_collection
+from nvflow.utils import trace_io
 
+_claim_output = trace_io.claim_output
 VERDICTS = ("observed", "not_observed", "insufficient_evidence", "error")
 ARTIFACTS = ("assessments.jsonl", "summary.json", "report.html")
 METRICS = (
@@ -69,7 +68,7 @@ def validate_options(config: dict[str, Any]) -> None:
         for p in paths
     ):
         raise ValueError("collections and output_dir must be absolute target paths without '..'")
-    _check_separation([PurePosixPath(path) for path in paths])
+    trace_io.check_separation([PurePosixPath(path) for path in paths])
     if not isinstance(config.get("analyzer"), str) or not re.fullmatch(
         r"[a-z][a-z0-9_-]*", config["analyzer"]
     ):
@@ -90,18 +89,6 @@ def validate_options(config: dict[str, Any]) -> None:
         trace_checks.validate_checks(checks)
 
 
-def _check_separation(roots: list[PurePath]) -> None:
-    if any(
-        a.is_relative_to(b) or b.is_relative_to(a) for i, a in enumerate(roots) for b in roots[:i]
-    ):
-        raise ValueError("collections and output_dir must be separate directories")
-
-
-def _digest(value: object) -> str:
-    data = json.dumps(value, allow_nan=False, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(data.encode()).hexdigest()
-
-
 def _load(name: str, checks: dict) -> Any:
     if name == "builtin":
         return trace_checks.BuiltinAnalyzer(checks)
@@ -113,24 +100,6 @@ def _load(name: str, checks: dict) -> Any:
     if getattr(provider, "protocol", None) != 1 or not isinstance(revision, str) or not revision:
         raise ValueError("Expected a versioned trace analyzer with protocol 1")
     return provider
-
-
-def _validate(root: Path) -> tuple[Path, str, str]:
-    layout = NativeGymOutputLayout.collection(root)
-    files = layout.analyzed_artifacts
-    record = json.loads(Path(files.completion).read_bytes())
-    names = record.get("artifacts_sha256") or {}
-    if "nvflow_metrics" not in names:
-        raise ValueError("Missing metrics completion evidence")
-    evidence = validate_rollout_completion(
-        files.materialized_inputs,
-        files.rollouts,
-        files.completion,
-        artifacts=layout.resolve_analyzed_artifacts(names),
-    )
-    if evidence.as_json_dict() != record:
-        raise ValueError("Source changed during validation")
-    return Path(files.rollouts), _digest(record), evidence.successes_sha256
 
 
 def _assess(row: dict, provider: Any, checks: dict) -> tuple[str, dict]:
@@ -148,7 +117,7 @@ def _assess(row: dict, provider: Any, checks: dict) -> tuple[str, dict]:
     visible = {
         k: request[k] for k in ("input", "instructions", "tools", "tool_choice") if k in request
     }
-    key = _digest([row["_ng_task_index"], row["_ng_rollout_index"], visible])
+    key = trace_io.digest([row["_ng_task_index"], row["_ng_rollout_index"], visible])
     trace = {"responses_create_params": visible, "response": {"output": response["output"]}}
     result = provider.analyze(trace)
     if not isinstance(result, dict) or result.keys() != checks.keys():
@@ -372,42 +341,10 @@ summary{cursor:pointer;color:#006356}li{margin:.6rem 0}
     return "\n".join(lines)
 
 
-@contextmanager
-def _claim_output(output: Path) -> Iterator[None]:
-    """Use atomic directory creation on shared mounts without advisory file locks."""
-    claim = output / ".analysis-in-progress"
-    with ExitStack() as cleanup:
-        # Defer termination between creating the claim and registering its cleanup.
-        previous = (
-            signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
-            if hasattr(signal, "pthread_sigmask")
-            else None
-        )
-        try:
-            claim.mkdir()
-            cleanup.callback(claim.rmdir)
-        except FileExistsError as exc:
-            raise FileExistsError(
-                f"Analysis already claimed {output}. Check for an active writer."
-            ) from exc
-        finally:
-            if previous is not None:
-                signal.pthread_sigmask(signal.SIG_SETMASK, previous)
-        yield
-
-
-def _artifact_hashes(directory: Path) -> dict[str, str]:
-    hashes = {}
-    for name in ARTIFACTS:
-        with (directory / name).open("rb") as handle:
-            hashes[name] = hashlib.file_digest(handle, "sha256").hexdigest()
-    return hashes
-
-
 def _completed_summary(output: Path, identity: dict, markers: dict[str, str]) -> dict:
     """Reuse only a verified report of the same inputs, analyzer revision and checks."""
     completion = json.loads((output / "completion.json").read_bytes())
-    if completion != {"artifacts_sha256": _artifact_hashes(output)}:
+    if completion != {"artifacts_sha256": trace_io.artifact_hashes(output, ARTIFACTS)}:
         raise ValueError(f"Trace analysis artifacts do not match completion evidence in {output}")
     previous = json.loads((output / "summary.json").read_bytes())
     recorded = {k: v["source_completion"] for k, v in previous["collections"].items()}
@@ -435,10 +372,10 @@ def analyze_traces(
     )
     roots = {k: Path(v).resolve() for k, v in collections.items()}
     output = output_dir.resolve()
-    _check_separation([*roots.values(), output])
+    trace_io.check_separation([*roots.values(), output])
     output.mkdir(parents=True, exist_ok=True)
     with _claim_output(output), TemporaryDirectory(dir=output) as directory:
-        sources = {k: _validate(p) for k, p in roots.items()}
+        sources = {k: validate_analyzed_collection(p) for k, p in roots.items()}
         provider = _load(analyzer, checks)
         synthesis = trace_summary.Synthesizer(ai_summary) if ai_summary else None
         labels = getattr(provider, "labels", None) if synthesis else None
@@ -447,7 +384,7 @@ def analyze_traces(
             "protocol": 1,
             "analyzer": analyzer,
             "revision": provider.revision,
-            "checks_sha256": _digest(checks),
+            "checks_sha256": trace_io.digest(checks),
             "summary_config": synthesis.identity if synthesis else None,
         }
         if (output / "completion.json").exists():
@@ -461,18 +398,24 @@ def analyze_traces(
                 summary["collections"][label], keys[label] = _analyze(
                     source, label, provider, checks, stream, summarize=synthesis is not None
                 )
-        if any(_validate(roots[label]) != source for label, source in sources.items()):
+        if any(
+            validate_analyzed_collection(roots[label]) != source
+            for label, source in sources.items()
+        ):
             raise ValueError("Source changed during analysis")
         if "candidate" in keys:
             metrics = tuple(summary["collections"]["baseline"]["metrics"])
             summary["comparison"] = _compare(keys["baseline"], keys["candidate"], checks, metrics)
         if synthesis:
             summary["ai_summary"] = synthesis.generate(summary, keys, titles)
-            if any(_validate(roots[label]) != source for label, source in sources.items()):
+            if any(
+                validate_analyzed_collection(roots[label]) != source
+                for label, source in sources.items()
+            ):
                 raise ValueError("Source changed during synthesis")
         (tmp / "summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
         (tmp / "report.html").write_text(_report(summary), encoding="utf-8")
-        hashes = _artifact_hashes(tmp)
+        hashes = trace_io.artifact_hashes(tmp, ARTIFACTS)
         (tmp / "completion.json").write_text(
             json.dumps({"artifacts_sha256": hashes}, sort_keys=True) + "\n"
         )

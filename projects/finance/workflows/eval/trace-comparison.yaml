@@ -1,0 +1,27 @@
+# Point both collections at completed runs of the same task set.
+workflow:
+  name: trace-comparison
+  type: evaluation
+  description: Compare observable strategies and identify behaviors to test for transfer
+cluster: my_cluster
+stages:
+  analyze_traces:
+    uses: nemo_gym.analyze_traces
+    contract_version: 1
+    container: nemo-gym
+    mode: models
+    collections:
+      baseline: /workspace/outputs/reference/collect-rollouts/fabv11
+      candidate: /workspace/outputs/learner/collect-rollouts/fabv11
+    output_dir: /workspace/outputs/finance/trace-comparison
+    # Use an isolated analysis worker. For a local metrics pass, set offline and false.
+    judge: arena
+    dimension: overall
+    ai_summary: true
+    # prompt: Compare planning, tool use, error recovery and verification together.
+    # summary_prompt: Propose a controlled experiment for the strongest recurring gap.
+    max_pairs: 50
+    # For repeats, keep only candidate. For checkpoints, keep both collections.
+    # Optional for models with training rights to the baseline
+    # reference_use: distillation
+pipeline_stages: [analyze_traces]

@@ -400,6 +400,7 @@ class BlockHeavyDependencies(importlib.abc.MetaPathFinder):
 
 sys.meta_path.insert(0, BlockHeavyDependencies())
 import nvflow.integrations.embeddings.settings
+import nvflow.integrations.nemo_gym.workers.analyze_traces
 import nvflow.integrations.nemo_gym.workers.nvflow_metrics
 import nvflow.integrations.nemo_gym.workers.split_by_reward
 import nvflow.stages.data.decontaminate_worker

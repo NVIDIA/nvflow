@@ -783,6 +783,29 @@ def _completion_evidence(
     )
 
 
+def validate_analyzed_collection(root: Path) -> tuple[Path, str, str]:
+    """Verify the metrics, rollouts and completion evidence for offline trace analysis."""
+    from nvflow.utils.trace_io import digest
+
+    from .native_contract import NativeGymOutputLayout
+
+    layout = NativeGymOutputLayout.collection(root)
+    files = layout.analyzed_artifacts
+    record = json.loads(Path(files.completion).read_bytes())
+    names = record.get("artifacts_sha256") or {}
+    if "nvflow_metrics" not in names:
+        raise ValueError("Missing metrics completion evidence")
+    evidence = validate_rollout_completion(
+        files.materialized_inputs,
+        files.rollouts,
+        files.completion,
+        artifacts=layout.resolve_analyzed_artifacts(names),
+    )
+    if evidence.as_json_dict() != record:
+        raise ValueError("Source changed during validation")
+    return Path(files.rollouts), digest(record), evidence.successes_sha256
+
+
 def validate_rollout_completion(
     materialized_inputs_jsonl: _PathLike,
     successes_jsonl: _PathLike,
@@ -1108,6 +1131,7 @@ if __name__ == "__main__":
 
 
 __all__ = [
+    "validate_analyzed_collection",
     "JOB_COMPLETION_SCHEMA_VERSION",
     "ROLLOUT_INDEX_KEY",
     "SHARD_MANIFEST_SCHEMA_VERSION",

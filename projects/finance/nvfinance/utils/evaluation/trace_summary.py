@@ -19,12 +19,13 @@ from __future__ import annotations
 import hashlib
 import html
 import json
-import os
 import re
 from collections import defaultdict
 from contextlib import closing
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from urllib.parse import urlsplit
+
+from nvflow.utils.trace_io import judge_settings as judge_settings
 
 ERROR_COUNTS = ("obs_tool_err_invalid_tool", "obs_tool_err_invalid_args", "obs_tool_err_usage")
 _TOOLS = {
@@ -222,30 +223,6 @@ def _validated(content: str, facts: dict) -> dict:
     for value in strings:
         value.encode("utf-8")
     return result
-
-
-def judge_settings() -> tuple[str, str, str]:
-    """Resolve explicitly enabled judge requests on the worker only."""
-    url = os.environ.get("TRACE_JUDGE_URL", "").strip().rstrip("/")
-    model = os.environ.get("TRACE_JUDGE_MODEL", "").strip()
-    key = os.environ.get("TRACE_JUDGE_KEY", "").strip()
-    if not url or not model or not key:
-        raise ValueError(
-            "The judge requires TRACE_JUDGE_URL, TRACE_JUDGE_MODEL and TRACE_JUDGE_KEY"
-        )
-    target = urlsplit(url)
-    if (
-        not target.hostname
-        or target.username is not None
-        or target.query
-        or target.fragment
-        or not (
-            target.scheme == "https"
-            or (target.scheme == "http" and target.hostname in {"localhost", "127.0.0.1", "::1"})
-        )
-    ):
-        raise ValueError("Use an HTTPS judge base URL or a loopback test server")
-    return url, model, key
 
 
 class Synthesizer:

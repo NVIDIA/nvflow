@@ -125,6 +125,7 @@ This document lists third-party open source and other software packages used in 
 | openai | 2.24.0 | Apache 2.0 | [License](https://github.com/openai/openai-python/blob/main/LICENSE) |
 | omegaconf | 2.3.0 | BSD  | [License](https://github.com/omry/omegaconf/blob/master/LICENSE) |
 | oauthlib | 4.0.1 | BSD  | [License](https://github.com/oauthlib/oauthlib/blob/master/LICENSE) |
+| NeMo Gym (optional trace judge worker) | 9428d9e | Apache 2.0 | [License](https://github.com/NVIDIA-NeMo/Gym/blob/9428d9e5e5494bd632866f165e858eb06c01b0e2/LICENSE) |
 | nvidia-nvtx-cu12 | 12.8.90 | Apache 2.0 | [License](https://pypi.org/project/nvidia-nvtx-cu12/) |
 | nvidia-nvshmem-cu12 | 3.4.5 | Nvidia Proprietary License | [License](https://raw.githubusercontent.com/NVIDIA/nvshmem/devel/License.txt) |
 | nvidia-nvjitlink-cu12 | 12.8.93 | Nvidia Proprietary License | [License](https://docs.nvidia.com/cuda/eula/index.html) |

@@ -28,6 +28,7 @@ Choose the path that matches your role.
 - [Train with NVFlow's shared stages](guides/training-stages.md)
 - [Dedup, decontaminate, and filter datasets](guides/data-stages.md)
 - [Generate rubrics with shared stages](guides/rubric-generation.md)
+- [Compare Gym traces for post-training research](guides/trace-analysis.md)
 
 ## Operate NVFlow
 

@@ -97,6 +97,20 @@ _STAGE_TYPES = {
             _NEMO_GYM_DOCUMENTATION,
         ),
         SharedStageType(
+            "nemo_gym.analyze_traces",
+            "nvflow.stages.nemo_gym.analyze_traces",
+            "AnalyzeTracesStage",
+            "Compare saved Gym attempts and identify behaviors to test for transfer.",
+            _NEMO_GYM_DOCUMENTATION,
+        ),
+        SharedStageType(
+            "nemo_gym.summarize_traces",
+            "nvflow.stages.nemo_gym.analyze_traces",
+            "SummarizeTracesStage",
+            "Combine evidence across trace comparison dimensions.",
+            _NEMO_GYM_DOCUMENTATION,
+        ),
+        SharedStageType(
             "nemo_gym.train_validation_split",
             "nvflow.stages.nemo_gym.train_validation_split",
             "TrainValidationSplitStage",

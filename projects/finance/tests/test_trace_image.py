@@ -62,3 +62,10 @@ def test_trace_image_keeps_the_standard_workers_unchanged(monkeypatch: pytest.Mo
     assert worker["args"]["NEMO_GYM_COMMIT"] == TRACE_REVISION
     assert base["context"] == f"https://github.com/NVIDIA-NeMo/Gym.git#{TRACE_REVISION}"
     assert base["args"]["GYM_GIT_REF"] == base["args"]["NEMO_GYM_COMMIT"] == TRACE_REVISION
+
+    arena = plan("finance-trace-arena")
+    assert arena["finance-trace-arena"]["contexts"]["trace-worker"] == "target:finance-trace-gym"
+    assert arena["finance-trace-arena"]["tags"] == [
+        "example.invalid/dev/nvflow-finance-trace-arena:9428d9e"
+    ]
+    assert arena["finance-trace-gym-base"]["context"] == base["context"]

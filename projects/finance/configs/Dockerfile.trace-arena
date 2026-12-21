@@ -1,0 +1,18 @@
+# syntax=docker/dockerfile:1
+# Isolated post-evaluation worker. Keep the producer and training images unchanged.
+FROM trace-worker
+WORKDIR /opt/nemo-gym
+RUN <<'EOF' bash -eux -o pipefail
+unset UV_OFFLINE
+gym env prefetch \
+  --config responses_api_models/vllm_model/configs/vllm_model.yaml \
+  --config resources_servers/arena_judge/configs/arena_judge.yaml \
+  +policy_base_url=http://unused.invalid/v1 +policy_api_key=EMPTY +policy_model_name=unused \
+  +skip_venv_if_present=true
+python=resources_servers/arena_judge/.venv/bin/python
+site=$("$python" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
+echo /opt/nemo-gym > "$site/gym_components.pth"
+"$python" -c 'from nemo_gym.trajectory import transcript_to_atif; from resources_servers.arena_judge.app import ArenaJudgeServer'
+"$python" -c 'import ray; assert ray.__version__ == "2.58.0", ray.__version__'
+EOF
+ENV PATH="/opt/nemo-gym/resources_servers/arena_judge/.venv/bin:${PATH}"

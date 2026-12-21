@@ -24,3 +24,14 @@ target "finance-trace-gym" {
   }
   tags = ["${REGISTRY}/nvflow-finance-trace-gym:${substr(FINANCE_TRACE_GYM_COMMIT, 0, 7)}"]
 }
+
+# Only the trace analysis worker needs the optional Arena dependencies.
+target "finance-trace-arena" {
+  inherits   = ["_multiarch"]
+  context    = "."
+  dockerfile = "projects/finance/configs/Dockerfile.trace-arena"
+  contexts = {
+    trace-worker = "target:finance-trace-gym"
+  }
+  tags = ["${REGISTRY}/nvflow-finance-trace-arena:${substr(FINANCE_TRACE_GYM_COMMIT, 0, 7)}"]
+}

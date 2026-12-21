@@ -68,6 +68,13 @@ def test_wheel_contains_project_recipe_contracts_but_no_concrete_projects(
     expected = {
         "nvflow/execution/runner.py",
         "nvflow/integrations/nemo_gym/compare.py",
+        "nvflow/utils/trace_io.py",
+        "nvflow/integrations/nemo_gym/trace_judge.py",
+        "nvflow/integrations/nemo_gym/trace_pairs.py",
+        "nvflow/integrations/nemo_gym/trace_prompts.py",
+        "nvflow/integrations/nemo_gym/trace_report.py",
+        "nvflow/integrations/nemo_gym/workers/analyze_traces.py",
+        "nvflow/stages/nemo_gym/analyze_traces.py",
         "nvflow/integrations/nemo_gym/contracts.py",
         "nvflow/integrations/nemo_gym/environments.py",
         "nvflow/integrations/nemo_gym/generation.py",

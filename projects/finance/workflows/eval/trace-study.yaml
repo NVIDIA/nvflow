@@ -1,0 +1,60 @@
+# Opt-in analysis on an isolated Gym worker. Three independent comparisons feed one review.
+workflow:
+  name: trace-study
+  type: evaluation
+  description: Evaluate one behavior per stage and propose distillation experiments
+cluster: my_cluster
+study:
+  mode: models
+  collections:
+    baseline: /workspace/outputs/reference/collect-rollouts/fabv11
+    candidate: /workspace/outputs/learner/collect-rollouts/fabv11
+  root: /workspace/outputs/finance/trace-study
+  max_pairs: 50
+stages:
+  tool_use:
+    uses: nemo_gym.analyze_traces
+    contract_version: 1
+    container: nemo-gym
+    mode: ${study.mode}
+    collections: ${study.collections}
+    output_dir: ${study.root}/tools
+    judge: arena
+    max_pairs: ${study.max_pairs}
+    dimension: tool_use
+  follow_instructions:
+    uses: nemo_gym.analyze_traces
+    contract_version: 1
+    container: nemo-gym
+    mode: ${study.mode}
+    collections: ${study.collections}
+    output_dir: ${study.root}/instructions
+    judge: arena
+    max_pairs: ${study.max_pairs}
+    dimension: instruction_following
+  error_recovery:
+    uses: nemo_gym.analyze_traces
+    contract_version: 1
+    container: nemo-gym
+    mode: ${study.mode}
+    collections: ${study.collections}
+    output_dir: ${study.root}/recovery
+    judge: arena
+    max_pairs: ${study.max_pairs}
+    dimension: recovery
+    prompt: >-
+      Compare how each agent adapted to a failed lookup or missing filing.
+      Separate a useful retry with new evidence from repeating a failed query.
+      Abstain when neither agent encountered a setback.
+  review:
+    uses: nemo_gym.summarize_traces
+    contract_version: 1
+    container: nemo-gym
+    dependencies: [tool_use, follow_instructions, error_recovery]
+    reports:
+      - ${study.root}/tools
+      - ${study.root}/instructions
+      - ${study.root}/recovery
+    output_dir: ${study.root}/review
+    ai_summary: true
+pipeline_stages: [tool_use, follow_instructions, error_recovery, review]

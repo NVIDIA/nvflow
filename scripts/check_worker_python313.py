@@ -37,6 +37,7 @@ WORKER_ENTRYPOINTS = (
     *(
         PROJECT_ROOT / "nvflow" / "integrations" / "nemo_gym" / "workers" / name
         for name in (
+            "analyze_traces.py",
             "build_training_dataset.py",
             "shuffle_jsonl.py",
             "validate_dataset_selection.py",

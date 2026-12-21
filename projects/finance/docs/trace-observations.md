@@ -108,6 +108,34 @@ preserves both. Read the JSON for the full set of diagnostics. The existing
 Keep derived observations in a separate output directory so that rereading the
 same evidence leaves the original bundle and its completion record intact.
 
+## Pairwise research
+
+Use the [trace analysis guide](../../../docs/guides/trace-analysis.md) for
+the shared stages. Choose [discovery](../workflows/eval/trace-discovery.yaml)
+to explore unexpected differences or [overall](../workflows/eval/trace-comparison.yaml)
+to cover six aspects at once. The [focused study](../workflows/eval/trace-study.yaml)
+uses three independent prompts for tool use, instruction following and
+recovery, followed by one synthesis stage.
+
+For these examples, prepare a separate analysis target. The optional
+`finance-trace-arena` image extends the pinned `finance-trace-gym` worker
+with Gym's Arena Judge component. It uses the same public commit
+`9428d9e5e5494bd632866f165e858eb06c01b0e2` as the producer above.
+The extra environment is needed only for the post-evaluation analysis.
+Inspect the target on a build host with the following command.
+
+```bash
+BUILDX_BAKE_FILE=docker-bake.hcl:projects/finance/configs/docker-bake.trace.hcl \
+  REGISTRY=example.invalid/dev docker buildx bake finance-trace-arena --print
+```
+
+To build and push, use the worker image guide above with the
+`finance-trace-arena` target. Map only the analysis target's `nemo-gym`
+role to this image using the Slurm or Ray instructions above. Configure
+the three judge environment variables on that worker and make the saved
+collections readable there. Keep the evaluation and training targets
+unchanged. The trace study writes its combined report under `study.root/review`.
+
 ## Analyze a run or compare two runs
 
 The [trace analysis workflow](../workflows/eval/trace-analysis.yaml) plans one CPU

@@ -23,7 +23,11 @@ NVFlow exposes an opt-in shared stage suite under `nvflow.stages.nemo_gym`:
 - `collect` produces canonical rollout/profile/health bundles;
 - `build_training_dataset` publishes profiled and selected training records;
 - `rejudge` applies another verifier or judge without rerunning the policy;
-- `compare` compares two validated completed bundles;
+- `compare` compares two validated completed bundles.
+- [`analyze_traces`](../../guides/trace-analysis.md) pairs observable attempts
+  within or across collections and optionally runs Gym Arena Judge.
+- [`summarize_traces`](../../guides/trace-analysis.md#read-the-report) joins
+  completed dimension reports and optionally synthesizes cited findings.
 - `train_validation_split` splits each environment's training data for
   [NeMo-RL GRPO](../../guides/training-stages.md).
 

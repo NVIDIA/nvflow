@@ -20,6 +20,7 @@ import importlib
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from .analyze_traces import AnalyzeTracesStage, SummarizeTracesStage
     from .build_training_dataset import BuildTrainingDatasetStage
     from .collate_dataset import CollateDatasetStage
     from .collect_rollouts import CollectRolloutsStage
@@ -31,6 +32,8 @@ _EXPORTS = {
     "CollateDatasetStage": ".collate_dataset",
     "CollectRolloutsStage": ".collect_rollouts",
     "CompareRolloutsStage": ".compare_rollouts",
+    "SummarizeTracesStage": ".analyze_traces",
+    "AnalyzeTracesStage": ".analyze_traces",
     "PrepareBenchmarkStage": ".prepare_benchmark",
     "RejudgeRolloutsStage": ".rejudge_rollouts",
     "BuildTrainingDatasetStage": ".build_training_dataset",
@@ -52,6 +55,8 @@ __all__ = [
     "CollateDatasetStage",
     "CollectRolloutsStage",
     "CompareRolloutsStage",
+    "AnalyzeTracesStage",
+    "SummarizeTracesStage",
     "PrepareBenchmarkStage",
     "RejudgeRolloutsStage",
     "BuildTrainingDatasetStage",
