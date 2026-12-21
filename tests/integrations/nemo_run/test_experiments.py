@@ -151,3 +151,17 @@ def test_a_mount_check_switch_reports_missing_sources_without_stopping(
     module.run_slurm_experiment(types.SimpleNamespace(run=lambda **_kwargs: None), CLUSTER)
 
     assert checks == [stops]
+
+
+def test_environment_errors_name_variables_but_never_print_their_values() -> None:
+    from nvflow.integrations.nemo_run.executors import job_environment
+    from nvflow.integrations.nemo_run.experiments import check_hf_home
+
+    for key in ("required_env_vars", "env_vars"):
+        with pytest.raises(ValueError, match="for TOKEN") as malformed:
+            job_environment({key: ["TOKEN=secret=="]})
+        assert "secret" not in str(malformed.value)
+
+    with pytest.raises(RuntimeError, match=r"\['TOKEN'\]") as missing:
+        check_hf_home({**CLUSTER, "env_vars": ["TOKEN=secret"]})
+    assert "secret" not in str(missing.value)

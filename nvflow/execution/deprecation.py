@@ -26,6 +26,8 @@ import sys
 import warnings
 from typing import TYPE_CHECKING, Any
 
+from nvflow.core.code_root import CODE_ROOT_TOKEN
+
 if TYPE_CHECKING:
     from nvflow.execution.contracts import StageExecution
 
@@ -54,7 +56,11 @@ GYM_GENERATION = (
     "nvflow/stages/rubric_generation/gym_generation.py does)"
 )
 
-_RUNS_NEMO_SKILLS = re.compile(r"(?:-m\s+|\bimport\s+|\bfrom\s+|/)nemo_skills\b")
+# Jobs reach the shipped package by module name or under the code root; a nemo_skills
+# folder elsewhere, such as in a data path, is not the package.
+_RUNS_NEMO_SKILLS = re.compile(
+    rf"(?:-m\s+|\bimport\s+|\bfrom\s+|(?:/nemo_run/code|{re.escape(CODE_ROOT_TOKEN)})/)nemo_skills\b"
+)
 
 
 def nemo_skills_command_options(parameters: dict[str, Any]) -> tuple[str, ...]:

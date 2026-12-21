@@ -12,7 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-"""NVFlow's server commands and install guard match the NeMo-Skills ones they replaced.
+"""NVFlow's server commands and install guard match the NeMo-Skills ones they replaced,
+and NeMo-Skills' own servers still plan as services.
 
 Temporary: delete with the nemo-skills extra, once nothing submits through NeMo-Skills.
 """
@@ -26,12 +27,19 @@ import pytest
 pytestmark = pytest.mark.requires_nemo
 pytest.importorskip("nemo_skills")
 
+from nemo_skills.pipeline.utils.declarative import (  # noqa: E402
+    Command,
+    CommandGroup,
+    HardwareConfig,
+)
 from nemo_skills.pipeline.utils.exp import install_packages_wrap  # noqa: E402
+from nemo_skills.pipeline.utils.scripts import ServerScript  # noqa: E402
 from nemo_skills.pipeline.utils.server import get_server_command  # noqa: E402
 
 from nvflow.core.installation import install_once_per_job  # noqa: E402
 from nvflow.core.vllm_multi_node import LAUNCHER_MODULE, MP_NODE_ARGS, VLLM_LAUNCHER  # noqa: E402
 from nvflow.integrations.model_servers.spec import ModelServer, server_command  # noqa: E402
+from nvflow.integrations.nemo_skills import stage_plan_from_jobs  # noqa: E402
 from nvflow.integrations.nemo_skills.scripts import BashScript  # noqa: E402
 
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
@@ -114,3 +122,36 @@ def test_installation_guard() -> None:
     theirs = install_packages_wrap("python3 run.py", "pip install 'extra[all]'")
 
     assert UUID.sub("<UUID>", ours) == UUID.sub("<UUID>", theirs)
+
+
+def test_a_nemo_skills_server_still_plans_as_a_service() -> None:
+    server = ServerScript(
+        server_type="vllm",
+        model_path="/models/judge",
+        cluster_config={"executor": "none"},
+        num_gpus=8,
+        num_nodes=2,
+    )
+    server.nvflow_readiness = "files:/logs/host,/logs/port"
+    group = CommandGroup(
+        commands=[
+            Command(script=server, container="vllm", name="judge"),
+            Command(script=BashScript(cmd="python3 client.py"), container="gym", name="client"),
+        ],
+        hardware=HardwareConfig(num_gpus=8, num_nodes=2),
+        name="judge",
+    )
+    job = {"name": "collect", "role": "collect-rollouts", "group": group, "dependencies": None}
+
+    (task,) = stage_plan_from_jobs("collect", [job], output_dir="/outputs").tasks
+
+    judge, client = task.commands
+    assert (judge.kind, judge.readiness, judge.ray_application) == (
+        "service",
+        "files:/logs/host,/logs/port",
+        False,
+    )
+    assert (client.kind, client.readiness, client.ray_application) == ("command", None, True)
+    del server.nvflow_readiness
+    with pytest.raises(ValueError, match="nvflow_readiness"):
+        stage_plan_from_jobs("collect", [job], output_dir="/outputs")

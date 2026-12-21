@@ -12,6 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+# Adapted from NeMo-Skills (https://github.com/NVIDIA/NeMo-Skills) at commit
+# bcf059af55c20a89f797724598f9908d126153e6, nemo_skills/pipeline/utils/cluster.py:
+# Copyright (c) 2025, NVIDIA CORPORATION. Licensed under the Apache License, Version 2.0.
 """Load a named cluster configuration.
 
 The search order, the ``ssh_tunnel`` resolution and the job-folder checks are the

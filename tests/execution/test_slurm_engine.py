@@ -897,7 +897,8 @@ def test_service_cleanup_job_honours_the_clusters_extra_sbatch_args(
         _sbatch_host_cleanup(task, "1000", config)
 
     lines = scripts[0].splitlines()
-    assert {"#SBATCH --qos=high", "#SBATCH --exclusive"} <= set(lines)
+    assert "#SBATCH --qos=high" in lines
+    assert "#SBATCH --exclusive" not in lines
     assert [line for line in lines if line.startswith("#SBATCH --time")] == [
         "#SBATCH --time=00:05:00"
     ]

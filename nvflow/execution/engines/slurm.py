@@ -820,13 +820,15 @@ def _sbatch_host_cleanup(
     ]
     if account:
         directives.insert(2, f"#SBATCH --account={account}")
-    # The cluster's extra_sbatch_args apply as they do to every job, the cleanup's own flags first.
+    # The cluster's extra_sbatch_args apply as they do to every job, the cleanup's own flags
+    # first. --exclusive does not: the cleanup would wait for a whole free node while the
+    # judge it cancels holds its GPUs.
     own = {line.removeprefix("#SBATCH --").split("=", 1)[0] for line in directives[1:]}
     extras = parse_extra_sbatch_args(cluster_config)
     comment = extras.pop("comment", None) or active_job_comment()
     for key, value in extras.items():
         flag = key.replace("_", "-")
-        if flag not in own:
+        if flag not in own and flag != "exclusive":
             directives.append(f"#SBATCH --{flag}" if value is True else f"#SBATCH --{flag}={value}")
     if comment:
         directives.append(f"#SBATCH --comment={shlex.quote(str(comment))}")

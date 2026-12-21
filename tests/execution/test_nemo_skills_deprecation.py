@@ -113,7 +113,10 @@ SHIPPED = "the nemo_skills package NVFlow ships to its jobs"
         ("python prepare.py", {"num_gpus": 8, "time_min": "00:30:00"}, None),
         ("python -m nemo_skills.training.prepare_data ++input=a.jsonl", {}, SHIPPED),
         ("python -c 'import nemo_skills'", {}, SHIPPED),
+        ("python /nemo_run/code/nemo_skills/training/prepare_data.py", {}, SHIPPED),
+        ("python {{NVFLOW_CODE_ROOT}}/nemo_skills/training/prepare_data.py", {}, SHIPPED),
         ("cp /data/nemo_skills_outputs/a.jsonl /outputs", {}, None),
+        ("cp /data/nemo_skills/a.jsonl /outputs", {}, None),
     ],
 )
 def test_planned_work_needs_the_extra_only_where_nemo_skills_alone_runs_it(

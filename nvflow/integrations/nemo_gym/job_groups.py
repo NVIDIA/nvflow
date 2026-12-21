@@ -21,6 +21,7 @@ jobs, or names of other experiments) and its logical ``role``.
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -69,6 +70,15 @@ class CommandGroup:
     log_dir: str | None = None
 
 
+def _is_model_server(script: object) -> bool:
+    if isinstance(script, ModelServer):
+        return True
+    # Until NeMo-Skills is removed, its ServerScript plans as a server too. Holding one
+    # means NeMo-Skills is already imported, so this never imports it.
+    servers = sys.modules.get("nemo_skills.pipeline.utils.scripts.server")
+    return servers is not None and isinstance(script, servers.ServerScript)
+
+
 def stage_plan_from_jobs(
     stage: str,
     jobs: Sequence[dict[str, Any]],
@@ -113,10 +123,10 @@ def stage_plan_from_jobs(
             for command in group.commands:
                 inline = getattr(command.script, "inline", "")
                 rendered = str(inline() if callable(inline) else inline)
-                service = isinstance(command.script, ModelServer)
+                service = _is_model_server(command.script)
                 readiness = None
                 if service:
-                    readiness = command.script.nvflow_readiness
+                    readiness = getattr(command.script, "nvflow_readiness", None)
                     if not isinstance(readiness, str) or not readiness:
                         raise ValueError(
                             "A model server must declare an executable nvflow_readiness contract"

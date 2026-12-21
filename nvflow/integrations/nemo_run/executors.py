@@ -12,6 +12,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+# Adapted from NeMo-Skills (https://github.com/NVIDIA/NeMo-Skills) at commit
+# bcf059af55c20a89f797724598f9908d126153e6, nemo_skills/pipeline/utils/exp.py and
+# nemo_skills/pipeline/utils/cluster.py: Copyright (c) 2024-2025, NVIDIA CORPORATION.
+# Licensed under the Apache License, Version 2.0.
 """The NeMo-Run Slurm executor one planned task runs with.
 
 Executors are built as NeMo-Skills built them, so submitted scripts are unchanged,
@@ -116,7 +120,10 @@ def job_environment(config: Mapping[str, Any]) -> dict[str, str]:
     for entry in config.get("required_env_vars", []):
         if "=" in entry:
             if entry.count("=") != 1:
-                raise ValueError(f"Invalid required environment variable format: {entry}")
+                raise ValueError(
+                    f"Invalid required environment variable format for {entry.split('=', 1)[0]}: "
+                    "its value must not contain '='"
+                )
             name, value = entry.split("=")
             environment[name.strip()] = value.strip()
         elif entry in os.environ:
@@ -127,7 +134,10 @@ def job_environment(config: Mapping[str, Any]) -> dict[str, str]:
     for entry in config.get("env_vars", []):
         if "=" in entry:
             if entry.count("=") != 1:
-                raise ValueError(f"Invalid optional environment variable format: {entry}")
+                raise ValueError(
+                    f"Invalid optional environment variable format for {entry.split('=', 1)[0]}: "
+                    "its value must not contain '='"
+                )
             name, value = entry.split("=")
             environment[name.strip()] = value.strip()
             forwarded.discard(name.strip())
