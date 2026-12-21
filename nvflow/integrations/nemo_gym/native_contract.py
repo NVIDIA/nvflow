@@ -86,6 +86,15 @@ def rollout_verdicts_path_for(output_jsonl: _PathLike) -> PurePosixPath:
     return _output_path(output_jsonl).parent / "rollout_verdicts.jsonl"
 
 
+def gym_log_path_for(output_jsonl: _PathLike) -> PurePosixPath:
+    """Return where NVFlow keeps Gym's full rollout log once it has removed superseded rows.
+
+    The name does not end in ``.jsonl``, so no rollout glob picks the log up.
+    """
+    output = _output_path(output_jsonl)
+    return output.with_name(f"{output.name}.gym-log")
+
+
 @dataclass(frozen=True, slots=True)
 class NativeGymArtifactPaths:
     """Canonical artifact set rooted at one rollout output."""
@@ -379,6 +388,7 @@ __all__ = [
     "aggregate_metrics_path_for",
     "artifact_paths_for",
     "failures_path_for",
+    "gym_log_path_for",
     "materialized_inputs_path_for",
     "quality_summary_path_for",
     "reward_profiling_path_for",

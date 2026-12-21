@@ -79,6 +79,7 @@ def test_wheel_contains_project_recipe_contracts_but_no_concrete_projects(
         "nvflow/integrations/nemo_gym/postprocess.py",
         "nvflow/integrations/nemo_gym/reward_profiles.py",
         "nvflow/integrations/nemo_gym/workers/build_training_dataset.py",
+        "nvflow/integrations/nemo_gym/workers/select_rollouts.py",
         "nvflow/integrations/nemo_gym/workers/shuffle_jsonl.py",
         "nvflow/integrations/nemo_gym/workers/validate_dataset_selection.py",
         "nvflow/integrations/nemo_gym/workers/verify.py",

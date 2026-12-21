@@ -177,6 +177,7 @@ def test_nemo_gym_modules_and_workers_are_split_at_explicit_boundaries() -> None
         "vllm_judge.py",
         "workers/__init__.py",
         "workers/build_training_dataset.py",
+        "workers/select_rollouts.py",
         "workers/shuffle_jsonl.py",
         "workers/validate_dataset_selection.py",
         "workers/verify.py",

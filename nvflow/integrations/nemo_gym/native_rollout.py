@@ -68,6 +68,7 @@ from .native_commands import (
 from .native_contract import (
     NATIVE_GYM_SOURCE_ROOT,
     NativeGymArtifactPaths,
+    gym_log_path_for,
     run_manifest_path_for,
 )
 from .operation_config import parse_model_endpoint, parse_rollout_config
@@ -81,6 +82,7 @@ from .shell_snippets import SHELL_FIND_FREE_PORT, SHELL_STOP_BACKGROUND_PROCESS
 
 _SHARD_MODULE = "nvflow.integrations.nemo_gym.native_sharding"
 _NVFLOW_METRICS_MODULE = "nvflow.integrations.nemo_gym.workers.nvflow_metrics"
+_SELECT_ROLLOUTS_MODULE = "nvflow.integrations.nemo_gym.workers.select_rollouts"
 
 
 def _hydra_collection(value: object, path: str) -> str:
@@ -507,6 +509,22 @@ def _complete(
             accepted_manifest_behavior_sha256,
         )
     )
+
+
+def _select_rollouts(artifacts: NativeGymArtifactPaths) -> str:
+    """Leave Gym's selected row for each rollout, moving Gym's full log beside the file."""
+    return (
+        f'PYTHONPATH="{CONTAINER_CODE_DIR}${{PYTHONPATH:+:$PYTHONPATH}}" '
+        f"python3 -m {_SELECT_ROLLOUTS_MODULE} "
+        f"--rollouts {shlex.quote(artifacts.rollouts.as_posix())} "
+        f"--gym-log {shlex.quote(gym_log_path_for(artifacts.rollouts).as_posix())}"
+    )
+
+
+def _restore_gym_log(artifacts: NativeGymArtifactPaths) -> str:
+    """Give Gym its full log back before it runs the chunk again."""
+    log = shlex.quote(gym_log_path_for(artifacts.rollouts).as_posix())
+    return f"[ ! -e {log} ] || mv -f {log} {shlex.quote(artifacts.rollouts.as_posix())}"
 
 
 def _prepare(params: RolloutConfig, chunk_index: int) -> str:
@@ -950,10 +968,12 @@ fi
 {params.installation_command or "true"}
 cd {shlex.quote(NATIVE_GYM_SOURCE_ROOT)}
 {_write_dataset_config(params, chunk_index)}
+{_restore_gym_log(artifacts)}
 {repairs}
 {SHELL_FIND_FREE_PORT}
 {port_preamble}cd {shlex.quote(NATIVE_GYM_SOURCE_ROOT)}
 {_with_startup_retry(_rollout_command(params, chunk_index, policy_url, judge_url, route_around=route_around, judges=len(watched_judges)), artifacts.rollouts, watcher)}
+{_select_rollouts(artifacts)}
 {_complete(artifacts, shard_manifests=(manifest,), manifest_source=params.input_data, **_rollout_checks(params))}
 """
 
