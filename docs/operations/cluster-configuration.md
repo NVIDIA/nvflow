@@ -257,6 +257,9 @@ extra_sbatch_args:
   jobs on `cpu_partition`. Leave out GPU requests such as `--gres`, because
   each job sets its own GPU count, and use only constraints that the CPU
   partition's nodes also satisfy.
+- The short job that cancels a managed judge once training ends ignores
+  `--exclusive` and `--mem`, so it does not wait for a whole free node while
+  the judge holds its GPUs.
 
 ---
 

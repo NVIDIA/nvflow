@@ -153,7 +153,9 @@ def test_a_mount_check_switch_reports_missing_sources_without_stopping(
     assert checks == [stops]
 
 
-def test_environment_errors_name_variables_but_never_print_their_values() -> None:
+def test_environment_errors_name_variables_but_never_print_their_values(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from nvflow.integrations.nemo_run.executors import job_environment
     from nvflow.integrations.nemo_run.experiments import check_hf_home
 
@@ -161,6 +163,11 @@ def test_environment_errors_name_variables_but_never_print_their_values() -> Non
         with pytest.raises(ValueError, match="for TOKEN") as malformed:
             job_environment({key: ["TOKEN=secret=="]})
         assert "secret" not in str(malformed.value)
+
+    monkeypatch.delenv("TOKEN", raising=False)
+    with pytest.raises(ValueError, match="TOKEN") as unresolved:
+        job_environment({"env_vars": ["TOKEN=se$cret"]})
+    assert "cret" not in str(unresolved.value)
 
     with pytest.raises(RuntimeError, match=r"\['TOKEN'\]") as missing:
         check_hf_home({**CLUSTER, "env_vars": ["TOKEN=secret"]})

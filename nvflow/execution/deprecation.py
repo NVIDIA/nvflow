@@ -56,10 +56,12 @@ GYM_GENERATION = (
     "nvflow/stages/rubric_generation/gym_generation.py does)"
 )
 
-# Jobs reach the shipped package by module name or under the code root; a nemo_skills
+# Jobs reach the shipped package by module name or under the code root, which a command
+# names as the container path, the planning token or the job's variable; a nemo_skills
 # folder elsewhere, such as in a data path, is not the package.
+_CODE_ROOTS = ("/nemo_run/code", re.escape(CODE_ROOT_TOKEN), r"\$\{?NVFLOW_CODE_ROOT\}?")
 _RUNS_NEMO_SKILLS = re.compile(
-    rf"(?:-m\s+|\bimport\s+|\bfrom\s+|(?:/nemo_run/code|{re.escape(CODE_ROOT_TOKEN)})/)nemo_skills\b"
+    rf"(?:-m\s+|\bimport\s+|\bfrom\s+|(?:{'|'.join(_CODE_ROOTS)})/)nemo_skills\b"
 )
 
 

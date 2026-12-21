@@ -152,8 +152,8 @@ def job_environment(config: Mapping[str, Any]) -> dict[str, str]:
         if "$" in value:
             if name not in os.environ:
                 raise ValueError(
-                    f"Cannot resolve environment variable {name} inside the placeholder value: "
-                    f"{value}"
+                    f"Cannot resolve environment variable {name} inside its placeholder value; "
+                    f"the launcher does not set {name}"
                 )
             environment[name] = os.path.expandvars(value)
     if "NGC_API_KEY" not in environment and "NVIDIA_API_KEY" in environment:

@@ -115,6 +115,8 @@ SHIPPED = "the nemo_skills package NVFlow ships to its jobs"
         ("python -c 'import nemo_skills'", {}, SHIPPED),
         ("python /nemo_run/code/nemo_skills/training/prepare_data.py", {}, SHIPPED),
         ("python {{NVFLOW_CODE_ROOT}}/nemo_skills/training/prepare_data.py", {}, SHIPPED),
+        ("python $NVFLOW_CODE_ROOT/nemo_skills/training/prepare_data.py", {}, SHIPPED),
+        ('python "${NVFLOW_CODE_ROOT}/nemo_skills/training/prepare_data.py"', {}, SHIPPED),
         ("cp /data/nemo_skills_outputs/a.jsonl /outputs", {}, None),
         ("cp /data/nemo_skills/a.jsonl /outputs", {}, None),
     ],

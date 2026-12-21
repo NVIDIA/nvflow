@@ -888,6 +888,7 @@ def test_service_cleanup_job_honours_the_clusters_extra_sbatch_args(
         "extra_sbatch_args": [
             "--qos=high",
             "--exclusive",
+            "--mem=0",
             "--time=01:00:00",
             "--comment=cluster-label",
         ],
@@ -898,7 +899,8 @@ def test_service_cleanup_job_honours_the_clusters_extra_sbatch_args(
 
     lines = scripts[0].splitlines()
     assert "#SBATCH --qos=high" in lines
-    assert "#SBATCH --exclusive" not in lines
+    ignored = ("#SBATCH --exclusive", "#SBATCH --mem")
+    assert not [line for line in lines if line.startswith(ignored)]
     assert [line for line in lines if line.startswith("#SBATCH --time")] == [
         "#SBATCH --time=00:05:00"
     ]
