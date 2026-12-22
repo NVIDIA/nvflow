@@ -4,6 +4,13 @@ version = "0.1.0"
 requires-python = ">=3.13.14,<3.14"
 dependencies = [
     "nvflow>=1.1,<2",
+    # The example stage generates through NeMo-Skills, which NVFlow no longer
+    # installs; drop it, and its settings below, once the stage moves to NeMo Gym.
+    # Pinned because nemo-skills has no version tags; keep it at
+    # NEMO_SKILLS_COMMIT in dockerfiles/Dockerfile.nemo-skills.
+    "nemo-skills @ git+https://github.com/NVIDIA/NeMo-Skills.git@bcf059af55c20a89f797724598f9908d126153e6",
+    # Declared only so the CPU index below can route it.
+    "torch",
     # Add project-specific launcher dependencies below this line.
 ]
 
@@ -14,7 +21,74 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["my_project"]
 
-# Project-owned NVFlow version pin. Platform execution policy remains bundled
-# in NVFlow and is not copied into this project.
+[tool.hatch.metadata]
+# nemo-skills is a git reference.
+allow-direct-references = true
+
+# uv applies overrides and constraints only from the project it installs, so a
+# project repeats NVFlow's own, then adds those NeMo-Skills needs.
+[tool.uv]
+override-dependencies = [
+    # NVFlow's: NeMo-Run's dependencies pin or cap these below NVFlow's floors.
+    "httpx[http2]>=0.28.1",
+    "cryptography>=50.0.0",  # CVE-2026-69247
+    "anyio>=4.14.2",
+    "Pygments>=2.20.0",
+    "ray[default]==2.58.0",
+    "urllib3>=2.8.0",
+    "starlette>=1.3.1",
+    # NeMo-Skills': it depends on NeMo-Run HEAD from git; keep the release NVFlow pins.
+    "nemo-run==0.13.0",
+    # CVE floors for NeMo-Skills' packages. NeMo-Skills patches LiteLLM internals,
+    # so litellm moves one minor line at a time.
+    "GitPython>=3.1.58",   # Clears all currently reported High GitPython advisories, including GHSA-wvpp-8hx9-p66j
+    "transformers>=5.20.1",
+    "litellm>=1.106.0,<1.107",
+    "lxml>=6.1.0",  # CVE-2026-41066 (info disclosure / local file read)
+    "gradio>=6.20.0",
+]
+constraint-dependencies = [
+    # NVFlow's security floors.
+    "python-multipart>=0.0.27",
+    "aiohttp>=3.14.4",  # CVE-2026-69244, CVE-2026-111064, GHSA-2g87-pp6c-29x5
+    "pyarrow>=23.0.1",
+    "fsspec>=2026.6.0",
+    "certifi>=2026.10.18",  # GHSA-6q48-6c7w-9gw2 (Critical)
+    "filelock>=4.2.1",  # CVE-2026-112940
+    "grpcio>=1.85.3",  # 1.85.0rc1 was yanked for GHSA-2xm2-c8xx-p9vh
+    "msgpack>=1.2.3",  # CVE-2026-114613
+    "pillow>=13.0.0",  # BDSA-2026-37877 and 11 more High
+    "pyasn1>=0.6.5",  # CVE-2026-59886, CVE-2026-119194 to CVE-2026-119197
+    "soupsieve>=4.0",  # CVE-2026-126190, CVE-2026-126191
+    "virtualenv>=21.14.13",  # CVE-2026-115586
+    # NeMo-Skills' packages.
+    "pyjwt>=2.14.0",
+    "sentence-transformers>=5.6.0",
+    # The first release whose fsspec cap admits the fixed fsspec; without it the
+    # resolver falls back to datasets 1.1.1, which has no cap.
+    "datasets>=5.0.1",
+    # Older releases bundle a wandb-core binary built with vulnerable Go modules.
+    "wandb>=0.31.2",
+    "brotli>=1.2.1",  # BDSA-2026-38070
+    # The release-candidate 1.4 line would take OmegaConf 2.4 with it.
+    "hydra-core>=1.3.8,<1.4",  # CVE-2026-106439, GHSA-wf6j-7hvr-gr93
+    "mcp>=1.30.0",  # CVE-2026-115563
+    "nltk>=3.10.4",  # CVE-2026-128138 (Critical) and 13 High CVEs
+    "oauthlib>=4.0.1",  # BDSA-2026-39380, BDSA-2026-38625
+]
+
+# Linux x86_64/aarch64 and Windows x86_64 torch from CPU wheels: PyPI's Linux
+# wheels pull the CUDA runtime, which the launcher never uses. macOS PyPI torch
+# is already CPU-only. explicit = only torch uses this index.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
 [tool.uv.sources]
-nvflow = { git = "https://github.com/NVIDIA/nvflow.git", rev = "v1.2.0" }
+# This checkout's NVFlow. A project outside the checkout uses a release instead:
+# nvflow = { git = "https://github.com/NVIDIA/nvflow.git", tag = "<release>" }
+nvflow = { path = "../..", editable = true }
+torch = [
+    { index = "pytorch-cpu", marker = "(platform_machine == 'x86_64' or platform_machine == 'AMD64' or platform_machine == 'aarch64') and sys_platform != 'darwin'" },
+]

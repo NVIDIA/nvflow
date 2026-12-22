@@ -59,7 +59,11 @@ and submitted independently.
   [Slurm execution](../../../docs/slurm/README.md) or
   [Ray execution](../../../docs/ray/README.md#set-up-a-ray-target); on Ray,
   pass your Ray target instead of `my_cluster`.
-- You are at the NVFlow checkout root or a standalone finance-project root.
+- You run each command in the finance project's environment: as written from a
+  standalone finance-project root, or from the NVFlow checkout root as
+  `uv run --project projects/finance nvflow ...`. Steps 3 to 5 still use
+  NeMo-Skills, which that environment installs; NVFlow's own environment stops
+  them with a message naming this command.
 
 ### What each step needs
 
@@ -280,8 +284,8 @@ Qwen3-4B and GPT-OSS 20B leverage reasoning (thinking mode and Harmony format re
 
 <a id="agentic-demo" name="agentic-demo"></a>
 **Agentic benchmark.** The same config also runs the multi-turn tool-use
-benchmark `fabv11`. The quickstart uses NVFlow/NeMo-Skills-managed
-vLLM services for both policy and judge. `fabv11` calls sec.gov and its other
+benchmark `fabv11`. The quickstart uses NVFlow-managed vLLM services for
+both policy and judge. `fabv11` calls sec.gov and its other
 tools live, without a cache, so it needs no download step first.
 
 `fabv11` also offers web search, which needs `TAVILY_API_KEY` in the job
@@ -651,8 +655,8 @@ The `collect_rollouts` stage includes automatic sub-jobs:
 - **Dataset selection** (CPU) — normalize the Gym profile into standardized
   `train.jsonl` and optionally retain only prompts with useful reward variance
 
-The quickstart launches separate policy and judge services through
-NVFlow/NeMo-Skills. Gym consumes their OpenAI-compatible endpoints.
+The quickstart launches separate policy and judge services through NVFlow.
+Gym consumes their OpenAI-compatible endpoints.
 
 **Note:** The `eval` stage reads the benchmark datasets that Step 1's `eval_data`
 stage prepared, so run that stage first. Check that they are there:

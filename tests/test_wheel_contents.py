@@ -107,18 +107,11 @@ def test_wheel_contains_project_recipe_contracts_but_no_concrete_projects(
         "nvflow/recipe/definition.py",
         "nvflow/recipe/planning.py",
         "nvflow/recipe/resolver.py",
-        "nvflow/project/environment.py",
         "nvflow/core/platform.py",
-        "nvflow/project/install_source.py",
         "nvflow/project/snapshot.py",
         "nvflow/project/stage_type.py",
-        "nvflow/project/_environment_policy/overrides.txt",
-        "nvflow/project/_environment_policy/constraints.txt",
-        "nvflow/project/_environment_policy/execution.txt",
-        "nvflow/project/_environment_policy/nemo-skills.txt",
         "nvflow/core/workflow_structure.py",
         "nvflow/cli/bootstrap.py",
-        "nvflow/cli/project_environment.py",
         "nvflow/cli/run_workflow.py",
         "nvflow/cli/workflow_inspection.py",
     }
@@ -128,20 +121,16 @@ def test_wheel_contains_project_recipe_contracts_but_no_concrete_projects(
     assert "nvflow/recipe/packaging.py" not in members
     assert not any(member.startswith(("projects/", "recipes/", "starters/")) for member in members)
     assert not any(member.startswith("tests/fixtures/projects/") for member in members)
+    assert not any(member.startswith("nvflow/project/_environment_policy/") for member in members)
     assert not any(
         prefix in member for member in members for prefix in ("nvflow_recipe_", "nvflow_project_")
     )
     requirements = [Requirement(value) for value in metadata.get_all("Requires-Dist", [])]
     by_name = {canonicalize_name(requirement.name): requirement for requirement in requirements}
-    assert by_name[canonicalize_name("pyyaml")].marker is None
-    for name, extra in (
-        ("nemo-run", "execution"),
-        ("nemo-skills", "nemo-skills"),
-        ("torch", "nemo-skills"),
-    ):
-        requirement = by_name[canonicalize_name(name)]
-        assert requirement.marker is not None
-        assert f'extra == "{extra}"' in str(requirement.marker)
+    for name in ("pyyaml", "nemo-run", "ray", "orjson", "huggingface-hub"):
+        assert by_name[canonicalize_name(name)].marker is None
+    assert {"nemo-skills", "torch", "filelock"}.isdisjoint(by_name)
+    assert set(metadata.get_all("Provides-Extra", [])) == {"ray", "execution", "dev"}
 
     environment = tmp_path / "platform-venv"
     venv.EnvBuilder(with_pip=True).create(environment)

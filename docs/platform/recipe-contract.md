@@ -200,35 +200,22 @@ Python workflow-loading APIs receive launcher filesystem paths.
 
 ## Dependencies
 
-NVFlow keeps three explicit dependency boundaries:
+NVFlow keeps two explicit dependency boundaries:
 
-1. A copied external project's `.venv` and `uv.lock` contain its package,
-   lightweight NVFlow CLI/bootstrap, and minimal structural dependencies.
-   Its sole project-level UV configuration is a tested
-   `[tool.uv.sources].nvflow` Git revision, allowing `uv sync` without a package
-   registry or copied NVFlow resolver policy.
-2. Every selected project—maintained, external, or a submodule—gets a full
-   isolated execution environment in the NVFlow user cache. It contains the
-   exact active NVFlow `execution` extra, centrally pinned NeMo stack, project
-   launcher dependencies, and project source.
-3. Worker-only dependencies remain in selected worker images. Neither local
-   environment is copied into those images or remote jobs.
+1. The launcher environment holds NVFlow, with everything it needs to plan and
+   submit, and the project's launcher dependencies. The project's `uv sync`
+   creates it from the project's `uv.lock`. Its `[tool.uv]` settings name the
+   NVFlow source, a tested Git revision for a copied external project, which
+   allows `uv sync` without a package registry, and repeat NVFlow's overrides
+   and constraints, which uv applies only from the project it installs. `nvflow`
+   runs in that environment and never installs anything itself.
+2. Worker-only dependencies remain in selected worker images. The launcher
+   environment is not copied into those images or remote jobs.
 
 Project `pyproject.toml` files contain package metadata, a semantic NVFlow
 requirement, static `project.dependencies`, and optionally the project-owned
-NVFlow Git source pin above; dynamically generated dependency metadata and
-copied platform policy are unsupported. For the full cache, the launcher reproduces its exact
-active checkout, wheel, VCS commit, or indexed version together with centralized
-overrides and constraints. It records source, policy, and resolved package
-details in a cache-owned synthetic `pyproject.toml` and `uv.lock` without
-invoking the project's build backend. A cache-owned path file exposes
-`python_source_root` directly.
-
-First semantic use may require network access and is reported on stderr.
-`nvflow sync-project` optionally prewarms the full cache, `--check` verifies it
-without mutation, and `--upgrade` explicitly refreshes its lock. The Python API
-remains in-process, so callers that need project stage code must already run
-inside the prepared full environment.
+NVFlow Git source pin above; dynamically generated dependency metadata is
+unsupported.
 Maintained projects declare worker-only Python packages in a `worker` optional
 extra. Image-family CI verifies those imports; the launcher does not install
 the extra and no image is required to carry unrelated projects' worker stacks.
@@ -249,7 +236,8 @@ dependencies owns a compatible derived image.
 
 Remote execution requires a clean committed Git subtree. NVFlow packages:
 
-- Verified NeMo-Skills source from the installed distribution's `RECORD`
+- Verified NeMo-Skills source from the installed distribution's `RECORD`, when
+  the launcher has it installed
 - Verified platform source from a clean editable Git installation or an
   installed wheel's `RECORD`
 - The selected project subtree

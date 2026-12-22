@@ -1,8 +1,8 @@
 # Moving generation from NeMo-Skills to NeMo Gym
 
-NVFlow no longer needs NeMo-Skills to plan or submit work. Direct Slurm builds
-NeMo-Run executors and experiments itself, and the `execution` extra no longer
-installs NeMo-Skills. What still uses NeMo-Skills is deprecated:
+NVFlow no longer needs NeMo-Skills to plan or submit work, and no longer installs
+it. Direct Slurm builds NeMo-Run executors and experiments itself. What still
+uses NeMo-Skills is deprecated:
 
 - NVFlow's NeMo-Skills generation API: `plan_generate`, and the `generate`
   wrapper in `nvflow.integrations.nemo_skills.commands` that captured stages call;
@@ -38,24 +38,31 @@ did when NeMo-Skills submitted them.
 
 ## What a recipe sees
 
-Project environments that NVFlow manages keep installing NeMo-Skills until the
-API is removed, so projects run unchanged; planning warns once per stage that
-uses any of these, naming what to do instead. An environment you install
-yourself, such as a checkout's own (`uv sync --extra execution`), a client
-image's root environment, or `pip install "nvflow[execution]"`, no longer
-includes NeMo-Skills. There:
+NVFlow no longer installs NeMo-Skills. A project whose stages still need it
+declares it in its own `pyproject.toml`, as the maintained projects do, and runs
+`nvflow` in its own environment; from an NVFlow checkout:
 
-- planning a stage that uses the API fails before anything is submitted, naming
-  the `nemo-skills` extra (`uv sync --extra execution --extra nemo-skills`);
+```bash
+uv run --project projects/<name> nvflow plan --workflow <workflow> --cluster <cluster>
+```
+
+Copy the `[tool.uv]` settings of `projects/starter/pyproject.toml` with it: uv
+applies overrides and constraints only from the project it installs, so a
+project repeats NVFlow's, and NeMo-Skills needs its own, starting with the
+NeMo-Run release NVFlow pins in place of NeMo-Skills' NeMo-Run from git.
+
+There, planning warns once per stage that uses any of these, naming what to do
+instead. In an environment without NeMo-Skills, such as the checkout's own
+(`uv sync`), the client image's root environment, or `pip install nvflow`:
+
+- planning a stage that uses the API fails before anything is submitted, saying
+  it needs NeMo-Skills in the project's environment;
 - the code bundle leaves out `nemo_skills`, which it otherwise copies from the
   launcher, so planning a stage whose jobs run it, such as finance SFT data
   preparation, fails the same way;
-- a stage that waits on an experiment submitted before this release needs the
-  extra even after that experiment finishes: NeMo-Run reads every saved job
+- a stage that waits on an experiment submitted before this release needs
+  NeMo-Skills even after that experiment finishes: NeMo-Run reads every saved job
   back, and those jobs name NeMo-Skills classes.
-
-A project cannot declare `nvflow[nemo-skills]` in its own dependencies: uv
-accepts NeMo-Skills' git pin only from the environment's own project.
 
 Experiments this release submits name NVFlow's own classes, which an older
 NVFlow cannot read; upgrade every launcher that shares a NeMo-Run home
@@ -75,5 +82,6 @@ captured stage sets `capture_strategy = "gym_generation"` and calls
 `submit_gym_generation` instead. The rollout's `models.policy` replaces
 `stage_kwargs` such as `model`, `server_type` and `server_gpus`. See
 [Rubric generation](rubric-generation.md) for a complete example. Once your
-stages no longer use the deprecated API or `nemo_skills` on workers, drop the
-extra.
+stages no longer use the deprecated API or `nemo_skills` on workers, drop
+NeMo-Skills and the settings it needs from your project's `pyproject.toml`, and
+keep NVFlow's.

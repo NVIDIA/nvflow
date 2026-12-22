@@ -90,7 +90,7 @@ def plan_generate(
 ) -> StagePlan:
     """Build exact generation client/service commands without scheduler calls.
 
-    Deprecated: generation through NeMo-Skills needs the ``nemo-skills`` extra; generate
+    Deprecated: generation through NeMo-Skills needs NeMo-Skills installed; generate
     with NeMo Gym instead, as ``nvflow/stages/rubric_generation/gym_generation.py`` does.
     """
     deprecated_nemo_skills_use(context.stage, "NVFlow's NeMo-Skills generation API")

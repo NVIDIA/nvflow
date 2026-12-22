@@ -10,6 +10,6 @@ run ln -s /remote/jobs/eval-eval_data/eval-eval_data_<TS>/nemo-run/code /remote/
 sbatch --requeue --parsable /remote/jobs/eval-qwen3-4b-secque/eval-qwen3-4b-secque_<TS>/  # jobs/001-golden_job-0-collect-rollouts-group-0-attempt-0-chunk-0-policy-0
 sbatch --requeue --parsable --dependency=afterany:700002 /remote/jobs/eval-qwen3-4b-secque/eval-qwen3-4b-secque_<TS>/  # jobs/002-golden_job-1-analyze-rollouts
 # job-status queries, in any order:
-run sacct --parsable2 -j 700001  x2
-run sacct --parsable2 -j 700002  x2
-run sacct --parsable2 -j 700003  x2
+run sacct --parsable2 -j 700001  x1
+run sacct --parsable2 -j 700002  x1
+run sacct --parsable2 -j 700003  x1

@@ -108,7 +108,7 @@ ls -lh <PATH_TO_CONTAINERS>/*.sqsh
 ssh -i <PATH_TO_SSH_KEY> <YOUR_USERNAME>@<YOUR_CLUSTER_LOGIN_NODE> "echo '✅ SSH OK'"
 
 # 4. Plan the starter against the cluster's storage; --live submits nothing
-uv run nvflow plan --live --workflow starter:generate --cluster my_cluster
+uv run --project projects/starter nvflow plan --live --workflow starter:generate --cluster my_cluster
 ```
 
 A plan without `--live` only checks that the target file loads, so use `--live`

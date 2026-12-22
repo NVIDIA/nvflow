@@ -12,8 +12,8 @@ with `run_cmd` and `wrap_arguments` from `nvflow.execution.commands`, and NVFlow
 submits those commands itself.
 NVFlow's NeMo-Skills generation API (`plan_generate`, the `generate` wrapper,
 and `run_cmd` options only NeMo-Skills implements), and jobs that run the
-`nemo_skills` package NVFlow ships with their code, are deprecated and need the
-`nemo-skills` extra; see
+`nemo_skills` package NVFlow ships with their code, are deprecated and need
+NeMo-Skills in the project's environment; see
 [Moving generation from NeMo-Skills to NeMo Gym](../../guides/moving-generation-to-gym.md).
 Importing the aggregate NeMo-Skills CLI is unsupported because it eagerly loads
 unrelated commands. Projects should not depend on private NeMo-Skills experiment
@@ -84,11 +84,10 @@ hook.
 
 NVFlow keeps four dependency boundaries separate:
 
-- The lightweight launcher bootstrap—an NVFlow checkout, copied-project
-  `.venv`, or client image—runs the platform catalog and prepares selected
-  projects.
-- Each maintained, external, or submodule project has one isolated cached
-  launcher environment shared by all its recipes and workflows.
+- NVFlow's own environment—an NVFlow checkout's `.venv`, or the client
+  image's—runs the platform catalog and NVFlow's tests.
+- Each maintained, external, or submodule project has its own launcher
+  environment, from its own `uv.lock`, shared by all its recipes and workflows.
 - `/opt/nemo_gym_venv` in the `nemo-gym` image runs the Gym CLI.
 - `/opt/nemo-gym` contains Gym source and any prefetched component environments.
   Workflow `config_paths` plus inline `environments.*.gym` values select and

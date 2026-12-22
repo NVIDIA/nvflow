@@ -44,7 +44,7 @@ from nvflow.project.snapshot import materialized_files
 
 try:
     from nemo_run.core.packaging.base import Packager
-except ImportError:  # pragma: no cover - lightweight clients do not package jobs
+except ImportError:  # pragma: no cover - environments without NeMo-Run do not package jobs
 
     class Packager:  # type: ignore[no-redef]
         """Fallback base so local manifest tooling does not require NeMo-Run."""
@@ -123,8 +123,8 @@ def build_worker_bundle(
         PurePosixPath("/nemo_run/code")
     )
     entries: dict[str, tuple[bytes, int]] = {}
-    # Worker images omit the nemo_skills package, so with the nemo-skills extra
-    # the bundle carries the installed copy, as the Slurm code archive does.
+    # Worker images omit the nemo_skills package, so when the launcher has it
+    # installed the bundle carries that copy, as the Slurm code archive does.
     packages = (_nemo_skills_package_source(), platform)
     for package in (package for package in packages if package is not None):
         for source in package.files:
@@ -575,7 +575,7 @@ def _wheel_package_source(package_root: Path) -> _PackageSource:
 
 
 def _nemo_skills_package_source() -> _PackageSource | None:
-    """Return the installed nemo_skills package, which only the ``nemo-skills`` extra installs."""
+    """Return the installed nemo_skills package, if the launcher has it."""
     try:
         metadata.distribution("nemo-skills")
     except metadata.PackageNotFoundError:

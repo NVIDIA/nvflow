@@ -7,20 +7,23 @@ Project-owned behavior is tested beside each maintained project under
 ## Running Tests
 
 ```bash
-# Complete platform and recipe suite
-uv run pytest
+# Platform and recipe suite, without the tests that need NeMo-Skills
+uv run pytest -m "not requires_nemo_skills"
+
+# Every NeMo test, in the finance project's environment, which installs NeMo-Skills
+uv run --project projects/finance --group ci pytest -m "requires_nemo or requires_nemo_skills"
 
 # Lightweight tests that do not require the NeMo dependency stack
 uv run pytest -m "not requires_nemo and not requires_nemo_skills"
 
 # Parallel execution
-uv run pytest -n auto
+uv run pytest -n auto -m "not requires_nemo_skills"
 
 # One test module
 uv run pytest tests/test_core.py
 
 # Run with coverage
-uv run pytest --cov=nvflow --cov-report=html
+uv run pytest --cov=nvflow --cov-report=html -m "not requires_nemo_skills"
 ```
 
 ## Test Structure
@@ -38,10 +41,6 @@ tests/
 projects/<name>/tests/           # Domain behavior owned by that project
 ```
 
-Project-environment tests use temporary caches and verify each project resolves
-without installing sibling projects. Normal unit tests disable transparent CLI
-handoff so in-process fakes remain deterministic.
-
 ## Writing Tests
 
 ### Unit Tests
@@ -58,8 +57,7 @@ def test_my_function():
 
 Tests requiring the installed NeMo-Run stack, or comparing against NeMo-Skills,
 use `requires_nemo`. Tests that plan or run work still needing NeMo-Skills, such as
-its deprecated generation API, which needs the `nemo-skills` extra, also use
-`requires_nemo_skills`:
+its deprecated generation API, also use `requires_nemo_skills`:
 
 ```python
 @pytest.mark.requires_nemo
@@ -67,10 +65,12 @@ def test_workflow_plan():
     ...
 ```
 
-`NVFLOW_TEST_UNINSTALLED=nemo_skills` makes importing NeMo-Skills fail, as in the
-default `execution` install; its package metadata stays visible. The `nemo` CI
-lane runs
-`-m "requires_nemo and not requires_nemo_skills"` that way too.
+The `nemo` CI lane runs `-m "requires_nemo and not requires_nemo_skills"` in
+NVFlow's own environment, which has no NeMo-Skills, then every test marked
+`requires_nemo` or `requires_nemo_skills` in the finance project's environment,
+from its lock, which still installs NeMo-Skills. To run the first pass in an environment that
+has NeMo-Skills, set `NVFLOW_TEST_UNINSTALLED=nemo_skills`, which makes importing
+it fail while its package metadata stays visible.
 
 Pytest uses strict marker validation. Add any new marker to `pyproject.toml`
 before using it.
@@ -106,11 +106,11 @@ def test_with_fixture(sample_data):
 Coverage identifies untested behavior but is not a substitute for contract,
 snapshot, and boundary assertions. View the generated report:
 ```bash
-uv run pytest
+uv run pytest -m "not requires_nemo_skills"
 # Open htmlcov/index.html in browser
 ```
 
 ## Continuous Integration
 
 CI separates lightweight and full-dependency lanes. Pre-commit runs formatting,
-linting, type checking, license checks, and dependency-policy validation.
+linting, type checking, and license checks.

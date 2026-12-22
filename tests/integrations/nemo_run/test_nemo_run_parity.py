@@ -14,7 +14,7 @@
 #
 """NVFlow's NeMo-Run tasks match what NeMo-Skills built under NVFlow's patches.
 
-Temporary: delete with the nemo-skills extra, once nothing submits through NeMo-Skills.
+Temporary: delete once nothing submits through NeMo-Skills.
 """
 
 from __future__ import annotations

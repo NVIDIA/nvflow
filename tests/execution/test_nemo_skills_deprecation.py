@@ -12,11 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-"""NVFlow's NeMo-Skills generation API is deprecated and needs the nemo-skills extra."""
+"""NVFlow's NeMo-Skills generation API is deprecated and needs NeMo-Skills in the project's environment."""
 
 from __future__ import annotations
 
 import importlib.util
+import re
 import sys
 import warnings
 from collections.abc import Callable
@@ -81,14 +82,20 @@ def test_generation_is_deprecated_in_favour_of_gym(
     assert plan.tasks
 
 
-def test_generation_without_the_extra_fails_at_plan_time_naming_it(
+INSTALL = re.escape(
+    "which needs NeMo-Skills in the project's environment "
+    "(from the root of an NVFlow checkout: uv run --project projects/<name> nvflow ...)"
+)
+
+
+def test_generation_without_nemo_skills_fails_at_plan_time_saying_where_to_get_it(
     nemo_skills_installed: Callable[[bool], None],
 ) -> None:
     nemo_skills_installed(False)
 
     with pytest.raises(
         ModuleNotFoundError,
-        match=rf"Stage 'generate' uses NVFlow's NeMo-Skills generation API, which needs the nemo-skills extra: install nvflow\[nemo-skills\], or {GYM}",
+        match=rf"Stage 'generate' uses NVFlow's NeMo-Skills generation API, {INSTALL}, or {GYM}",
     ):
         plan_generate(_context("generate"), "", **GENERATION)
 
@@ -121,7 +128,7 @@ SHIPPED = "the nemo_skills package NVFlow ships to its jobs"
         ("cp /data/nemo_skills/a.jsonl /outputs", {}, None),
     ],
 )
-def test_planned_work_needs_the_extra_only_where_nemo_skills_alone_runs_it(
+def test_planned_work_needs_nemo_skills_only_where_nemo_skills_alone_runs_it(
     nemo_skills_installed: Callable[[bool], None],
     command: str,
     keyword: dict[str, Any],
@@ -150,7 +157,7 @@ def test_planned_work_needs_the_extra_only_where_nemo_skills_alone_runs_it(
     else:
         [message] = deprecations
         assert f"Stage 'prepare' uses {feature}, which is deprecated" in message
-        with pytest.raises(ModuleNotFoundError, match=r"install nvflow\[nemo-skills\]"):
+        with pytest.raises(ModuleNotFoundError, match=INSTALL):
             plan()
 
 
@@ -168,7 +175,7 @@ def test_generation_is_checked_once_where_it_is_planned(
     assert [w for w in caught if w.category is FutureWarning] == []
 
 
-def test_the_nemo_skills_wrappers_name_the_extra_when_it_is_missing(
+def test_the_nemo_skills_wrappers_say_where_to_get_it_when_it_is_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from nvflow.integrations.nemo_skills import commands
@@ -177,7 +184,9 @@ def test_the_nemo_skills_wrappers_name_the_extra_when_it_is_missing(
         monkeypatch.setitem(sys.modules, name, None)
 
     for wrapper in (commands.generate, commands.run_cmd):
-        with pytest.raises(ModuleNotFoundError, match=r"install nvflow\[nemo-skills\]"):
+        with pytest.raises(
+            ModuleNotFoundError, match=re.escape("uv run --project projects/<name> nvflow")
+        ):
             wrapper(expname="answers")
 
 

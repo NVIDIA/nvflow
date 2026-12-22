@@ -25,7 +25,7 @@ from nvflow.cli.run_workflow import main
 PROJECT_ROOT = Path(__file__).parents[1]
 
 
-def test_python_entry_invokes_workflow_runner_without_cli_handoff(monkeypatch) -> None:
+def test_python_entry_invokes_workflow_runner_directly(monkeypatch) -> None:
     calls = []
 
     class FakeRunner:

@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-"""NVFlow imports without NeMo-Skills, which only its deprecated extra installs."""
+"""NVFlow imports without NeMo-Skills, which it no longer installs."""
 
 from __future__ import annotations
 

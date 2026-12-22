@@ -44,7 +44,6 @@ for _source_root in _PROJECT_SOURCE_ROOTS:
 os.environ["PYTHONPATH"] = os.pathsep.join(
     [*(str(path) for path in _PROJECT_SOURCE_ROOTS), os.environ.get("PYTHONPATH", "")]
 )
-os.environ.setdefault("NVFLOW_DISABLE_PROJECT_ENVIRONMENT", "1")
 os.environ.setdefault("SEC_IDENTITY_EMAIL", "nvflow-tests@example.com")
 os.environ.setdefault("SEC_IDENTITY_COMPANY", "NVFlow Tests")
 # Typer forces Rich terminal output when GITHUB_ACTIONS, FORCE_COLOR, or PY_COLORS is set,

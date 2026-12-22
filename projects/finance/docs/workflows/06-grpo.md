@@ -19,6 +19,9 @@ Further improve fine-tuned models using Group Relative Policy Optimization (GRPO
 
 ## Prerequisites
 
+- ✅ The finance project's environment: GRPO question validation still uses
+  NeMo-Skills, so from the NVFlow checkout root run these commands as
+  `uv run --project projects/finance nvflow ...`
 - ✅ Base model or SFT checkpoint accessible on cluster (Qwen3-4B for demo)
 - ✅ NeMo-RL container with NeMo-Gym (`nemo-rl` container)
 - ✅ GPU resources (16 GPUs / 2 nodes for equivalence demo, 32 GPUs / 4 nodes for finance SEC demo, 128 GPUs / 16 nodes for [production](#production-nemotron-3-nano-30b-a3b) training)

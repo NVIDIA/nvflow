@@ -8,6 +8,10 @@ Generate financial Q&A pairs by adapting seed questions to different companies a
 
 Before running this workflow, ensure you have:
 
+- ✅ **The finance project's environment**: this workflow still generates through
+  NeMo-Skills, so from the NVFlow checkout root run its commands as
+  `uv run --project projects/finance nvflow ...`
+
 - ✅ **SEC filings downloaded** ([Download SEC Filings](01-download-sec.md))
   - Required: `sec_metadata.parquet` and filing HTML files in `outputs/finance/demo/workflow-2-download-sec/step-0-download`
 

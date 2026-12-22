@@ -565,7 +565,7 @@ def test_package_contains_only_installed_sources_and_selected_project_subtree(
         sys.modules.pop("packaged_project", None)
 
 
-def test_bundles_carry_nemo_skills_only_with_the_extra(
+def test_bundles_carry_nemo_skills_only_when_it_is_installed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(project_packaging, "_nemo_skills_package_source", lambda: None)
@@ -595,7 +595,7 @@ def test_bundles_carry_nemo_skills_only_with_the_extra(
     assert not any(name.startswith("nemo_skills/") for name in archived | bundled)
 
 
-def test_without_the_extra_there_is_no_nemo_skills_to_bundle(
+def test_without_nemo_skills_installed_there_is_nothing_to_bundle(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def distribution(name: str) -> None:
@@ -618,6 +618,7 @@ def test_installed_package_source_requires_distribution(
         project_packaging._installed_package_source("nemo-skills", "nemo_skills")
 
 
+@pytest.mark.requires_nemo_skills
 def test_installed_nemo_skills_source_is_record_verified() -> None:
     source = project_packaging._installed_package_source("nemo-skills", "nemo_skills")
 

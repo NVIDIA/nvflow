@@ -23,13 +23,14 @@ import importlib
 from typing import Any
 
 from nvflow.execution.commands import ArgumentsContext, wrap_arguments
+from nvflow.execution.deprecation import NEMO_SKILLS_ENVIRONMENT
 from nvflow.execution.receipts import SubmissionCapture, capture_submissions, record_submission
 
 
 def generate(*args: Any, **kwargs: Any) -> Any:
     """Call only the NeMo-Skills generation leaf module.
 
-    Deprecated with NVFlow's NeMo-Skills generation API; needs the ``nemo-skills`` extra.
+    Deprecated with NVFlow's NeMo-Skills generation API; needs NeMo-Skills installed.
     """
     result = _nemo_skills_function("nemo_skills.pipeline.generate", "generate")(*args, **kwargs)
     _record_submission(kwargs, result)
@@ -37,7 +38,7 @@ def generate(*args: Any, **kwargs: Any) -> Any:
 
 
 def run_cmd(*args: Any, **kwargs: Any) -> Any:
-    """Call only the NeMo-Skills command leaf module; needs the ``nemo-skills`` extra."""
+    """Call only the NeMo-Skills command leaf module; needs NeMo-Skills installed."""
     result = _nemo_skills_function("nemo_skills.pipeline.run_cmd", "run_cmd")(*args, **kwargs)
     _record_submission(kwargs, result)
     return result
@@ -50,8 +51,7 @@ def _nemo_skills_function(module: str, name: str) -> Any:
         if (error.name or "").partition(".")[0] != "nemo_skills":
             raise
         raise ModuleNotFoundError(
-            f"{module} needs the nemo-skills extra: install nvflow[nemo-skills]",
-            name="nemo_skills",
+            f"{module} {NEMO_SKILLS_ENVIRONMENT}", name="nemo_skills"
         ) from error
 
 

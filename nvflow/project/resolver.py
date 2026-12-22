@@ -239,10 +239,7 @@ class ProjectResolver:
 
     def _reject_nested_manifests(self, root: Path, selected: Path) -> None:
         nested = sorted(
-            path
-            for filename in _MANIFEST_FILENAMES
-            for path in root.rglob(filename)
-            if path.resolve() != selected.resolve()
+            path for path in _manifests_below(root) if path.resolve() != selected.resolve()
         )
         if nested:
             raise ProjectResolutionError(
@@ -254,6 +251,15 @@ class ProjectResolver:
         if root == (self.reference_root / project_identity).resolve():
             return ProjectOrigin.REFERENCE
         return ProjectOrigin.EXTERNAL
+
+
+def _manifests_below(root: Path) -> list[Path]:
+    """Return the manifests under *root*, outside hidden directories such as its ``.venv``."""
+    manifests: list[Path] = []
+    for directory, subdirectories, files in os.walk(root):
+        subdirectories[:] = [name for name in subdirectories if not name.startswith(".")]
+        manifests.extend(Path(directory) / name for name in _MANIFEST_FILENAMES if name in files)
+    return manifests
 
 
 def _manifest_in(root: Path) -> Path:

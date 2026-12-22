@@ -15,7 +15,7 @@
 """NVFlow's server commands and install guard match the NeMo-Skills ones they replaced,
 and NeMo-Skills' own servers still plan as services.
 
-Temporary: delete with the nemo-skills extra, once nothing submits through NeMo-Skills.
+Temporary: delete once nothing submits through NeMo-Skills.
 """
 
 from __future__ import annotations

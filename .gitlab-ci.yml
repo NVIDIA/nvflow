@@ -51,8 +51,9 @@ lint:
     - *install-uv
   script:
     - uv lock --check
+    - for project in finance hopchain starter; do uv lock --check --project "projects/$project"; done
     # Install only the lockfile's lint group. Its hooks manage their own isolated
-    # environments, so resolving the full NeMo/Torch stack adds no coverage.
+    # environments, so installing NVFlow's runtime stack adds no coverage.
     - uv sync --locked --only-group lint
     - uv run --no-sync pre-commit run --all-files
   cache:

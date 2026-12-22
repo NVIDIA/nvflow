@@ -42,12 +42,6 @@ def _target_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("NVFLOW_CONFIG_DIR", str(tmp_path))
 
 
-@pytest.fixture(autouse=True)
-def _execution_stack(monkeypatch: pytest.MonkeyPatch) -> None:
-    # CI lanes without NeMo-Skills must not hand status off to a real environment.
-    monkeypatch.setattr(cli, "_execution_stack_installed", lambda: True)
-
-
 def _normalized_output(result) -> str:
     return " ".join(result.output.split())
 
@@ -141,53 +135,6 @@ def test_status_says_when_nothing_is_queued(
     assert "No queued or running jobs on test-cluster." in _normalized_output(result)
 
 
-def test_status_continues_in_the_working_projects_environment(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    handed_off: list[str] = []
-
-    class Engine:
-        def active_jobs(self, _target):
-            return JobListing()
-
-    monkeypatch.chdir(STARTER_ROOT / "workflows")
-    monkeypatch.setattr(
-        cli, "_handoff_project", lambda context: handed_off.append(context.identity)
-    )
-    monkeypatch.setattr(cli, "engine_for", lambda _target: Engine())
-
-    result = CliRunner().invoke(cli.app, ["status", "--cluster", "test-cluster"])
-
-    assert result.exit_code == 0, result.output
-    assert handed_off == ["starter"]
-
-
-@pytest.mark.parametrize(("stack_installed", "expected"), [(False, ["starter"]), (True, [])])
-def test_status_outside_a_project_borrows_the_starter_environment_only_without_the_stack(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    stack_installed: bool,
-    expected: list[str],
-) -> None:
-    handed_off: list[str] = []
-
-    class Engine:
-        def active_jobs(self, _target):
-            return JobListing()
-
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(cli, "_execution_stack_installed", lambda: stack_installed)
-    monkeypatch.setattr(
-        cli, "_handoff_project", lambda context: handed_off.append(context.identity)
-    )
-    monkeypatch.setattr(cli, "engine_for", lambda _target: Engine())
-
-    result = CliRunner().invoke(cli.app, ["status", "--cluster", "test-cluster"])
-
-    assert result.exit_code == 0, result.output
-    assert handed_off == expected
-
-
 _LABELED = ActiveJob(
     "101",
     "answer-0",
@@ -229,7 +176,6 @@ def _status(
             return JobListing(jobs)
 
     monkeypatch.setattr(cli, "engine_for", lambda _target: Engine())
-    monkeypatch.setattr(cli, "_handoff_project", lambda _context: None)
     return CliRunner().invoke(cli.app, ["status", "--cluster", "test-cluster", *arguments])
 
 
@@ -444,7 +390,6 @@ def test_top_level_help_follows_workflow_lifecycle_order() -> None:
         "list-projects",
         "list-recipes",
         "list-workflows",
-        "sync-project",
         "list-stages",
         "list-environments",
         "list-stage-types",
@@ -526,7 +471,6 @@ def test_cli_selection_options_are_consistent() -> None:
         "list-projects",
         "list-recipes",
         "list-workflows",
-        "sync-project",
         "list-stages",
         "list-environments",
         "stage-info",
@@ -580,7 +524,6 @@ def test_common_short_options_are_available_consistently() -> None:
         assert result.exit_code == 0, f"{command}\n{result.output}"
 
     option_help = {
-        "sync-project": ("-p", "-a", "-u"),
         "plan": ("-w", "-c", "-e", "-f", "-l", "-v", "-d"),
         "run": ("-w", "-c", "-e", "-a"),
         "show-config": ("-w", "-c", "-V"),
@@ -589,98 +532,6 @@ def test_common_short_options_are_available_consistently() -> None:
     for command, aliases in option_help.items():
         output = runner.invoke(cli.app, [command, "-h"]).output
         assert all(alias in output for alias in aliases)
-
-
-def test_sync_project_prewarms_selected_environment(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls = []
-
-    class FakeManager:
-        def __init__(self, *, status):
-            calls.append(("status", status))
-
-        def ensure(self, context, *, upgrade=False):
-            calls.append(("ensure", context.identity, upgrade))
-            return type("Environment", (), {"root": tmp_path / context.identity})()
-
-    monkeypatch.setattr(
-        cli,
-        "_project_environment_manager",
-        lambda *, status: FakeManager(status=status),
-    )
-
-    result = CliRunner().invoke(cli.app, ["sync-project", "--project", "starter"])
-
-    assert result.exit_code == 0, result.output
-    assert ("ensure", "starter", False) in calls
-    assert "Full project execution environment ready: starter" in result.output
-
-
-def test_sync_project_skips_config_only_projects(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    project = tmp_path / "config-only"
-    project.mkdir()
-    (project / "project.yaml").write_text(
-        "manifest_version: 1\nproject: config-only\n",
-        encoding="utf-8",
-    )
-    monkeypatch.delenv("NVFLOW_DISABLE_PROJECT_ENVIRONMENT", raising=False)
-    monkeypatch.setattr(
-        cli,
-        "_project_environment_manager",
-        lambda **_kwargs: pytest.fail("config-only project created an environment"),
-    )
-    monkeypatch.setattr(
-        "nvflow.cli.project_environment.ProjectEnvironmentManager",
-        lambda **_kwargs: pytest.fail("config-only project created an environment"),
-    )
-
-    result = CliRunner().invoke(
-        cli.app,
-        ["sync-project", "--project-dir", str(project)],
-    )
-
-    assert result.exit_code == 0, result.output
-    assert "No project environment required: config-only" in result.output
-
-
-def test_sync_project_prepares_yaml_only_project_with_pyproject(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    project = tmp_path / "shared-only"
-    project.mkdir()
-    (project / "project.yaml").write_text(
-        "manifest_version: 1\nproject: shared-only\n",
-        encoding="utf-8",
-    )
-    (project / "pyproject.toml").write_text("[project]\nname='shared-only'\nversion='0'\n")
-    calls = []
-
-    class FakeManager:
-        def __init__(self, *, status):
-            del status
-
-        def ensure(self, context, *, upgrade=False):
-            calls.append((context.identity, upgrade))
-            return type("Environment", (), {"root": tmp_path / "environment"})()
-
-    monkeypatch.setattr(
-        cli,
-        "_project_environment_manager",
-        lambda *, status: FakeManager(status=status),
-    )
-    result = CliRunner().invoke(
-        cli.app,
-        ["sync-project", "--project-dir", str(project)],
-    )
-
-    assert result.exit_code == 0, result.output
-    assert calls == [("shared-only", False)]
 
 
 def test_list_stages_requires_explicit_workflow() -> None:
@@ -735,93 +586,6 @@ def test_dynamic_model_stage_expansion_is_silent() -> None:
     assert result.exit_code == 0, result.output
     assert "qwen3-4b" in result.output
     assert "Expanded" not in result.output
-
-
-def test_sync_project_check_and_upgrade_modes(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls = []
-
-    class FakeManager:
-        def check(self, context):
-            calls.append(("check", context.identity))
-            return None
-
-        def ensure(self, context, *, upgrade=False):
-            calls.append(("ensure", context.identity, upgrade))
-            return type("Environment", (), {"root": tmp_path / context.identity})()
-
-    manager = FakeManager()
-    monkeypatch.setattr(cli, "_project_environment_manager", lambda **_kwargs: manager)
-
-    checked = CliRunner().invoke(
-        cli.app,
-        ["sync-project", "--project", "starter", "--check"],
-    )
-    upgraded = CliRunner().invoke(
-        cli.app,
-        ["sync-project", "--project", "starter", "--upgrade"],
-    )
-
-    assert checked.exit_code == 1
-    assert "Full project execution environment is not ready: starter" in checked.output
-    assert upgraded.exit_code == 0, upgraded.output
-    assert calls == [("check", "starter"), ("ensure", "starter", True)]
-
-
-@pytest.mark.parametrize(
-    "arguments",
-    [
-        ["list-projects"],
-        ["list-recipes", "--project", "finance"],
-        ["list-workflows", "--project", "starter"],
-        ["list-stages", "--workflow", "starter:generate"],
-        ["show-config", "--workflow", "starter:generate"],
-        ["plan-recipe", "finance:quickstart"],
-    ],
-)
-def test_structural_commands_do_not_prepare_project_environments(
-    arguments: list[str],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.delenv("NVFLOW_DISABLE_PROJECT_ENVIRONMENT", raising=False)
-    monkeypatch.setattr(
-        cli,
-        "_project_environment_manager",
-        lambda **_kwargs: pytest.fail("structural command prepared a project environment"),
-    )
-    monkeypatch.setattr(
-        cli,
-        "_handoff_project",
-        lambda *_args, **_kwargs: pytest.fail(
-            "structural command handed off to a project environment"
-        ),
-    )
-
-    result = CliRunner().invoke(cli.app, arguments)
-
-    assert result.exit_code == 0, result.output
-
-
-def test_semantic_validation_hands_off_selected_project(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    contexts = []
-    monkeypatch.delenv("NVFLOW_DISABLE_PROJECT_ENVIRONMENT", raising=False)
-    monkeypatch.setattr(
-        cli,
-        "_handoff_project",
-        lambda context: contexts.append(context),
-    )
-
-    result = CliRunner().invoke(
-        cli.app,
-        ["validate", "--workflow", "starter:generate"],
-    )
-
-    assert result.exit_code == 0, result.output
-    assert [context.identity for context in contexts] == ["starter"]
 
 
 def test_validation_does_not_compute_submission_provenance(

@@ -149,8 +149,8 @@ scripts/run_ci_test_lane.sh minimal
 uv run pytest tests/test_core.py
 uv run pytest -m "not requires_nemo and not requires_nemo_skills"
 
-# Inspect a workflow's launch plan without submitting
-uv run nvflow plan --workflow starter:generate --cluster <cluster-config>
+# Inspect a workflow's launch plan without submitting, in its project's environment
+uv run --project projects/starter nvflow plan --workflow starter:generate --cluster <cluster-config>
 ```
 
 ## Where code and tests go
@@ -180,15 +180,18 @@ uv run nvflow plan --workflow starter:generate --cluster <cluster-config>
 ## Pre-commit hooks
 
 Notable hooks are `check-license-headers`, `check-internal-references` (only public `nvidia.com` hosts; extend its
-allowlist when you add a link to another public one),
-`check-project-environment-policy` (the bundled project-environment policy must match the root uv policy), `ruff`,
-`ruff-format`, and `mypy`. `check-dco` runs on each commit message. Hooks that modify files make the first run fail;
+allowlist when you add a link to another public one), `ruff`, `ruff-format`, and `mypy`. `check-dco` runs on each commit message. Hooks that modify files make the first run fail;
 stage the changes and run again.
 
 ## Dependencies
 
 - Runtime and CI tooling dependencies share one `uv.lock`. Prefer a narrow update with
   `uv lock --upgrade-package <package>`, then `uv lock --check`, and commit `pyproject.toml` and `uv.lock` together.
+- Each project in `projects/` has its own `uv.lock`, for this checkout's NVFlow; relock them with
+  `uv lock --project projects/<name>` when NVFlow's dependencies, extras or dependency groups change. uv applies overrides and constraints only from
+  the project it installs, so each project repeats NVFlow's; tests check that they match.
+- NeMo-Skills is not an NVFlow dependency. The projects whose workflows still need it declare it, with the overrides it
+  needs, until those workflows move to NeMo Gym.
 - An update must add no fixable HIGH or CRITICAL vulnerabilities. CI does not scan PRs, only `main` weekly and each
   release, so run the scan yourself:
   `trivy fs --scanners vuln --include-dev-deps --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 .`

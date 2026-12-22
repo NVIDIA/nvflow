@@ -76,8 +76,7 @@ NVFlow's GRPO workflows train with, so training installs nothing at runtime.
 
 | Build Arg | Default | Where to find the right value |
 |-----------|---------|-------------------------------|
-| `NEMO_SKILLS_COMMIT` | `bcf059af55c20a89f797724598f9908d126153e6` | Generated in `Dockerfile.nemo-skills` from the root `pyproject.toml` nemo-skills pin |
-| `NVFLOW_PREWARM_PROJECTS` (nvflow-client) | `all` | Release images discover and bake every project; use a space-separated subset only for development images |
+| `NEMO_SKILLS_COMMIT` | `bcf059af55c20a89f797724598f9908d126153e6` | The nemo-skills pin in each `projects/*/pyproject.toml`; `tests/test_dependency_platforms.py` checks they match |
 | `VLLM_0320_COMMIT` | `5df63a7203cdb9328d824a27b682e77c7b9928be` | [`docker-bake.hcl`](../docker-bake.hcl) |
 | `VLLM_WHEEL_SHA256_AMD64` / `_ARM64` (vllm) | per vLLM version | SHA-256 of `https://wheels.vllm.ai/<commit>/vllm-<version>-cp38-abi3-manylinux_2_28_<arch>.whl`; set in [`docker-bake.hcl`](../docker-bake.hcl) |
 | `FLASHINFER_VERSION` (vllm) | `0.7.0.post1` | The `FLASHINFER_VERSION` in vLLM's own `docker/Dockerfile` for that release; must match the lock's `flashinfer-python` |

@@ -94,11 +94,16 @@ def test_only_the_first_step_waits_on_other_experiments() -> None:
 @pytest.mark.parametrize(
     ("missing", "message"),
     [
-        ("nemo_skills", "Experiment old-stage was submitted through NeMo-Skills; reading it needs"),
+        (
+            "nemo_skills",
+            r"Experiment old-stage was submitted through NeMo-Skills; reading it needs "
+            r"NeMo-Skills in the project's environment \(from the root of an NVFlow checkout: "
+            r"uv run --project projects/<name> nvflow \.\.\.\)",
+        ),
         ("other_package", "No module named 'other_package'"),
     ],
 )
-def test_reading_an_experiment_nemo_skills_submitted_names_the_extra(
+def test_reading_an_experiment_nemo_skills_submitted_says_where_to_get_it(
     monkeypatch: pytest.MonkeyPatch, missing: str, message: str
 ) -> None:
     import nemo_run as run

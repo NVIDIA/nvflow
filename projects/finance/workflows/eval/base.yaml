@@ -8,7 +8,7 @@
 # Each runnable sibling inherits it, declares its own `models:` bodies, scopes
 # `environments:` to the benchmarks it wants, and lists `pipeline_stages`:
 #   baselines.yaml -- the full matrix, hosted judge; add models here
-#   demo.yaml      -- three small models, NeMo-Skills-managed judge, no QA API key
+#   demo.yaml      -- three small models, NVFlow-managed judge, no QA API key
 #   smoke.yaml     -- one model, one benchmark, two repeats
 #
 # The runner expands each model into an M models x N benchmarks matrix of Slurm
@@ -53,7 +53,7 @@ gym_path: "/opt/nemo-gym"
 eval_data_root: ${data_root}/step-1-eval-data
 # Expose the preinstalled Gym CLI only. This command is also forwarded to
 # CPU-only preparation jobs, so it must not build local model environments.
-# Policy vLLM services are launched separately through NeMo-Skills.
+# Policy vLLM services are launched separately through NVFlow.
 installation_command: &gym_install |-
   export PATH=/opt/nemo_gym_venv/bin:$PATH
 # One hosted judge for every benchmark here but fabv21, bfb and

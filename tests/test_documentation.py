@@ -37,6 +37,13 @@ from nvflow.cli.main import app
 
 PROJECT_ROOT = Path(__file__).parents[1]
 STARTER_ROOT = PROJECT_ROOT / "projects" / "starter"
+
+
+def _repository_files(root: Path, pattern: str) -> list[Path]:
+    """Return the files under *root* matching *pattern*, outside projects' own environments."""
+    return [path for path in root.rglob(pattern) if ".venv" not in path.parts]
+
+
 _LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
 _PYTHON_FENCE_RE = re.compile(r"```python[^\n]*\n(.*?)```", re.DOTALL)
 _FENCE_RE = re.compile(r"```(?:bash|sh|shell)[^\n]*\n(.*?)```", re.DOTALL)
@@ -132,8 +139,8 @@ def _markdown_files() -> list[Path]:
         PROJECT_ROOT / "dockerfiles",
         PROJECT_ROOT / "scripts",
     ):
-        files.update(root.rglob("*.md"))
-        files.update(root.rglob("*.mmd"))
+        files.update(_repository_files(root, "*.md"))
+        files.update(_repository_files(root, "*.mmd"))
     return sorted(path for path in files if path.is_file())
 
 
@@ -262,7 +269,7 @@ def _documented_commands() -> list[tuple[Path, str, bool]]:
 
 def _yaml_comment_commands() -> list[tuple[Path, str]]:
     commands = []
-    for path in sorted((PROJECT_ROOT / "projects").rglob("*.yaml")):
+    for path in sorted(_repository_files(PROJECT_ROOT / "projects", "*.yaml")):
         commands.extend(_yaml_comment_commands_from(path))
     return commands
 
@@ -418,16 +425,21 @@ def test_project_starter_environment_contract_is_consistent() -> None:
     assert manifest["description"] == "Minimal runnable NVFlow project starter"
     assert "workflow_order" not in manifest
     assert "recipes" not in manifest
-    assert set(project["tool"]["uv"]) == {"sources"}
-    assert set(project["tool"]["uv"]["sources"]) == {"nvflow"}
-    assert not (STARTER_ROOT / "uv.lock").exists()
+    assert set(project["tool"]["uv"]) == {
+        "override-dependencies",
+        "constraint-dependencies",
+        "index",
+        "sources",
+    }
+    assert set(project["tool"]["uv"]["sources"]) == {"nvflow", "torch"}
+    assert (STARTER_ROOT / "uv.lock").is_file()
 
     guide = (PROJECT_ROOT / "docs" / "getting-started" / "creating-a-project.md").read_text(
         encoding="utf-8"
     )
     assert "uv sync" in guide
-    assert "lightweight `nvflow` bootstrap" in guide
-    assert "uv run nvflow sync-project" in guide
+    assert "`nvflow`\nthen runs in that environment and installs nothing itself" in guide
+    assert "sync-project" not in guide
     assert "Worker dependencies remain in worker images" in guide
     assert "## Run the starter before customizing it" in guide
     assert guide.index("## Run the starter before customizing it") < guide.index(
@@ -559,8 +571,8 @@ def test_docs_do_not_pass_project_uris_as_cli_config_paths() -> None:
                 failures.append(f"{path.relative_to(PROJECT_ROOT)}:{line_number}")
 
     yaml_files: set[Path] = set()
-    yaml_files.update((PROJECT_ROOT / "projects").rglob("*.yaml"))
-    yaml_files.update((PROJECT_ROOT / "projects").rglob("*.yml"))
+    yaml_files.update(_repository_files(PROJECT_ROOT / "projects", "*.yaml"))
+    yaml_files.update(_repository_files(PROJECT_ROOT / "projects", "*.yml"))
     for path in sorted(yaml_files):
         for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if line.lstrip().startswith("#") and _PROJECT_CONFIG_RE.search(line):
@@ -628,7 +640,7 @@ def test_runtime_sources_do_not_use_removed_project_contracts() -> None:
         "nemo_skills.pipeline.cli",
     )
     for root in (PROJECT_ROOT / "nvflow", PROJECT_ROOT / "projects", PROJECT_ROOT / "scripts"):
-        for path in root.rglob("*"):
+        for path in _repository_files(root, "*"):
             if path.suffix not in {".py", ".sh", ".yaml", ".yml", ".md", ".txt"}:
                 continue
             text = path.read_text(encoding="utf-8")

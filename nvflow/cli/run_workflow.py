@@ -25,10 +25,7 @@ from nvflow.cli.workflow_selection import require_workflow
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description=(
-            "Run an NVFlow workflow in the current Python interpreter. "
-            "Use nvflow for automatic project-environment isolation."
-        )
+        description="Run an NVFlow workflow in the current Python interpreter."
     )
     parser.add_argument("stages", nargs="*", help="Stage name(s) to run")
     selection = parser.add_mutually_exclusive_group(required=True)

@@ -18,7 +18,7 @@ them.
 ## Prerequisites
 
 - A Slurm login node with pyxis/enroot and an NVFlow checkout after
-  `uv sync --extra ray`, for `clusters.py`. Run `nvflow` there, or from a
+  `uv sync`, for `clusters.py`. Run `nvflow` there, or from a
   workstation whose Ray target has your Slurm target's `ssh_tunnel` block.
 - Staged `.sqsh` images under the Slurm target's `containers` for every routed
   role.

@@ -12,10 +12,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-"""Planned work that still needs NeMo-Skills, which only the deprecated extra installs.
+"""Planned work that still needs NeMo-Skills, which NVFlow no longer installs.
 
-Such work keeps running while the ``nemo-skills`` extra is installed, with a
-warning; without it, planning fails before anything is submitted.
+Such work keeps running, with a warning, where the project's environment installs
+NeMo-Skills; without it, planning fails before anything is submitted.
 """
 
 from __future__ import annotations
@@ -50,6 +50,11 @@ NEMO_SKILLS_COMMAND_DEFAULTS: dict[str, Any] = {
     "with_sandbox": False,
 }
 """The ``run_cmd`` options only NeMo-Skills implements, at the values that leave them unused."""
+
+NEMO_SKILLS_ENVIRONMENT = (
+    "needs NeMo-Skills in the project's environment "
+    "(from the root of an NVFlow checkout: uv run --project projects/<name> nvflow ...)"
+)
 
 GYM_GENERATION = (
     "generate with NeMo Gym instead (nvflow.integrations.nemo_gym.generation, as "
@@ -87,8 +92,7 @@ def deprecated_nemo_skills_use(stage: str, feature: str, remedy: str = GYM_GENER
         installed = False
     if not installed:
         raise ModuleNotFoundError(
-            f"Stage {stage!r} uses {feature}, which needs the nemo-skills extra: install "
-            f"nvflow[nemo-skills], or {remedy}",
+            f"Stage {stage!r} uses {feature}, which {NEMO_SKILLS_ENVIRONMENT}, or {remedy}",
             name="nemo_skills",
         )
     warnings.warn(

@@ -23,7 +23,7 @@
 # How each model is served lives in eval_presets.yaml.
 # ============================================================================
 
-# NVFlow/NeMo-Skills-managed policy and judge defaults come from here.
+# NVFlow-managed policy and judge defaults come from here.
 _base_: embedded.yaml
 workflow:
   name: "eval"

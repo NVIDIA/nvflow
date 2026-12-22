@@ -126,6 +126,29 @@ def test_resolver_rejects_nested_manifests(tmp_path: Path) -> None:
         ProjectResolver().resolve(workflow)
 
 
+def test_resolver_skips_the_projects_own_environment_when_rejecting_nested_manifests(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "project.yaml").write_text(
+        "manifest_version: 1\nproject: outer\n", encoding="utf-8"
+    )
+    installed = tmp_path / ".venv" / "lib" / "site-packages" / "example"
+    installed.mkdir(parents=True)
+    (installed / "project.yaml").write_text("unrelated: true\n", encoding="utf-8")
+    workflow = tmp_path / "workflows" / "noop.yaml"
+    workflow.parent.mkdir()
+    workflow.write_text("{}\n", encoding="utf-8")
+
+    assert ProjectResolver().resolve(workflow).identity == "outer"
+
+    (tmp_path / "nested").mkdir()
+    (tmp_path / "nested" / "project.yml").write_text(
+        "manifest_version: 1\nproject: inner\n", encoding="utf-8"
+    )
+    with pytest.raises(ProjectManifestError, match="contains nested manifest"):
+        ProjectResolver().resolve(workflow)
+
+
 def test_project_uri_rejects_symlink_escape(tmp_path: Path) -> None:
     bundle = tmp_path / "bundle"
     workflows = bundle / "workflows"

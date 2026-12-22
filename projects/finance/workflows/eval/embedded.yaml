@@ -21,7 +21,7 @@ workflow:
   name: "eval"
   type: "evaluation"
   description: "Embedded checkpoint evaluation defaults"
-# NVFlow deploys both roles through NeMo-Skills-managed vLLM services.
+# NVFlow deploys both roles as its own vLLM services.
 # Co-scheduled with the rollout on its own GPUs: num_gpus must stay > 0, since
 # zeroing it does not fall back to the hosted endpoint.
 .judge_gptoss120b: &judge_gptoss120b

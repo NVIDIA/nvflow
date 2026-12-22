@@ -36,10 +36,9 @@ A project is a self-contained application bundle that owns:
 
 Maintained projects and the copyable starter live under `projects/`. The same
 contract supports a project in another Git repository or as a submodule.
-The root NVFlow installation does not absorb project dependencies. A copied
-project can `uv sync` a lightweight local bootstrap, while commands that import
-project Python transparently prepare one full cached environment for that
-project; all of its recipes and workflows share it.
+The root NVFlow installation does not absorb project dependencies. Each project
+has its own environment, created from its own `uv.lock` by `uv sync` or
+`uv run --project`; all of its recipes and workflows share it.
 
 ### Operator
 

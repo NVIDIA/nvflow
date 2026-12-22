@@ -21,11 +21,10 @@ project.
 See [`INSTALL.md`](../../INSTALL.md) for shared setup, then
 [Slurm execution](../../docs/slurm/README.md) or
 [Ray execution](../../docs/ray/README.md) for your target.
-When this project lives externally, `uv sync` installs its lightweight `nvflow`
-bootstrap. The first semantic command may pause while preparing the full
-isolated finance environment in the NVFlow cache; later commands reuse it. In
-the NVFlow checkout, use the root launcher instead of creating a second project
-bootstrap.
+Run finance workflows in this project's environment: from the NVFlow checkout
+root, `uv run --project projects/finance nvflow ...`, which creates it from
+`uv.lock` on first use. Its SDG, SFT, GRPO and VALS workflows still use
+NeMo-Skills, which the environment installs.
 `pyproject.toml` keeps launcher dependencies minimal; its `worker` extra records
 finance utility dependencies that belong in compatible worker images.
 

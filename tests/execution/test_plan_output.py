@@ -404,7 +404,7 @@ if "nemo_skills.pipeline" in sys.modules:
     assert completed.returncode == 0, completed.stdout + completed.stderr
 
 
-def test_planning_the_starter_without_nemo_skills_names_the_extra() -> None:
+def test_planning_the_starter_without_nemo_skills_says_where_to_get_it() -> None:
     script = """
 import sys
 sys.modules["nemo_skills"] = None
@@ -429,7 +429,7 @@ print(result.output)
     assert completed.returncode == 0, completed.stderr
     exit_code, _, output = completed.stdout.partition("\n")
     assert exit_code != "0"
-    assert "needs the nemo-skills extra" in output
+    assert "uv run --project projects/<name> nvflow" in " ".join(output.split())
 
 
 @pytest.mark.requires_nemo

@@ -16,11 +16,7 @@ This release's images, NeMo-RL main at `e96fe9e` and NeMo-Gym main at
 - Python `>=3.13.14,<3.14` (`3.13.14` in CI and release images)
 - Ray `2.58.0` exactly on the launcher and every supplied cluster
 
-Install the Ray launcher client with:
-
-```bash
-uv sync --extra ray
-```
+`uv sync` installs the Ray launcher client with NVFlow.
 
 Every cluster head and worker must use the same Ray version. The operator must
 also export `NVFLOW_IMAGE_ID` on every head and worker, set to exactly the
@@ -49,7 +45,7 @@ endpoint and the artifact root:
 From the NVFlow repository on the launcher:
 
 ```bash
-uv sync --extra ray
+uv sync
 uv run python -c \
   'import platform, ray; print(platform.python_version(), ray.__version__)'
 ```
@@ -176,7 +172,7 @@ cluster.
 
 ```bash
 # 1. Load the target and check its routes; a static plan contacts no cluster
-uv run nvflow plan --workflow starter:generate --cluster starter_ray
+uv run --project projects/starter nvflow plan --workflow starter:generate --cluster starter_ray
 
 # 2. Reach every Jobs endpoint
 uv run nvflow status --cluster starter_ray
@@ -361,9 +357,9 @@ cluster for roles it does not select.
 
 ## Execution and ownership
 
-The launcher uploads a deterministic bundle containing NVFlow, the installed
-NeMo-Skills package, and the selected project, then submits one controller Ray
-Job to the declared control cluster.
+The launcher uploads a deterministic bundle containing NVFlow, NeMo-Skills when
+the launcher has it installed, and the selected project, then submits one
+controller Ray Job to the declared control cluster.
 Final Ray Jobs upload archives are capped at 95 MiB, below Ray's 100 MiB
 dashboard HTTP request limit. Models, datasets, checkpoints, and installed
 dependencies therefore remain image/shared-storage concerns.

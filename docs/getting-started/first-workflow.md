@@ -39,8 +39,6 @@ uv run nvflow validate \
 
 Workflow validation checks project-owned resources, stage implementation bindings,
 configuration, and stage dependencies without submitting work.
-On first use, NVFlow prepares the starter's isolated launcher environment in
-the user cache and transparently continues this command.
 
 ## 3. Inspect the effective configuration
 
@@ -55,8 +53,13 @@ conventionally named credentials are redacted from display output.
 
 ## 4. Build a plan
 
+The starter's example stage still generates through NeMo-Skills, so plan and run
+it in the starter's environment, which the first such command creates from the
+starter's lock. In a copied project, plain `uv run nvflow ...` in its directory
+already uses that environment.
+
 ```bash
-uv run nvflow plan \
+uv run --project projects/starter nvflow plan \
   --workflow starter:generate \
   --cluster my_cluster
 ```
@@ -79,7 +82,7 @@ Resolve any uninspectable stage or target configuration error before running.
 ## 5. Submit
 
 ```bash
-uv run nvflow run --all \
+uv run --project projects/starter nvflow run --all \
   --workflow starter:generate \
   --cluster my_cluster
 ```
@@ -87,7 +90,8 @@ uv run nvflow run --all \
 On Slurm, `run --all` first performs live-equivalent planning; on Ray, it plans
 statically and the workload scripts skip completed work on the clusters. It then
 packages the platform and selected project and submits it: Slurm jobs through
-NeMo-Skills and NeMo-Run, or one controller Job on Ray. Progress, warnings, and
+NeMo-Run, except the starter's deprecated generation, which still goes through
+NeMo-Skills, or one controller Job on Ray. Progress, warnings, and
 errors are written to stderr; the command intentionally leaves stdout empty. The
 Python API exposes the in-process submission receipt. On Ray, `run` returns once the
 controller is submitted; follow the run with
@@ -105,7 +109,7 @@ JSONL output row.
 ## Run one stage
 
 ```bash
-uv run nvflow run generate_answer \
+uv run --project projects/starter nvflow run generate_answer \
   --workflow starter:generate \
   --cluster my_cluster
 ```

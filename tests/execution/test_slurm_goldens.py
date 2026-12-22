@@ -461,7 +461,7 @@ def _normalize(
     # NeMo-Skills generation picks a random port per server; its client gets the same one.
     for port in server_ports:
         text = re.sub(rf"\b{port}\b", "<SERVER_PORT>", text)
-    text = re.sub(r"(?<=_)1[6-9]\d{8}\b", "<TS>", text)
+    text = re.sub(r"(?<=_)1[6-9]\d{8}(?:\d{9})?\b", "<TS>", text)
     text = UUID.sub("<UUID>", text)
     text = re.sub(r"NEMO_SKILLS_SANDBOX_PORT=\d+", "NEMO_SKILLS_SANDBOX_PORT=<PORT>", text)
     text = re.sub(r"sha256:[0-9a-f]{64}", "sha256:<DIGEST>", text)

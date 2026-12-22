@@ -93,7 +93,7 @@ def experiment_handles(
     Finished jobs are left out unless *ignore_finished* is false. Status is read
     once per experiment, as it does not change while a submission waits on it.
     Experiments NeMo-Skills submitted, before NVFlow submitted its own, name
-    NeMo-Skills classes, so reading them needs the ``nemo-skills`` extra.
+    NeMo-Skills classes, so reading them needs NeMo-Skills installed.
     """
     import nemo_run as run
     from torchx.specs.api import AppState
@@ -116,9 +116,11 @@ def experiment_handles(
     except ModuleNotFoundError as error:
         if not _missing_nemo_skills(error):
             raise
+        from nvflow.execution.deprecation import NEMO_SKILLS_ENVIRONMENT
+
         raise ModuleNotFoundError(
-            f"Experiment {expname} was submitted through NeMo-Skills; reading it needs the "
-            "nemo-skills extra: install nvflow[nemo-skills]",
+            f"Experiment {expname} was submitted through NeMo-Skills; reading it "
+            f"{NEMO_SKILLS_ENVIRONMENT}",
             name="nemo_skills",
         ) from error
 

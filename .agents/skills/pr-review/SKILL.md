@@ -72,8 +72,7 @@ How you think:
 - The platform and project boundary. The platform never imports or depends on
   a concrete project, and shared packages encode no project policy. Project
   code is trusted only after explicit selection and structural checks:
-  discovery and listing must not import project stage code or build a full
-  project environment.
+  discovery and listing must not import project stage code.
 - Engine isolation. The Slurm and Ray engines never import or fall back to
   each other, and stages contain no backend detection. A stage may shape
   resources from `PlanningContext.engine` and `target_gpus_per_node` only.
@@ -89,11 +88,14 @@ How you think:
   interpolation (`${oc.env:...}`, `project://` URIs), merge order, and
   defaults. CLI planning and execution always require `--cluster`; nothing
   infers a target from workflow YAML.
-- Dependency hygiene. Platform runtime dependencies stay minimal. Optional
-  stacks (Ray, the NeMo execution stack) stay behind their extras and lazy
-  imports so the default path imports without them. Project launcher
-  dependencies stay in the project's environment. `pyproject.toml` and
-  `uv.lock` change together.
+- Dependency hygiene. Platform runtime dependencies stay minimal: NVFlow
+  installs only what planning and submitting need, and `nvflow` never installs
+  anything itself. NeMo-Skills stays out of NVFlow's dependencies; the
+  projects whose workflows still need it declare it. NeMo-Run and Ray are
+  imported lazily, so workers and structural loading import without them.
+  Project launcher dependencies stay in the project's environment. A
+  `pyproject.toml` and its `uv.lock` change together, and a project repeats
+  NVFlow's overrides and constraints.
 - Operability. When a job, merge task, or controller fails, does the operator
   get a clear error and enough state to resume, or a silent hang or a
   half-written output that looks complete?

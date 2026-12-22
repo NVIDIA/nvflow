@@ -14,38 +14,43 @@ location first; rename and customize it after running the baseline:
 NVFLOW_ROOT="/path/to/nvflow"
 NEW_PROJECT_ROOT="/path/to/your-chosen-project-directory"
 
-cp -R "$NVFLOW_ROOT/projects/starter" "$NEW_PROJECT_ROOT"
+mkdir -p "$NEW_PROJECT_ROOT"
+git -C "$NVFLOW_ROOT" archive HEAD:projects/starter | tar -x -C "$NEW_PROJECT_ROOT"
 cd "$NEW_PROJECT_ROOT"
 git init
 ```
 
-Create the external project's lightweight bootstrap environment:
+`git archive` copies the starter's tracked files only, leaving out any
+environment a checkout run created in `projects/starter/.venv`.
+
+Point the copy at an NVFlow release: in its `pyproject.toml`, replace the
+checkout's `nvflow = { path = "../..", editable = true }` source with the Git
+source its comment shows, naming a release tag after v1.2.0, the first releases
+with this layout. Then create the external project's environment:
 
 ```bash
 uv sync
 uv run nvflow --help
 ```
 
-`uv sync` installs the project and lightweight `nvflow` bootstrap using the
-tested NVFlow Git revision in `[tool.uv.sources]`. Update its `rev` when
-intentionally upgrading NVFlow; no platform resolver policy is copied into the
-project.
+`uv sync` installs the project and NVFlow from that Git revision, and updates the
+copied `uv.lock`. Change the tag when intentionally upgrading NVFlow. Keep the
+starter's `[tool.uv]` overrides and constraints: they hold NVFlow's security
+floors, and uv applies them only from the project it installs. pip cannot apply
+them, so install projects with uv. The starter's example stage still generates
+through NeMo-Skills, so the copy also installs NeMo-Skills, with the settings it
+needs; drop those once your stages generate with NeMo Gym.
 
-Commit the copy, including the `uv.lock` that `uv sync` creates. `nvflow run`
-submits only committed files and refuses a project with uncommitted changes:
+Commit the copy, including its `uv.lock`. `nvflow run` submits only committed
+files and refuses a project with uncommitted changes:
 
 ```bash
 git add -A
 git commit -m "Start from the NVFlow starter"
 ```
 
-The first semantic command may pause and require network access while
-automatically preparing the project's full execution environment in the NVFlow
-cache. To prewarm it for CI or offline use:
-
-```bash
-uv run nvflow sync-project
-```
+`uv sync` installs NVFlow and the project's own launcher dependencies; `nvflow`
+then runs in that environment and installs nothing itself.
 
 Worker dependencies remain in worker images. See the
 [project and recipe contract](../platform/recipe-contract.md#dependencies) for
@@ -294,8 +299,9 @@ orchestration can use the typed
 - Keep launcher-only imports inside `execution()` so
   worker imports stay lightweight.
 - Keep only semantic NVFlow and project-specific dependencies in
-  `pyproject.toml`. The launcher reproduces its active NVFlow source; do not
-  commit a parent-repository path or copied platform resolver policy.
+  `pyproject.toml`, with the starter's `[tool.uv]` overrides and constraints.
+  Outside this repository, take NVFlow from a Git revision, not a
+  parent-repository path.
 - Remote execution requires clean committed project content. Launcher
   environments are not copied to workers, so worker dependencies belong in the
   selected image.

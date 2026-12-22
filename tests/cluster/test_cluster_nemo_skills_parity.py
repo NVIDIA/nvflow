@@ -14,7 +14,7 @@
 #
 """NVFlow's cluster layer gives the results of the NeMo-Skills functions it replaced.
 
-Temporary: delete with the nemo-skills extra, once nothing submits through NeMo-Skills.
+Temporary: delete once nothing submits through NeMo-Skills.
 """
 
 from __future__ import annotations

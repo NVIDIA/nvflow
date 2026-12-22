@@ -95,8 +95,7 @@ temporal conflation, accession conflation, and an unsupported claim. This gives
 eight grounded and 48 adversarial cases.
 
 ```bash
-uv sync --all-extras --group ci
-PYTHONPATH=projects/finance uv run python -m nvfinance.utils.rl.grounding_benchmark \
+uv run --project projects/finance python -m nvfinance.utils.rl.grounding_benchmark \
   --output-dir artifacts/grounding-verifier-benchmark \
   --routing-model-revision 1110a243fdf4706b3f48f1d95db1a4f5529b4d41 \
   --nli-model-revision 6f5cf0a2b59cabb106aca4c287eed12e357e90eb
@@ -110,7 +109,7 @@ least 90% and the unavailable rate is at most 5%.
 The same public-model gate and native rollout-to-sidecar check can be run with:
 
 ```bash
-PYTHONPATH=projects/finance GROUNDING_VERIFIER_RUN_MODELS=1 uv run pytest -q \
+GROUNDING_VERIFIER_RUN_MODELS=1 uv run --project projects/finance --group ci pytest -q \
   projects/finance/tests/test_grounding_benchmark.py -k pinned_public_models --no-cov
 ```
 

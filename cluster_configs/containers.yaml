@@ -43,7 +43,7 @@ containers:
   # nvflow-nemo-gym:12dc756 (native Gym data plane; multi-arch amd64 + arm64).
   nemo-gym: <YOUR_REGISTRY>/nvflow-nemo-gym:12dc756
 
-  # Tested: nvflow-nemo-skills:v1.2.0 (NeMo-Skills at the commit NVFlow pins,
+  # Tested: nvflow-nemo-skills:v1.2.0 (NeMo-Skills at the commit the projects pin,
   # on Ray 2.58.0)
   nemo-skills: <YOUR_REGISTRY>/nvflow-nemo-skills:v1.2.0
 
@@ -58,9 +58,9 @@ containers:
   # ---------------------------------------------------------------------------
   # OPTIONAL -- launcher image, ONLY for users in an airgapped environment who
   # cannot `uv sync` / pip-install. It is NOT a worker and is NOT referenced by
-  # my_cluster.yaml `containers:`; it bundles the `nvflow` CLI + baked venv to
+  # my_cluster.yaml `containers:`; it bundles the `nvflow` CLI + baked venvs to
   # drive NVFlow over an ssh_tunnel with no host install and no user-side internet.
-  # The default lightweight bootstrap remains `uv sync` (README / INSTALL.md).
+  # The default install remains `uv sync` (README / INSTALL.md).
   # Built multi-arch (amd64 + arm64) from dockerfiles/Dockerfile.nvflow; see
   # docs/operations/remote-launch.md.
   #

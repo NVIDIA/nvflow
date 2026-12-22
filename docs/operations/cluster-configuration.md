@@ -321,6 +321,10 @@ mounts:
 
 **Format:** `<host_path>:<container_path>`
 
+NVFlow expands `$VAR` and `${VAR}` in a mount on the launcher when it plans, and
+a whole side written `{VAR}` must name a launcher variable. Jobs receive each
+mount quoted, so a variable set only on the cluster is not expanded there.
+
 > **`/workspace` holds writable data, not source code.** Project code and
 > checked-in assets (prompts, dataset descriptors, Gym overlays) ship to workers
 > via the nemo-run packaged snapshot at `/nemo_run/code` (also the job's working

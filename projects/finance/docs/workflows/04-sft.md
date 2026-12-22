@@ -19,6 +19,9 @@ Fine-tune language models on synthetic financial Q&A data generated from SDG wor
 
 ## Prerequisites
 
+- ✅ The finance project's environment: SFT data preparation still runs
+  NeMo-Skills, so from the NVFlow checkout root run these commands as
+  `uv run --project projects/finance nvflow ...`
 - ✅ Q&A data from [Template-Based SDG](02-template-based-sdg.md)
 - ✅ Base model accessible on cluster (Qwen3-14B)
 - ✅ GPU resources (256 GPUs / 32 nodes)

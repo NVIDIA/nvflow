@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-"""Tests for the lightweight nvflow project handoff."""
+"""Tests for the nvflow console entry point."""
 
 from __future__ import annotations
 
@@ -24,8 +24,6 @@ from pathlib import Path
 
 import pytest
 
-from nvflow.cli import bootstrap
-
 PROJECT_ROOT = Path(__file__).parents[1]
 
 
@@ -33,51 +31,6 @@ def test_console_script_is_named_nvflow_only() -> None:
     project = tomllib.loads((PROJECT_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
 
     assert project["project"]["scripts"] == {"nvflow": "nvflow.cli.bootstrap:main"}
-
-
-@pytest.mark.parametrize(
-    "arguments",
-    [
-        ["version"],
-        ["list-projects"],
-        ["list-workflows", "--project", "finance"],
-        ["list-stages", "--workflow", "starter:generate"],
-        ["list-environments", "--workflow", "starter:generate"],
-        ["show-config", "--workflow", "starter:generate"],
-        ["validate", "--recipe", "finance:quickstart"],
-    ],
-)
-def test_structural_commands_skip_bootstrap_handoff(
-    arguments: list[str],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        "nvflow.cli.project_environment.handoff_to_project_environment",
-        lambda *_args, **_kwargs: pytest.fail("structural command attempted handoff"),
-    )
-
-    bootstrap._handoff(arguments)
-
-
-def test_workflow_command_hands_off_before_full_cli(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls = []
-    monkeypatch.setattr(
-        "nvflow.cli.project_environment.handoff_to_project_environment",
-        lambda context, **kwargs: calls.append(
-            (context.identity, kwargs["argv"], kwargs["prepare"])
-        ),
-    )
-    arguments = ["validate", "--workflow", "starter:generate"]
-
-    bootstrap._handoff(arguments)
-
-    assert calls == [("starter", arguments, False)]
-
-
-def test_bootstrap_defers_invalid_selection_to_full_cli() -> None:
-    bootstrap._handoff(["plan", "--workflow", "missing:workflow"])
 
 
 def test_version_path_does_not_import_full_cli() -> None:
@@ -101,7 +54,7 @@ def test_version_path_does_not_import_full_cli() -> None:
     assert completed.stdout.startswith("NVFlow version ")
 
 
-def test_full_cli_does_not_eagerly_import_environment_or_plan_renderer() -> None:
+def test_full_cli_does_not_eagerly_import_the_plan_renderer() -> None:
     subprocess.run(
         [
             sys.executable,
@@ -109,7 +62,6 @@ def test_full_cli_does_not_eagerly_import_environment_or_plan_renderer() -> None
             (
                 "import sys; "
                 "import nvflow.cli.main; "
-                "assert 'nvflow.project.environment' not in sys.modules; "
                 "assert 'nvflow.cli.plan_output' not in sys.modules; "
                 "assert 'nvflow.cli.workflow_inspection' not in sys.modules"
             ),
@@ -175,7 +127,7 @@ assert not loaded, loaded
     subprocess.run(
         [sys.executable, "-c", script],
         cwd=PROJECT_ROOT / "tests/fixtures/projects/shared_gym_project",
-        env={**os.environ, "NVFLOW_DISABLE_PROJECT_ENVIRONMENT": "1"},
+        env=dict(os.environ),
         check=True,
         capture_output=True,
         text=True,

@@ -114,7 +114,10 @@ def test_platform_code_uses_canonical_target_filesystem_import() -> None:
         str(path.relative_to(PROJECT_ROOT))
         for root in (PROJECT_ROOT / "nvflow", PROJECT_ROOT / "projects")
         for path in root.rglob("*.py")
-        if path.name != "launcher_fs.py" and compatibility_module in _imports(path)
+        # Projects' own environments live in projects/<name>/.venv.
+        if ".venv" not in path.parts
+        and path.name != "launcher_fs.py"
+        and compatibility_module in _imports(path)
     }
 
     assert offenders == set()

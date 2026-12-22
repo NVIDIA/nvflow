@@ -22,20 +22,12 @@ Finance-specific analysis and conversion tools live under
 [`projects/finance/scripts`](../projects/finance/scripts/). Retired fixture
 generators are intentionally absent from the repository.
 
-Root `pyproject.toml` is the only dependency-policy source of truth. After
-changing its execution, override, or constraint lists, regenerate the bundled
-managed-environment files and NeMo-Skills worker-image pin with:
-
-```bash
-uv run python scripts/check_project_environment_policy.py --write
-```
-
 Custom multi-architecture image builds, including the routed vLLM v0.32.0 image,
 are declared in [`../docker-bake.hcl`](../docker-bake.hcl).
 
 The Python workflow entry stays in the caller's interpreter for debugger use:
 
 ```bash
-uv run python -m pudb.run -m nvflow.cli.run_workflow \
+uv run --project projects/finance --with pudb python -m pudb.run -m nvflow.cli.run_workflow \
   training --workflow finance:sft/qwen3_4b --cluster my_cluster
 ```
