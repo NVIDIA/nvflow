@@ -16,7 +16,9 @@ locate the evidence and design an experiment on new tasks.
 Each analysis stage compares both orderings. The last request is optional
 English synthesis and runs only when there is usable evidence. The table
 assumes every sampled pair fits the input limit. For K independent stages
-on the same N pairs, budget up to 2KN + 1 requests. The overall rubric
+on the same N pairs, budget up to 2KN + 1 logical requests. The pinned
+Gym judge may retry each ordering up to three total attempts on transient
+errors, for up to 6KN + 1 HTTP attempts including synthesis. The overall rubric
 covers all six aspects in each ordering. Each focused stage reads the
 original trajectories without seeing earlier verdicts.
 
@@ -84,10 +86,13 @@ failures first, then pairs remaining attempts in rollout order. Each
 attempt is used at most once. This selection favors contrasts. Avoid
 interpreting side preferences in this mode as a model ranking.
 
-Masked attempts are excluded. Only binary rewards without recorded judge
-errors, skipped verification or unresolved rubrics receive pass/fail labels.
-Other results count as unknown. Check the benchmark's reward definition.
-Missing measurements stay missing. Deltas count pairs with both values.
+Masked attempts are excluded. A normalized reward of 1 is a pass, 0 is a
+failure and a score in between is partial credit. Missing or out-of-range
+scores, flagged judge errors, skipped verification and unresolved rubrics
+count as unknown. Partial credit does not qualify as a learner success.
+Check the benchmark's reward definition before interpreting these labels.
+The report retains valid scores and computes both means and their difference
+over the same pairs with two scores. The pair judge never sees those grades.
 
 ## Configure a stage
 
@@ -120,6 +125,8 @@ stages:
       or query changed. Look for cases where repeating the call was necessary.
     sampling: tool_gap
     max_pairs: 30
+    max_input_chars: 128000
+    oversize_policy: compact_tool_results
     concurrency: 2
     ai_summary: true
     summary_prompt: >-
@@ -138,7 +145,8 @@ synthesis prompt need not rerun pair judgments.
 
 `max_pairs` defaults to 50 per stage. The default `random` ordering uses
 a deterministic hash, so identical settings and inputs select the same
-pairs. `outcome_change` prioritizes pass/fail differences. `tool_gap` and
+pairs. `outcome_change` prioritizes differences between known outcome
+categories (pass, partial, fail). `tool_gap` and
 `token_gap` prioritize absolute differences in tool calls and agent output
 tokens. Remaining slots are filled in hash order for equal priorities.
 Targeted samples are useful for finding cases and biased for estimating
@@ -166,11 +174,30 @@ is checked for agreement. The observations shown come from the first
 ordering. Verify the claims against source events. A valid citation
 establishes that the step exists, without proving the interpretation.
 
-The worker skips truncated output, open tool calls, unknown ATIF conversion
-issues and pairs whose serialized task and trajectories exceed 128,000
-characters. It preserves refusals and malformed tool arguments that Gym can
+The worker skips truncated output, open tool calls and unknown ATIF conversion
+issues. It preserves refusals and malformed tool arguments that Gym can
 still represent, including errors followed by successful recovery.
-Changes limited to omitted reasoning content are safe for this review. Synthesis uses
+
+### Long traces and review coverage
+
+`max_input_chars` defaults to 128,000 characters across the serialized task
+and both trajectories. Allow room for the rubric, chat template and output
+when sizing the budget for the judge's token window. The shared stage
+defaults to `oversize_policy: skip`. The Finance examples opt into
+`compact_tool_results`. When a pair exceeds the budget, this setting keeps
+the start and end of long tool results with an explicit omission marker.
+Both sides use the same cutoff. The task, messages, tool calls, arguments
+and ATIF step IDs stay intact. If the pair still exceeds the budget it is
+recorded as `input_too_large` without calling the judge. Inspect
+`original_chars`, `input_chars` and `excerpted` in the per-pair review.
+
+Before interpreting preferences, compare `stats.dimensions.<name>.completed_outcomes`
+with `stats.outcomes`. For example, nine completed reviews of pass/pass pairs
+out of 50 sampled pairs give no evidence of preference on failures. Check
+excerpted evidence against the original observations before using it.
+Use a fresh output directory when rerunning with a different budget or policy.
+
+Synthesis uses
 counts over the full matched population and a bounded selection of complete
 reviews, rotated across dimensions, preferences and outcomes. It budgets
 80,000 characters for examples and 96,000 for the full data message.

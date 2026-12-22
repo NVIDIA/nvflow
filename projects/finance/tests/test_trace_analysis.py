@@ -76,6 +76,21 @@ def _bundle(root: Path, rows: list[dict]) -> str:
     return str(root)
 
 
+def test_builtin_completion_without_file_digest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delattr(hashlib, "file_digest", raising=False)
+    output = tmp_path / "report"
+    source = _bundle(tmp_path / "run", [_row(0, "answer")])
+    args = ({"baseline": source}, output, "builtin", CHECKS)
+    result = worker.analyze_traces(*args)
+    marker = json.loads((output / "completion.json").read_bytes())
+    assert marker["artifacts_sha256"] == {
+        name: hashlib.sha256((output / name).read_bytes()).hexdigest() for name in worker.ARTIFACTS
+    }
+    assert worker.analyze_traces(*args) == result
+
+
 class _Analyzer:
     revision = "test-1"
     protocol = 1

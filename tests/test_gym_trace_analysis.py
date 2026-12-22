@@ -102,7 +102,7 @@ def test_pairing_coverage_and_idempotency(cfg: dict) -> None:
         "pass/pass": 1,
         "fail/pass": 1,
         "fail/fail": 1,
-        "unknown/unknown": 1,
+        "partial/unknown": 1,
     }
     assert stats["also_passed"] == 1 and stats["tasks_with_candidate_failure"] == 2
     assert stats["deltas"]["obs_tool_calls_total"] == {"mean": 4.0, "reported": 1}
@@ -123,6 +123,50 @@ def test_pairing_coverage_and_idempotency(cfg: dict) -> None:
     path.write_text("")
     with pytest.raises(ValueError, match="completion evidence"):
         run("compare", cfg)
+
+
+def test_partial_credit_retains_numbers_and_excludes_ungraded_pairs(tmp_path: Path) -> None:
+    left = [
+        row(0, 0.875, rubric_partial_credit=0.875),
+        row(1, 0.5),
+        row(2, 0),
+        row(3, 1, invalid_judge_response=True),
+        row(4, 0, judge_evaluations=[{"verdict_label": "JUDGE_ERROR"}]),
+        row(5, 0, invalid_gen_base=True),
+    ]
+    right = [row(0, 0.75), row(1, 1), row(2, 0.25), row(3, 0.5), row(4, 0), row(5, 1)]
+    out = tmp_path / "out"
+    summary = run(
+        "compare",
+        {
+            "mode": "models",
+            "collections": {
+                "baseline": bundle(tmp_path / "a", left),
+                "candidate": bundle(tmp_path / "b", right),
+            },
+            "output_dir": str(out),
+        },
+    )
+    assert summary["stats"]["outcomes"] == {
+        "partial/partial": 1,
+        "partial/pass": 1,
+        "fail/partial": 1,
+        "unknown/partial": 1,
+        "unknown/fail": 1,
+        "unknown/pass": 1,
+    }
+    assert summary["stats"]["rewards"] == {
+        "reported": 3,
+        "left_mean": 1.375 / 3,
+        "right_mean": 2 / 3,
+        "mean_delta": 0.625 / 3,
+    }
+    pairs = [json.loads(line) for line in (out / "pairs.jsonl").read_text().splitlines()]
+    first = next(p for p in pairs if p["outcome"] == "partial/partial")
+    assert first["left"]["reward"] == 0.875 and first["right"]["reward"] == 0.75
+    assert first["candidate_success_line"] is None
+    assert all(p["left"]["reward"] is None for p in pairs if p["left"]["outcome"] == "unknown")
+    assert "Partial" in (out / "report.html").read_text()
 
 
 def test_repeats_are_disjoint_and_keep_equal_scores(tmp_path: Path) -> None:
@@ -146,6 +190,8 @@ def test_configurable_prompts_and_stage_commands(cfg: dict) -> None:
         **cfg,
         "judge": "arena",
         "dimension": "new_rule",
+        "max_input_chars": 240000,
+        "oversize_policy": "compact_tool_results",
         "prompt": "Check {units} and 'scale'.",
     }
     summary = {"reports": ["/runs/a", "/runs/b"], "output_dir": "/runs/out", "ai_summary": True}
@@ -178,6 +224,10 @@ def test_configurable_prompts_and_stage_commands(cfg: dict) -> None:
     "change",
     [
         {"max_pairs": True},
+        {"max_input_chars": True},
+        {"max_input_chars": 0},
+        {"max_input_chars": 1.5},
+        {"oversize_policy": "truncate"},
         {"sampling": "typo"},
         {"mode": "repeats"},
         {"concurrency": 0},
@@ -368,6 +418,50 @@ def test_ranked_sampling_keeps_the_full_population(cfg: dict) -> None:
             assert pairs[selection[0]][1].metrics["obs_tool_calls_total"] == 7
 
 
+def test_synthesis_sees_coverage_bias_before_making_recommendations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TRACE_JUDGE_URL", "https://example.invalid/v1")
+    monkeypatch.setenv("TRACE_JUDGE_MODEL", "test")
+    monkeypatch.setenv("TRACE_JUDGE_KEY", "test")
+
+    async def compare(config: dict, tmp: Path, paths: dict, pairs: list, records: list) -> None:
+        for record in records:
+            if record["outcome"] == "pass/pass":
+                review = trace_judge.consensus(verdict("A>B", "B>A"), {2}, {4}, "tool_use")
+                record["reviews"]["tool_use"] = {**review, "excerpted": True}
+            else:
+                record["reviews"]["tool_use"] = {"status": "input_too_large"}
+
+    async def synthesize(config: dict, facts: dict, examples: dict) -> dict:
+        dim = facts["dimensions"]["tool_use"]
+        assert dim["completed_outcomes"] == {"pass/pass": 1}
+        assert dim["sampled"] == 2 and dim["excerpted"] == 1
+        assert len(examples) == 1 and next(iter(examples.values()))["excerpted"]
+        return {"status": "complete", "overview": "Only full scores.", "findings": []}
+
+    monkeypatch.setattr(trace_judge, "compare", compare)
+    monkeypatch.setattr(trace_judge, "synthesize", synthesize)
+    out = tmp_path / "out"
+    run(
+        "compare",
+        {
+            "mode": "models",
+            "judge": "arena",
+            "dimension": "tool_use",
+            "ai_summary": True,
+            "collections": {
+                "baseline": bundle(tmp_path / "a", [row(0, 1), row(1, 1)]),
+                "candidate": bundle(tmp_path / "b", [row(0, 1), row(1, 0.5)]),
+            },
+            "output_dir": str(out),
+        },
+    )
+    html = (out / "report.html").read_text()
+    assert "1/2 sampled pairs reviewed" in html and "pass/pass × 1" in html
+    assert html.index("exceeded the input budget") < html.index("Only full scores.")
+
+
 def test_failed_endpoint_does_not_cache_a_success(
     cfg: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -404,6 +498,37 @@ def test_report_escapes_untrusted_evidence() -> None:
     html = trace_report._example(pair, ("Reference", "Learner"))
     assert "<script>" not in html and "<img>" not in html and "<svg>" not in html
     assert "&lt;script&gt;" in html
+
+
+def test_oversize_pair_only_excerpts_tool_results_and_preserves_swaps() -> None:
+    def trajectory(n: int, value: str) -> str:
+        return json.dumps(
+            [
+                {
+                    "step_id": n,
+                    "tool_calls": [{"arguments": {"query": "keep me"}}],
+                    "observation": {"results": [{"content": value}, {"content": "short"}]},
+                },
+                {"step_id": n + 1, "message": "complete answer"},
+            ]
+        )
+
+    a = trajectory(2, "start" + ('界\n"' * 5000) + "end")
+    b = trajectory(9, "other" + "z" * 5000 + "last")
+    result = trace_judge._compact_results(a, b, 2000)
+    assert result is not None
+    assert len(result[0]) + len(result[1]) <= 2000
+    assert trace_judge._compact_results(b, a, 2000) == result[::-1]
+    for raw, small in zip((a, b), result, strict=True):
+        original, compact = json.loads(raw), json.loads(small)
+        observed = compact[0]["observation"]["results"].pop(0)
+        full = original[0]["observation"]["results"].pop(0)["content"]
+        head, tail = observed["content"].split(" …[excerpt]… ")
+        assert full.startswith(head) and full.endswith(tail)
+        assert observed["omitted_chars"] == len(full) - len(head) - len(tail)
+        assert original == compact
+    assert trace_judge._compact_results(a, b, 10) is None
+    assert trace_judge._compact_results('[{"message":"long"}]', "[]", 5) is None
 
 
 def test_gym_partial_export_preserves_observable_tool_errors() -> None:

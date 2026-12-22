@@ -16,6 +16,8 @@ stages:
     output_dir: /workspace/outputs/finance/trace-discovery
     # Use an isolated analysis worker. For a local metrics pass, set offline and false.
     judge: arena
+    max_input_chars: 128000
+    oversize_policy: compact_tool_results
     dimension: discovery
     ai_summary: true
     # prompt: Explore unexpected behaviors and propose a falsifiable hypothesis.

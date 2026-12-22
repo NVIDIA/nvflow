@@ -113,6 +113,11 @@ def _compare(config: dict, sources: dict, tmp: Path, judges: dict) -> tuple[dict
     judges[name].update(
         {"sampling": config.get("sampling", "random"), "max_pairs": config.get("max_pairs", 50)}
     )
+    if enabled:
+        judges[name]["max_input_chars"] = config.get(
+            "max_input_chars", trace_pairs.DEFAULT_INPUT_CHARS
+        )
+        judges[name]["oversize_policy"] = config.get("oversize_policy", "skip")
     return {
         "study": {
             "mode": config["mode"],
@@ -127,8 +132,12 @@ def _statistics(header: dict, rows: list[dict]) -> dict:
     dimensions = {}
     for name in header["dimensions"]:
         reviews = [r["reviews"][name] for r in rows]
+        completed = [r for r in rows if r["reviews"][name]["status"] == "complete"]
         dimensions[name] = {
             "status": dict(Counter(item["status"] for item in reviews)),
+            "sampled": sum(r["status"] not in ("not_sampled", "offline") for r in reviews),
+            "completed_outcomes": dict(Counter(r["outcome"] for r in completed)),
+            "excerpted": sum(bool(r["reviews"][name].get("excerpted")) for r in completed),
             "sampling": header["dimensions"][name]["sampling"],
             "aspect_coverage": dict(
                 Counter(aspect for review in reviews for aspect in review.get("aspects", {}))
@@ -148,6 +157,12 @@ def _statistics(header: dict, rows: list[dict]) -> dict:
             "reported": len(values),
             "mean": sum(values) / len(values) if values else None,
         }
+    graded = [
+        (r["left"]["reward"], r["right"]["reward"])
+        for r in rows
+        if r["left"].get("reward") is not None and r["right"].get("reward") is not None
+    ]
+    count = len(graded)
     failed = {
         r["task"]
         for r in rows
@@ -165,6 +180,12 @@ def _statistics(header: dict, rows: list[dict]) -> dict:
         "matched": len(rows),
         "tasks": len({r["task"] for r in rows}),
         "outcomes": dict(Counter(r["outcome"] for r in rows)),
+        "rewards": {
+            "reported": count,
+            "left_mean": sum(a for a, _ in graded) / count if count else None,
+            "right_mean": sum(b for _, b in graded) / count if count else None,
+            "mean_delta": sum(b - a for a, b in graded) / count if count else None,
+        },
         "tasks_with_candidate_failure": len(failed),
         "also_passed": len(recovered),
         "dimensions": dimensions,
@@ -194,6 +215,8 @@ def _examples(rows: list[dict]) -> dict:
                 "task": tasks.setdefault(row["task"], f"T{len(tasks) + 1}"),
                 "deltas": {k: right[k] - left[k] for k in METRICS if k in left and k in right},
                 "outcome": row["outcome"],
+                "rewards": [row["left"].get("reward"), row["right"].get("reward")],
+                "excerpted": review.get("excerpted", False),
                 "candidate_has_success": row["candidate_success_line"] is not None,
                 "preference": review["preference"],
                 "divergence": review["divergence"],
@@ -244,7 +267,7 @@ def run(operation: str, config: dict) -> dict:
         judge = trace_judge.identity(synthesis)
         identity = digest(
             [
-                1,
+                2,  # Include partial credit and distinguish excerpted reviews in cached reports.
                 operation,
                 config,
                 judge,

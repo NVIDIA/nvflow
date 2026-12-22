@@ -11,6 +11,8 @@ study:
     candidate: /workspace/outputs/learner/collect-rollouts/fabv11
   root: /workspace/outputs/finance/trace-study
   max_pairs: 50
+  max_input_chars: 128000
+  oversize_policy: compact_tool_results
 stages:
   tool_use:
     uses: nemo_gym.analyze_traces
@@ -21,6 +23,8 @@ stages:
     output_dir: ${study.root}/tools
     judge: arena
     max_pairs: ${study.max_pairs}
+    max_input_chars: ${study.max_input_chars}
+    oversize_policy: ${study.oversize_policy}
     dimension: tool_use
   follow_instructions:
     uses: nemo_gym.analyze_traces
@@ -31,6 +35,8 @@ stages:
     output_dir: ${study.root}/instructions
     judge: arena
     max_pairs: ${study.max_pairs}
+    max_input_chars: ${study.max_input_chars}
+    oversize_policy: ${study.oversize_policy}
     dimension: instruction_following
   error_recovery:
     uses: nemo_gym.analyze_traces
@@ -41,6 +47,8 @@ stages:
     output_dir: ${study.root}/recovery
     judge: arena
     max_pairs: ${study.max_pairs}
+    max_input_chars: ${study.max_input_chars}
+    oversize_policy: ${study.oversize_policy}
     dimension: recovery
     prompt: >-
       Compare how each agent adapted to a failed lookup or missing filing.

@@ -136,6 +136,13 @@ the three judge environment variables on that worker and make the saved
 collections readable there. Keep the evaluation and training targets
 unchanged. The trace study writes its combined report under `study.root/review`.
 
+The three Arena examples use `oversize_policy: compact_tool_results` with a
+128,000-character pair budget. For a full-evidence comparison, use `skip`
+and adjust `max_input_chars` for the judge. Check [review coverage](../../../docs/guides/trace-analysis.md#long-traces-and-review-coverage)
+before drawing conclusions about losses. FABv2.1 reports rubric partial credit
+as reward. The report keeps fractional scores separate from unknown grades
+and counts only full scores as successful attempts.
+
 ## Analyze a run or compare two runs
 
 The [trace analysis workflow](../workflows/eval/trace-analysis.yaml) plans one CPU

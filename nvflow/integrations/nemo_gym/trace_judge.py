@@ -21,7 +21,12 @@ import json
 from pathlib import Path
 from typing import Any
 
-from nvflow.integrations.nemo_gym.trace_pairs import Attempt, sample_indices, visible_request
+from nvflow.integrations.nemo_gym.trace_pairs import (
+    DEFAULT_INPUT_CHARS,
+    Attempt,
+    sample_indices,
+    visible_request,
+)
 from nvflow.integrations.nemo_gym.trace_prompts import FOCUSES, instructions
 from nvflow.utils.trace_io import digest, judge_settings
 
@@ -230,7 +235,43 @@ def _arena(client: Any, model: str, template: Path) -> Any:
     return ArenaJudgeServer(config=config, server_client=server)
 
 
-async def _review(server: Any, left: dict, right: dict, dimension: str) -> dict:
+def _compact_results(a: str, b: str, budget: int) -> tuple[str, str] | None:
+    """Use the same preview size on both sides. Keep every action and citation ID."""
+    if budget <= 0:
+        return None
+    left, right = json.loads(a), json.loads(b)
+    results = [
+        (result, result["content"])
+        for step in (*left, *right)
+        for result in step.get("observation", {}).get("results", [])
+        if isinstance(result.get("content"), str)
+    ]
+    if not results:
+        return None
+
+    # Search the serialized pair, since JSON escaping can change the character count.
+    low, high = 64, min(budget // 2, max(len(text) for _, text in results) // 2)
+    best = None
+    while low <= high:
+        half = (low + high) // 2
+        for result, text in results:
+            if len(text) > 2 * half + 40:
+                result["content"] = text[:half] + " …[excerpt]… " + text[-half:]
+                result["omitted_chars"] = len(text) - 2 * half
+            else:
+                result["content"] = text
+                result.pop("omitted_chars", None)
+        first = json.dumps(left, ensure_ascii=False)
+        second = json.dumps(right, ensure_ascii=False)
+        if len(first) + len(second) <= budget:
+            best = first, second
+            low = half + 1
+        else:
+            high = half - 1
+    return best
+
+
+async def _review(server: Any, left: dict, right: dict, dimension: str, config: dict) -> dict:
     from nemo_gym.core import NeMoGymResponse, NeMoGymResponseCreateParamsNonStreaming
     from nemo_gym.trajectory import AtifExportError
     from resources_servers.arena_judge.app import ArenaJudgeVerifyRequest
@@ -241,8 +282,18 @@ async def _review(server: Any, left: dict, right: dict, dimension: str) -> dict:
         question = json.dumps(visible_request(left), ensure_ascii=False)
     except (AtifExportError, ValueError, KeyError, TypeError, RecursionError):
         return {"status": "incomplete_trace"}
-    if len(a) + len(b) + len(question) > 128_000:
-        return {"status": "input_too_large"}
+    original = len(a) + len(b) + len(question)
+    budget = config.get("max_input_chars", DEFAULT_INPUT_CHARS)
+    sizing = {"original_chars": original}
+    if original > budget:
+        compact = None
+        if config.get("oversize_policy") == "compact_tool_results":
+            compact = _compact_results(a, b, budget - len(question))
+        if compact is None:
+            return {"status": "input_too_large", **sizing}
+        a, b = compact
+    sizing["input_chars"] = len(a) + len(b) + len(question)
+    sizing["excerpted"] = original > budget
     response = NeMoGymResponse(
         id="trace",
         created_at=0.0,
@@ -271,8 +322,8 @@ async def _review(server: Any, left: dict, right: dict, dimension: str) -> dict:
         result = await server.verify(request)
     except Exception:
         # Gym translates transport and model failures to runtime exceptions containing trace data.
-        return {"status": "judge_error"}
-    return consensus(result, ids_a, ids_b, dimension)
+        return {"status": "judge_error", **sizing}
+    return {**consensus(result, ids_a, ids_b, dimension), **sizing}
 
 
 async def compare(
@@ -321,7 +372,7 @@ async def compare(
         async def evaluate(i: int) -> None:
             a, b = pairs[i]
             records[i]["reviews"][dimension] = await _review(
-                server, a.read(paths[a.source]), b.read(paths[b.source]), dimension
+                server, a.read(paths[a.source]), b.read(paths[b.source]), dimension, config
             )
 
         for start in range(0, len(sample), width):

@@ -54,6 +54,7 @@ def _example(row: dict, labels: tuple[str, str]) -> str:
     reference = escape(str(row["id"]))
     lines = [
         f"{label} L{escape(str(side['line']))} {escape(str(side['outcome']))}"
+        + (f" ({side['reward']:.3f})" if side.get("reward") is not None else "")
         for label, side in zip(labels, (a, b), strict=True)
     ]
     text = [
@@ -75,6 +76,8 @@ def _example(row: dict, labels: tuple[str, str]) -> str:
             "unranked": "No ranking",
         }[review["preference"]]
         text.append(f"<h4>{title} · {preference}</h4>")
+        if review.get("excerpted"):
+            text.append("<p>Long tool results were excerpted. Check the original observations.</p>")
         for key, label in (
             ("divergence", "Key difference"),
             ("behavior", "Behavior"),
@@ -126,6 +129,25 @@ def render(summary: dict, rows: list[dict]) -> str:
             )
             + "</p>"
         )
+    for name, dim in stats["dimensions"].items():
+        if not dim["sampled"]:
+            continue
+        completed = dim["status"].get("complete", 0)
+        mix = ", ".join(f"{key} × {n}" for key, n in sorted(dim["completed_outcomes"].items()))
+        out.append(
+            f"<p><b>{escape(name.replace('_', ' ').title())} · {completed}/{dim['sampled']} "
+            f"sampled pairs reviewed</b> · {escape(mix) or 'no completed outcomes'}.</p>"
+        )
+        skipped = dim["status"].get("input_too_large", 0)
+        if skipped:
+            out.append(
+                f"<p>{skipped} pairs exceeded the input budget. Preferences apply only to "
+                "the reviewed subset. Longer trajectories may show different behavior.</p>"
+            )
+        if dim["excerpted"]:
+            out.append(
+                f"<p>{dim['excerpted']} completed reviews used excerpts of long tool results.</p>"
+            )
     review = summary.get("synthesis")
     selected = set()
     if review:
@@ -193,12 +215,20 @@ def render(summary: dict, rows: list[dict]) -> str:
             out.append(f"<p>{escape(name)} · {escape(' · '.join(other))}</p>")
     out.append("<h2>Task outcomes</h2>")
     outcomes = stats["outcomes"]
+    categories = ("pass", "partial", "fail", "unknown")
+    rewards = stats["rewards"]
+    if rewards["reported"]:
+        out.append(
+            f"<p>Mean reward across {rewards['reported']} pairs with both scores · "
+            f"{a} {rewards['left_mean']:.3f} · {b} {rewards['right_mean']:.3f} · "
+            f"{b} minus {a} {rewards['mean_delta']:+.3f}.</p>"
+        )
     out.append(
         _table(
-            [a + " / " + b, "Pass", "Fail", "Unknown"],
+            [a + " / " + b, *(key.title() for key in categories)],
             [
-                [key.title(), *(outcomes.get(f"{key}/{k}", 0) for k in ("pass", "fail", "unknown"))]
-                for key in ("pass", "fail", "unknown")
+                [key.title(), *(outcomes.get(f"{key}/{k}", 0) for k in categories)]
+                for key in categories
             ],
         )
     )

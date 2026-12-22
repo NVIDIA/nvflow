@@ -63,10 +63,14 @@ def claim_output(output: Path) -> Iterator[None]:
 
 
 def artifact_hashes(directory: Path, artifacts: tuple[str, ...]) -> dict[str, str]:
+    """Hash without loading whole reports or requiring Python 3.11 on workers."""
     hashes = {}
     for name in artifacts:
+        checksum = hashlib.sha256()
         with (directory / name).open("rb") as handle:
-            hashes[name] = hashlib.file_digest(handle, "sha256").hexdigest()
+            for block in iter(lambda: handle.read(1024 * 1024), b""):
+                checksum.update(block)
+        hashes[name] = checksum.hexdigest()
     return hashes
 
 

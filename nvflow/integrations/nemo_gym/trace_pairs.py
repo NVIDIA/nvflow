@@ -33,6 +33,8 @@ OPTIONS = {
     "mode",
     "judge",
     "max_pairs",
+    "max_input_chars",
+    "oversize_policy",
     "sampling",
     "concurrency",
     "reference_use",
@@ -43,6 +45,7 @@ OPTIONS = {
 }
 SUMMARY_OPTIONS = {"reports", "output_dir", "ai_summary", "prompt"}
 MODES = ("models", "checkpoints", "repeats")
+DEFAULT_INPUT_CHARS = 128_000
 METRICS = ("obs_tool_calls_total", "obs_tool_err_model_total", "obs_agent_output_tokens")
 REQUEST_FIELDS = ("input", "instructions", "tools", "tool_choice", "parallel_tool_calls", "text")
 
@@ -85,6 +88,11 @@ def validate_options(config: dict) -> None:
     limit = config.get("max_pairs", 50)
     if type(limit) is not int or limit < 1:
         raise ValueError("max_pairs must be a positive integer for Arena sampling")
+    budget = config.get("max_input_chars", DEFAULT_INPUT_CHARS)
+    if type(budget) is not int or budget < 1:
+        raise ValueError("max_input_chars must be a positive integer")
+    if config.get("oversize_policy", "skip") not in ("skip", "compact_tool_results"):
+        raise ValueError("oversize_policy must be skip or compact_tool_results")
     if config.get("reference_use", "analysis_only") not in ("analysis_only", "distillation"):
         raise ValueError("reference_use must be analysis_only or distillation")
     if mode != "models" and "reference_use" in config:
@@ -131,17 +139,29 @@ def visible_request(row: dict) -> dict:
     return {k: request[k] for k in REQUEST_FIELDS if k in request}
 
 
-def _outcome(row: dict) -> str:
+def _reward(row: dict) -> float | None:
+    """Keep normalized partial credit separate from missing or failed grading."""
     reward = row.get("reward")
+    evaluations = row.get("judge_evaluations")
     if (
         type(reward) not in (int, float)
-        or reward not in (0, 1)
+        or not 0 <= reward <= 1
         or row.get("judge_error")
         or row.get("verification_skipped")
         or row.get("rubric_unresolved")
+        or row.get("invalid_judge_response")
+        or row.get("invalid_gen_base")
+        or row.get("invalid_base_gen")
+        or (
+            isinstance(evaluations, list)
+            and any(
+                isinstance(item, dict) and item.get("verdict_label") == "JUDGE_ERROR"
+                for item in evaluations
+            )
+        )
     ):
-        return "unknown"
-    return "pass" if reward else "fail"
+        return None
+    return float(reward)
 
 
 @dataclass(frozen=True)
@@ -152,8 +172,16 @@ class Attempt:
     line: int
     offset: int
     sha256: str
-    outcome: str
+    reward: float | None
     metrics: dict
+
+    @property
+    def outcome(self) -> str:
+        if self.reward is None:
+            return "unknown"
+        if 0 < self.reward < 1:
+            return "partial"
+        return "pass" if self.reward else "fail"
 
     def read(self, path: Path) -> dict:
         with path.open("rb") as stream:
@@ -169,6 +197,7 @@ class Attempt:
             "line": self.line,
             "rollout": self.rollout,
             "outcome": self.outcome,
+            "reward": self.reward,
             "metrics": self.metrics,
         }
 
@@ -212,7 +241,7 @@ def index_attempts(label: str, path: Path, expected: str) -> tuple[dict, int]:
                 line,
                 start,
                 hashlib.sha256(raw).hexdigest(),
-                _outcome(row),
+                _reward(row),
                 metrics,
             )
     if checksum.hexdigest() != expected:
@@ -274,7 +303,7 @@ def sample_indices(pairs: list[tuple[Attempt, Attempt]], config: dict) -> list[i
         a, b = pairs[index]
         score = 0
         if method == "outcome_change":
-            score = int({a.outcome, b.outcome} == {"pass", "fail"})
+            score = int(a.reward is not None and b.reward is not None and a.outcome != b.outcome)
         elif method in ("tool_gap", "token_gap"):
             key = "obs_tool_calls_total" if method == "tool_gap" else "obs_agent_output_tokens"
             score = (
