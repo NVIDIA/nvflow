@@ -202,3 +202,49 @@ def test_the_shipped_slurm_template_raises_no_key_warning() -> None:
     template = PROJECT_ROOT / "cluster_configs" / "template-slurm.yaml"
 
     assert cluster_config_warnings(yaml.safe_load(template.read_text()), []) == []
+
+
+def test_container_images_take_launcher_variables(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("NVFLOW_TEST_IMAGES", "/images")
+    path = _write(
+        tmp_path,
+        "site",
+        "executor: none\n"
+        "containers:\n  vllm: $NVFLOW_TEST_IMAGES/vllm.sqsh\n  gym: ${NVFLOW_TEST_IMAGES}/gym.sqsh\n"
+        "mounts:\n  - $NVFLOW_TEST_IMAGES:/images\n",
+    )
+
+    config = read_cluster_config(path)
+
+    assert config["containers"] == {"vllm": "/images/vllm.sqsh", "gym": "/images/gym.sqsh"}
+    # Mounts keep their written form; cluster_mounts expands them where they are used.
+    assert config["mounts"] == ["$NVFLOW_TEST_IMAGES:/images"]
+
+
+@pytest.mark.parametrize(
+    ("section", "message"),
+    [
+        (
+            "containers:\n  vllm: $NVFLOW_TEST_UNSET/vllm.sqsh\n",
+            r"containers\.vllm uses \$NVFLOW_TEST_UNSET,",
+        ),
+        (
+            "mounts:\n  - /data:/data\n  - ${NVFLOW_TEST_UNSET}/x:/x\n",
+            r"mounts\[1\] uses \$NVFLOW_TEST_UNSET,",
+        ),
+        ("containers:\n  vllm: ~/vllm.sqsh\n", r"containers\.vllm starts a path with '~'"),
+        ("mounts:\n  - /data:~/data\n", r"mounts\[0\] starts a path with '~'"),
+    ],
+)
+def test_what_jobs_would_receive_unexpanded_stops_the_config_naming_it(
+    section: str, message: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # NeMo-Run quotes container images and mounts in srun, so the cluster's shell
+    # never expands them.
+    monkeypatch.delenv("NVFLOW_TEST_UNSET", raising=False)
+    path = _write(tmp_path, "site", "executor: none\n" + section)
+
+    with pytest.raises(ValueError, match=message):
+        read_cluster_config(path)

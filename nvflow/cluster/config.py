@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import difflib
 import os
+import re
 from collections.abc import Iterable, Iterator, Mapping, MutableMapping
 from contextlib import contextmanager
 from pathlib import Path
@@ -42,6 +43,10 @@ LEGACY_CONFIG_DIR_ENV = "NEMO_SKILLS_CONFIG_DIR"
 """The NeMo-Skills folder setting, honoured after NVFlow's own."""
 
 SSH_TUNNEL_KEYS = ("host", "user", "port", "identity", "shell", "pre_command", "job_dir")
+
+# Jobs receive container images and mounts quoted, so a variable the launcher
+# leaves unexpanded, or a `~`, would reach the cluster literally.
+_UNSET_VARIABLE = re.compile(r"\$\{?(\w+)")
 
 # Every top-level key NVFlow or the NeMo-Skills code it still submits through reads.
 KNOWN_KEYS = frozenset(
@@ -132,7 +137,34 @@ def read_cluster_config(path: Path) -> dict[str, Any]:
         if not Path(config["job_dir"]).is_absolute():
             raise ValueError("job_dir must be an absolute path.")
         _set_nemorun_home(config["job_dir"])
+    _resolve_job_values(config)
     return config
+
+
+def _resolve_job_values(config: dict[str, Any]) -> None:
+    """Expand launcher variables in container images, and check mounts the same way."""
+    containers = config.get("containers")
+    if isinstance(containers, dict):
+        for role, image in containers.items():
+            if isinstance(image, str):
+                containers[role] = _launcher_value(f"containers.{role}", image)
+    for index, mount in enumerate(config.get("mounts") or []):
+        if isinstance(mount, str):
+            _launcher_value(f"mounts[{index}]", mount)
+
+
+def _launcher_value(key: str, value: str) -> str:
+    expanded = os.path.expandvars(value) if "$" in value else value
+    unset = sorted(set(_UNSET_VARIABLE.findall(expanded)))
+    if unset:
+        names = ", ".join(f"${name}" for name in unset)
+        raise ValueError(
+            f"{key} uses {names}, which the launcher does not set; jobs receive it quoted, "
+            "so the cluster cannot expand it either"
+        )
+    if expanded.startswith("~") or ":~" in expanded:
+        raise ValueError(f"{key} starts a path with '~', which jobs would receive unexpanded")
+    return expanded
 
 
 def _resolve_ssh_tunnel(tunnel: dict[str, Any]) -> None:

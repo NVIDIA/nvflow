@@ -34,10 +34,12 @@ uv run nvflow --help
 ```
 
 `uv sync` installs the project and NVFlow from that Git revision, and updates the
-copied `uv.lock`. Change the tag when intentionally upgrading NVFlow. Keep the
-starter's `[tool.uv]` overrides and constraints: they hold NVFlow's security
-floors, and uv applies them only from the project it installs. pip cannot apply
-them, so install projects with uv. The starter's example stage still generates
+copied `uv.lock`. Keep the starter's `[tool.uv]` overrides and constraints: they
+pin NeMo-Run and Ray to the versions NVFlow needs and hold its security floors,
+and uv applies them only from the project it installs. When intentionally
+upgrading NVFlow, change the tag and replace them with those of the new
+release's starter, since an override wins over NVFlow's own pin. pip cannot
+apply them, so install projects with uv. The starter's example stage still generates
 through NeMo-Skills, so the copy also installs NeMo-Skills, with the settings it
 needs; drop those once your stages generate with NeMo Gym.
 

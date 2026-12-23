@@ -82,10 +82,12 @@ direct Slurm engine to a recording SSH tunnel. It pins what NVFlow would run on 
 cluster: every remote command, each submitted sbatch script with the command
 scripts it runs, the number of SSH connections and the submission receipt. A
 change to any of them fails the test with a diff. When the change is
-intended, rewrite the goldens and review their diff with the change:
+intended, rewrite the goldens in the finance project's environment, which
+installs the NeMo-Skills two of the cases still need, and review their diff
+with the change:
 
 ```bash
-NVFLOW_UPDATE_GOLDENS=1 uv run pytest tests/execution/test_slurm_goldens.py -m requires_nemo
+NVFLOW_UPDATE_GOLDENS=1 uv run --project projects/finance --group ci pytest tests/execution/test_slurm_goldens.py
 ```
 
 ### Fixtures

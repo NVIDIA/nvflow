@@ -87,7 +87,7 @@ Follow the [README install](../../README.md#get-started)
 Invoke the CLI as **`uv run nvflow …`**. No client internet? Use the
 `nvflow-client` image (option B below) instead.
 
-### B. Client container — airgapped / no local install (invoke as **`nvflow …`**)
+### B. Client container — airgapped / no local install (invoke as **`nvflow …`**, or in a project's environment)
 
 The `nvflow-client` image bundles the `nvflow` CLI, every project, and each
 project's environment (`uv run --project /opt/nvflow/projects/<name> nvflow …`),
@@ -134,7 +134,9 @@ docker run --rm -it -v ~/.ssh:/opt/ssh:ro -v /path/to/work:/work \
 
 ## Step 3 — Launch and monitor over the tunnel
 
-Start with the starter workflow, in the starter's environment:
+Start with the starter workflow, in the starter's environment. These commands
+are for the client image (option B); with a local install (option A), run them
+from your checkout with `--project projects/starter`:
 
 ```bash
 # Reads the cluster over the tunnel:

@@ -75,9 +75,6 @@ dist_name = "nvflow"
 [tool.hatch.build.hooks.vcs]
 version-file = "nvflow/_version.py"
 
-[tool.hatch.metadata]
-allow-direct-references = true
-
 [tool.hatch.build.targets.wheel]
 packages = ["nvflow"]
 
@@ -172,7 +169,8 @@ ci = [
     "hatch-vcs==0.5.0",
     "datasketch>=2.0,<3",
     # Gym parses command-line overrides with Hydra; tests check NVFlow's with its parser.
-    "hydra-core>=1.3.8,<2",
+    # The release-candidate 1.4 line would take OmegaConf 2.4 with it.
+    "hydra-core>=1.3.8,<1.4",
     "jsonlines>=4,<5",
     "litellm>=1.106,<1.107",
     "markdownify>=1.2,<2",

@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 from typing import Any, cast
 
@@ -279,6 +280,24 @@ def _assert_commands_run_as_planned(plan) -> None:
                     if path.startswith("/nemo_run/code/"):
                         shipped = PROJECT_ROOT / path.removeprefix("/nemo_run/code/")
                         assert shipped.is_file(), f"{task.task_id}: {path} is not shipped"
+
+
+@pytest.mark.parametrize("relative_path", sorted(NEEDS_NEMO_SKILLS))
+def test_workflows_still_using_nemo_skills_stop_at_planning_without_it(
+    relative_path: str,
+    planning_cluster: dict,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(sys.modules, "nemo_skills", None)
+    definition = load_workflow(PROJECT_ROOT / relative_path)
+
+    with pytest.raises(
+        ModuleNotFoundError, match=re.escape("uv run --project projects/<name> nvflow")
+    ):
+        WorkflowPlanner(
+            definition,
+            TargetBinding.resolve(definition.cluster, "planning-cluster"),
+        ).plan()
 
 
 @pytest.mark.parametrize(

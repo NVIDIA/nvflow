@@ -25,7 +25,15 @@ NeMo-Skills is removed:
 - Plans name command jobs `command` and multi-group jobs `command_groups`, where
   they said `nemo_skills.run_cmd` and `nemo_skills.pipeline`; `nvflow plan
   --verbose` shows the new names. A task a stage builds with an old name plans
-  under the new one, with a warning.
+  under the new one, with a warning. Plan and graph digests change with the
+  names, so a Ray run in flight across the upgrade is not reattached: let it
+  finish, or stop it, before running the workflow again.
+- Import `stage_plan_from_jobs` from `nvflow.integrations.nemo_gym.job_groups`,
+  `portable_cluster_config` from `nvflow.cluster.config` and
+  `dependency_sbatch_kwargs` from `nvflow.integrations.nemo_run.policy`, and use
+  `nvflow.cluster.ClusterFilesystem` where code used `NemoSkillsTargetFilesystem`
+  or `LauncherFS`. `nvflow.integrations.nemo_skills` and
+  `nvflow.integrations.nemo_gym.launcher_fs` still provide them.
 - Set `NVFLOW_DISABLE_MOUNT_CHECK` as well as `NEMO_SKILLS_DISABLE_MOUNT_CHECK`:
   jobs NVFlow submits read the new name first, while jobs NeMo-Skills still
   submits read only the old one.

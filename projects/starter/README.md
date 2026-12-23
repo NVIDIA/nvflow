@@ -67,10 +67,11 @@ The Python package may remain `my_project` initially. Rename it only when the
 project needs a domain-specific package name, and at the same time update
 `packages` under `[tool.hatch.build.targets.wheel]` in `pyproject.toml` and the
 project-class `uses` coordinates in workflow YAML. In a copy, the
-`[tool.uv.sources].nvflow` entry is the project-owned tested NVFlow release;
-change only its tag when upgrading NVFlow. Keep the `[tool.uv]` overrides and
-constraints: uv applies NVFlow's security floors only from the project it
-installs.
+`[tool.uv.sources].nvflow` entry is the project-owned tested NVFlow release.
+When upgrading NVFlow, change its tag and replace the `[tool.uv]` overrides and
+constraints with those of that release's starter: they pin NeMo-Run and Ray to
+the versions the release needs and hold its security floors, and uv applies them
+only from the project it installs.
 
 ## Inspect the starter
 

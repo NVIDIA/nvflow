@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import ast
+import fnmatch
 import os
 import re
 import shlex
@@ -41,7 +42,11 @@ STARTER_ROOT = PROJECT_ROOT / "projects" / "starter"
 
 def _repository_files(root: Path, pattern: str) -> list[Path]:
     """Return the files under *root* matching *pattern*, outside projects' own environments."""
-    return [path for path in root.rglob(pattern) if ".venv" not in path.parts]
+    files: list[Path] = []
+    for directory, subdirectories, names in os.walk(root):
+        subdirectories[:] = [name for name in subdirectories if name != ".venv"]
+        files.extend(Path(directory) / name for name in fnmatch.filter(names, pattern))
+    return files
 
 
 _LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
@@ -245,6 +250,16 @@ def test_yaml_fences_are_standalone_or_marked_as_excerpts(path: Path) -> None:
     assert failures == []
 
 
+# `uv run`, with the options that pick an environment, before an `nvflow` command.
+_UV_RUN_PREFIX = re.compile(r"^uv run(?: --(?:project|group|with) \S+)* (?=nvflow )")
+
+
+def _nvflow_command(line: str) -> str | None:
+    """Return *line* as the `nvflow` command it runs, directly or through `uv run`."""
+    command = _UV_RUN_PREFIX.sub("", line)
+    return command if command.startswith("nvflow ") else None
+
+
 def _documented_commands() -> list[tuple[Path, str, bool]]:
     commands = []
     for path in _markdown_files():
@@ -259,10 +274,9 @@ def _documented_commands() -> list[tuple[Path, str, bool]]:
                 if logical.endswith("\\"):
                     logical = logical[:-1].rstrip()
                     continue
-                if logical.startswith("uv run nvflow "):
-                    commands.append((path, logical.removeprefix("uv run "), execute))
-                elif logical.startswith("nvflow "):
-                    commands.append((path, logical, execute))
+                command = _nvflow_command(logical)
+                if command is not None:
+                    commands.append((path, command, execute))
                 logical = ""
     return commands
 
@@ -283,13 +297,15 @@ def _yaml_comment_commands_from(path: Path) -> list[tuple[Path, str]]:
             pending = ""
             continue
         content = stripped.removeprefix("#").strip()
-        if not content or (not pending and not content.startswith("uv run nvflow ")):
+        if not content or (not pending and not content.startswith("uv run ")):
             continue
         pending = f"{pending} {content}".strip()
         if pending.endswith("\\"):
             pending = pending[:-1].rstrip()
             continue
-        commands.append((path, pending.removeprefix("uv run ")))
+        command = _nvflow_command(pending)
+        if command is not None:
+            commands.append((path, command))
         pending = ""
     return commands
 
@@ -343,7 +359,7 @@ def test_project_starter_commands_work_from_project_directory(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     external_project_root = tmp_path / "copied-project"
-    shutil.copytree(STARTER_ROOT, external_project_root)
+    shutil.copytree(STARTER_ROOT, external_project_root, ignore=shutil.ignore_patterns(".venv"))
     config = external_project_root / "workflows" / "generate.yaml"
     target_dir = tmp_path / "team-targets"
     target_dir.mkdir()
@@ -382,7 +398,7 @@ def test_project_starter_commands_work_from_project_directory(
 
 def test_copied_starter_accepts_a_new_project_identity(tmp_path: Path) -> None:
     project_root = tmp_path / "renamed-project"
-    shutil.copytree(STARTER_ROOT, project_root)
+    shutil.copytree(STARTER_ROOT, project_root, ignore=shutil.ignore_patterns(".venv"))
     manifest = project_root / "project.yaml"
     manifest.write_text(
         manifest.read_text(encoding="utf-8").replace("project: starter", "project: renamed"),

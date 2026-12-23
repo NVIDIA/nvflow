@@ -12,6 +12,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+# Adapted from NeMo-Skills (https://github.com/NVIDIA/NeMo-Skills) at commit
+# bcf059af55c20a89f797724598f9908d126153e6, nemo_skills/pipeline/utils/cluster.py
+# and nemo_skills/pipeline/run_cmd.py: Copyright (c) 2024-2025, NVIDIA CORPORATION.
+# Licensed under the Apache License, Version 2.0.
 """Direct Slurm execution lowering.
 
 This module is the only execution engine allowed to import the NeMo-Skills /
@@ -1143,8 +1147,8 @@ def _submit_generation(
 
 def _experiment_name(task: TaskPlan) -> str:
     if _is_generation_merge(task):
-        # NeMo-Run ids are the title plus the second, so the merge job cannot reuse
-        # the title of the chunk jobs it follows.
+        # NeMo-Run reads back only the newest experiment with a title, so the merge
+        # job must not reuse the title of the chunk jobs it follows.
         return task.name
     return str(
         task.parameters.get("experiment_name") or task.parameters.get("expname") or task.name

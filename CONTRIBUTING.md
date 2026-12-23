@@ -108,8 +108,12 @@ Then open the PR on GitHub.
 
 ## Dependency Updates
 
-Runtime and CI tooling dependencies share one `uv.lock`; do not create a second
-CI requirements lock. Prefer a narrow update so unrelated packages stay fixed:
+NVFlow's runtime and CI tooling dependencies share one `uv.lock`; do not create
+a second CI requirements lock. Each project in `projects/` keeps its own
+`uv.lock`, for this checkout's NVFlow, and repeats NVFlow's overrides and
+constraints; relock the projects with `uv lock --project projects/<name>` when
+NVFlow's dependencies, extras or dependency groups change. Prefer a narrow
+update so unrelated packages stay fixed:
 
 ```bash
 uv lock --upgrade-package <package>
