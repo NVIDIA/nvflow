@@ -176,7 +176,11 @@ def _resolved_gym_config(
     # still using its real composition and inheritance rules.
     runtime_models: dict[str, Any] = {}
     judge_model_name = request.get("judge_model_name")
-    if isinstance(judge_model_name, str) and judge_model_name != "policy_model":
+    # Ungraded collection redirects the judge to policy_model in _overlay,
+    # but Gym validates the provider's original judge_model reference first.
+    if judge_model_name == "policy_model":
+        judge_model_name = "judge_model"
+    if isinstance(judge_model_name, str):
         runtime_models[judge_model_name] = {
             "responses_api_models": {
                 "dummy_model": {
