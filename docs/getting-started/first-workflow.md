@@ -7,7 +7,8 @@ workflow on a direct Slurm or supplied Ray target.
 
 - Complete [INSTALL.md](../../INSTALL.md), then set up a
   [Slurm](../slurm/README.md) or [Ray](../ray/README.md#set-up-a-ray-target)
-  target. The starter needs only the `nemo-skills` and `vllm` images.
+  target. The starter needs only the `nemo-gym` and `vllm` images; on Ray,
+  NVFlow's controller also runs on a cluster with the `nemo-skills` image.
 - Configure a target such as `my_cluster`; pass it explicitly to planning and
   execution commands.
 - Mount `/hf_models/Qwen/Qwen3-4B` in the selected worker target.
@@ -53,20 +54,18 @@ conventionally named credentials are redacted from display output.
 
 ## 4. Build a plan
 
-The starter's example stage still generates through NeMo-Skills, so plan and run
-it in the starter's environment, which the first such command creates from the
-starter's lock. In a copied project, plain `uv run nvflow ...` in its directory
-already uses that environment.
-
 ```bash
-uv run --project projects/starter nvflow plan \
+uv run nvflow plan \
   --workflow starter:generate \
   --cluster my_cluster
 ```
 
 The static plan loads `my_cluster.yaml` from `NVFLOW_CONFIG_DIR`, or from
 `cluster_configs/` in the current directory when that variable is unset, and
-summarizes the target, stages, tasks and resources. Add `--verbose` for each
+summarizes the target, stages, tasks and resources. The starter's stage plans
+three jobs: a CPU job renders the prompt for each input row, a one-GPU job
+serves the model with vLLM while NeMo Gym collects a reply per row, and a CPU
+job analyzes the replies. Add `--verbose` for each
 task's command, dependencies and outputs, or `--format json` for the complete
 plan. It does not inspect workflow filesystem state. In a copied project, keep
 `my_cluster.yaml` outside the project and point `NVFLOW_CONFIG_DIR` at its
@@ -82,7 +81,7 @@ Resolve any uninspectable stage or target configuration error before running.
 ## 5. Submit
 
 ```bash
-uv run --project projects/starter nvflow run --all \
+uv run nvflow run --all \
   --workflow starter:generate \
   --cluster my_cluster
 ```
@@ -90,8 +89,7 @@ uv run --project projects/starter nvflow run --all \
 On Slurm, `run --all` first performs live-equivalent planning; on Ray, it plans
 statically and the workload scripts skip completed work on the clusters. It then
 packages the platform and selected project and submits it: Slurm jobs through
-NeMo-Run, except the starter's deprecated generation, which still goes through
-NeMo-Skills, or one controller Job on Ray. Progress, warnings, and
+NeMo-Run, or one controller Job on Ray. Progress, warnings, and
 errors are written to stderr; the command intentionally leaves stdout empty. The
 Python API exposes the in-process submission receipt. On Ray, `run` returns once the
 controller is submitted; follow the run with
@@ -103,13 +101,14 @@ Expected output directory:
 /workspace/outputs/starter/generate-answer/
 ```
 
-The starter contains one input row, so a successful fresh run produces one
-JSONL output row.
+The starter contains one input row, so a successful fresh run writes one reply,
+joined to its row under `generation`, to
+`jobs/job-1-analyze-rollouts/outputs/rollouts.jsonl` there.
 
 ## Run one stage
 
 ```bash
-uv run --project projects/starter nvflow run generate_answer \
+uv run nvflow run generate_answer \
   --workflow starter:generate \
   --cluster my_cluster
 ```

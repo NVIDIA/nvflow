@@ -123,7 +123,6 @@ NEEDS_NEMO_SKILLS = {
     "projects/hopchain/workflows/image_filter/full.yaml",
     "projects/hopchain/workflows/sdg/demo.yaml",
     "projects/hopchain/workflows/sdg/full.yaml",
-    "projects/starter/workflows/generate.yaml",
 }
 EXPECTED_DOWNLOAD_STAGES = {
     "projects/finance/workflows/download/demo.yaml": ["download", "build_index", "prefetch_cache"],

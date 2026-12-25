@@ -20,6 +20,7 @@ import shlex
 import subprocess
 import tomllib
 from pathlib import Path
+from typing import Any
 
 from omegaconf import OmegaConf
 from packaging.requirements import Requirement
@@ -66,21 +67,20 @@ def test_projects_are_not_root_workspace_members() -> None:
     assert "workspace" not in root["tool"]["uv"]
     assert "nvflow" not in root["tool"]["uv"].get("sources", {})
     assert {path.parent.name for path in project_files} == {"finance", "hopchain", "starter"}
-    # Each still generates through NeMo-Skills, so each installs it.
+    # Finance and HopChain still generate through NeMo-Skills, so they install it and
+    # take Torch from the CPU index; the starter generates through NeMo Gym.
     launcher_dependencies = {
         "finance": {"nvflow", "nemo-skills", "torch"},
         "hopchain": {"nvflow", "pydantic", "nemo-skills", "torch"},
-        "starter": {"nvflow", "nemo-skills", "torch"},
+        "starter": {"nvflow"},
     }
     for path in project_files:
         project = tomllib.loads(path.read_text())
         assert project["project"]["requires-python"] == ">=3.13.14,<3.14"
-        assert set(project["tool"]["uv"]) == {
-            "override-dependencies",
-            "constraint-dependencies",
-            "index",
-            "sources",
-        }
+        uv_settings = {"override-dependencies", "constraint-dependencies", "sources"}
+        if "torch" in launcher_dependencies[path.parent.name]:
+            uv_settings.add("index")
+        assert set(project["tool"]["uv"]) == uv_settings
         # This checkout's NVFlow, from the project's own committed lock.
         assert project["tool"]["uv"]["sources"]["nvflow"] == {"path": "../..", "editable": True}
         assert (path.parent / "uv.lock").is_file()
@@ -95,6 +95,9 @@ def test_projects_are_not_root_workspace_members() -> None:
         if path.parent.name == "finance":
             assert not nvflow.specifier.contains("1.1.2")
             assert nvflow.specifier.contains("1.1.3.dev999", prereleases=True)
+        elif path.parent.name == "starter":
+            assert not nvflow.specifier.contains("1.2.0")
+            assert nvflow.specifier.contains("1.2.1.dev17", prereleases=True)
         else:
             assert nvflow.specifier.contains("1.1")
     assert tomllib.loads((repo_root / "projects/finance/pyproject.toml").read_text())["project"][
@@ -120,7 +123,7 @@ def test_projects_are_not_root_workspace_members() -> None:
     snapshot = client_dockerfile.index("scripts/materialize_git_snapshot.py")
     projects = client_dockerfile.index('uv sync --project "projects/$project" --locked --no-dev')
     assert snapshot < projects
-    assert client_dockerfile.count("for project in finance hopchain starter; do") == 2
+    assert client_dockerfile.count("for project in finance hopchain; do") == 2
     assert 'SETUPTOOLS_SCM_PRETEND_VERSION_FOR_NVFLOW="$version"' in client_dockerfile
     assert "SETUPTOOLS_SCM_PRETEND_VERSION=" not in client_dockerfile
     assert 'dist_name = "nvflow"' in (repo_root / "pyproject.toml").read_text()
@@ -532,13 +535,20 @@ def test_projects_keep_nvflows_pins_and_the_worker_image_nemo_skills_commit() ->
         for name in ("finance", "hopchain", "starter")
     }
 
-    starter_uv = projects["starter"]["tool"]["uv"]
+    def requirements(settings: dict[str, Any], key: str) -> set[Requirement]:
+        return {Requirement(value) for value in settings[key]}
+
+    # uv applies a project's overrides, constraints and sources only when it
+    # installs that project, so the starter repeats exactly NVFlow's.
+    starter_uv = projects.pop("starter")["tool"]["uv"]
+    for key in ("override-dependencies", "constraint-dependencies"):
+        assert requirements(starter_uv, key) == requirements(root_uv, key), key
+    finance_uv = projects["finance"]["tool"]["uv"]
     for name, project in projects.items():
         project_uv = project["tool"]["uv"]
-        # One copy of the settings: uv applies a project's overrides, constraints
-        # and sources only when it installs that project.
+        # One copy of the NeMo-Skills settings.
         for key in ("override-dependencies", "constraint-dependencies", "index"):
-            assert project_uv[key] == starter_uv[key], (name, key)
+            assert project_uv[key] == finance_uv[key], (name, key)
         assert project_uv["sources"]["torch"] == [
             {
                 "index": "pytorch-cpu",
@@ -548,11 +558,11 @@ def test_projects_keep_nvflows_pins_and_the_worker_image_nemo_skills_commit() ->
                 ),
             }
         ]
-        overrides = {Requirement(value) for value in project_uv["override-dependencies"]}
-        assert {Requirement(value) for value in root_uv["override-dependencies"]} <= overrides
-        assert {Requirement(value) for value in root_uv["constraint-dependencies"]} <= {
-            Requirement(value) for value in project_uv["constraint-dependencies"]
-        }
+        overrides = requirements(project_uv, "override-dependencies")
+        assert requirements(root_uv, "override-dependencies") <= overrides
+        assert requirements(root_uv, "constraint-dependencies") <= requirements(
+            project_uv, "constraint-dependencies"
+        )
         # NeMo-Skills requires NeMo-Run from git; the project keeps the release NVFlow pins.
         assert nemo_run in overrides
         nemo_skills = next(

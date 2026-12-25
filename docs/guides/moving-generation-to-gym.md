@@ -47,14 +47,14 @@ did when NeMo-Skills submitted them.
 ## What a recipe sees
 
 NVFlow no longer installs NeMo-Skills. A project whose stages still need it
-declares it in its own `pyproject.toml`, as the maintained projects do, and runs
+declares it in its own `pyproject.toml`, as finance and HopChain do, and runs
 `nvflow` in its own environment; from an NVFlow checkout:
 
 ```bash
 uv run --project projects/<name> nvflow plan --workflow <workflow> --cluster <cluster>
 ```
 
-Copy the `[tool.uv]` settings of `projects/starter/pyproject.toml` with it: uv
+Copy the `[tool.uv]` settings of `projects/finance/pyproject.toml` with it: uv
 applies overrides and constraints only from the project it installs, so a
 project repeats NVFlow's, and NeMo-Skills needs its own, starting with the
 NeMo-Run release NVFlow pins in place of NeMo-Skills' NeMo-Run from git.
@@ -78,18 +78,29 @@ NVFlow cannot read; upgrade every launcher that shares a NeMo-Run home
 
 In the maintained projects these stages still need NeMo-Skills: finance
 question validation in GRPO workflows, template-based SDG generation, VALS
-agentic trajectories and SFT data preparation; HopChain image filtering and SDG;
-and the starter's example stage. `nvflow plan` warns about each such stage.
+agentic trajectories and SFT data preparation; and HopChain image filtering and
+SDG. `nvflow plan` warns about each such stage.
 
 ## Moving to NeMo Gym
 
 Generate with `nvflow.integrations.nemo_gym.generation`. A stage's `execution`
-calls `plan_gym_generation` with a `rollout` block, as the platform's rubric
-generation does in `nvflow/stages/rubric_generation/gym_generation.py`; a
-captured stage sets `capture_strategy = "gym_generation"` and calls
-`submit_gym_generation` instead. The rollout's `models.policy` replaces
-`stage_kwargs` such as `model`, `server_type` and `server_gpus`. See
-[Rubric generation](rubric-generation.md) for a complete example. Once your
-stages no longer use the deprecated API or `nemo_skills` on workers, drop
-NeMo-Skills and the settings it needs from your project's `pyproject.toml`, and
-keep NVFlow's.
+calls `plan_gym_generation` with a `rollout` block. The smallest example is the
+starter's stage, `projects/starter/my_project/stage.py`: it collects one reply
+per row on Gym's `format_verification` environment, which NVFlow ships, with a
+verifier that accepts any reply. The platform's rubric generation does the same
+in `nvflow/stages/rubric_generation/gym_generation.py`, with a verifier that
+checks each reply's format. A captured stage sets
+`capture_strategy = "gym_generation"` and calls `submit_gym_generation` instead.
+The rollout's `models.policy` replaces `stage_kwargs` such as `model`,
+`server_type` and `server_gpus`. See [Rubric generation](rubric-generation.md)
+for a complete example. Once your stages no longer use the deprecated API or
+`nemo_skills` on workers, drop NeMo-Skills and the settings it needs from your
+project's `pyproject.toml`, and keep NVFlow's.
+
+A project copied from the v1.2.0 starter generates through NeMo-Skills, which
+NVFlow 1.2.0 provided, so it keeps working only while it stays on v1.2.0. Before
+moving it to a later NVFlow, take this starter's stage, the `rollout` block of
+its `workflows/generate.yaml` and its `pyproject.toml` settings, then run
+`uv lock --upgrade-package nvflow`; its jobs then need the `nemo-gym` image
+instead of `nemo-skills`. To keep generating through NeMo-Skills instead,
+declare it with the settings it needs, as `projects/finance/pyproject.toml` does.

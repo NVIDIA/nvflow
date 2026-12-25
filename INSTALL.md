@@ -53,7 +53,7 @@ Five steps, top to bottom. Each step below opens with a **Goal** and ends with a
 
 > **Note:** This guide assumes you've already installed the client (see the [README](README.md#get-started): install `uv`, clone the repo, run `uv sync`).
 >
-> **Air-gapped / no internet on the install host?** Skip the local install and drive `nvflow` from the `nvflow-client` container, which you build on a connected host with `scripts/build_images.sh nvflow-client` (CLI + all project launcher environments baked in, no `uv sync`, no client internet) — see the **[remote launch guide](docs/operations/remote-launch.md)**. You still stage the worker images and models (Steps 2–3 below); only the install differs.
+> **Air-gapped / no internet on the install host?** Skip the local install and drive `nvflow` from the `nvflow-client` container, which you build on a connected host with `scripts/build_images.sh nvflow-client` (the CLI and every project baked in, with the environments finance and HopChain run in; no `uv sync`, no client internet) — see the **[remote launch guide](docs/operations/remote-launch.md)**. You still stage the worker images and models (Steps 2–3 below); only the install differs.
 
 **✅ Done when:** `uv run nvflow --help` prints the CLI usage, or you drive `nvflow` from the `nvflow-client` container.
 
@@ -64,7 +64,8 @@ Five steps, top to bottom. Each step below opens with a **Goal** and ends with a
 **Step 2 of 5 · Goal:** be able to pull every image your workflows use.
 
 Slurm and Ray run the same worker images, and targets refer to each by its
-role. The Starter workflow needs only `nemo-skills` and `vllm`. NVFlow
+role. The Starter workflow needs only `nemo-gym` and `vllm`; on Ray, NVFlow's
+controller also runs on a cluster with the `nemo-skills` image. NVFlow
 publishes no container images: you build them yourself and push them to a
 registry your targets can pull from.
 
@@ -166,9 +167,11 @@ must mount it there themselves
 Reference models using the **container mount path** (`/hf_models`):
 
 ```yaml
-stage_kwargs:
-  model: /hf_models/Qwen/Qwen3-4B  # Path inside container
-  server_type: vllm
+rollout:
+  models:
+    policy:
+      deployment: nvflow
+      model: /hf_models/Qwen/Qwen3-4B  # Path inside container
 ```
 
 <details>

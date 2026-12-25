@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # =============================================================================
-# NVFlow client image -- `nvflow`, plus each project's environment.
+# NVFlow client image -- `nvflow`, plus the finance and HopChain environments.
 #
 # Lean, unprivileged orchestration image: `nvflow` submits Slurm jobs over an SSH
 # tunnel, so no Slurm client / munge / podman / enroot is needed inside. Worker
@@ -121,7 +121,7 @@ RUN cd /opt/nvflow && \
 RUN cd /opt/nvflow && \
     cp nvflow/_version.py /tmp/nvflow-version.py && \
     version="$(.venv/bin/python -c 'import nvflow; print(nvflow.__version__)')" && \
-    for project in finance hopchain starter; do \
+    for project in finance hopchain; do \
         SETUPTOOLS_SCM_PRETEND_VERSION_FOR_NVFLOW="$version" \
             uv sync --project "projects/$project" --locked --no-dev && \
         find "projects/$project/.venv" -depth -type d -name __pycache__ -exec rm -rf {} + && \
@@ -194,6 +194,6 @@ ENV PATH=/opt/nvflow/.venv/bin:/usr/local/bin:$PATH \
 WORKDIR /opt/nvflow
 # Every environment starts offline, as it will for users.
 RUN nvflow version && \
-    for project in finance hopchain starter; do \
+    for project in finance hopchain; do \
         uv run --project "projects/$project" nvflow version || exit 1; \
     done

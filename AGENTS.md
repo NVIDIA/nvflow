@@ -149,8 +149,9 @@ scripts/run_ci_test_lane.sh minimal
 uv run pytest tests/test_core.py
 uv run pytest -m "not requires_nemo and not requires_nemo_skills"
 
-# Inspect a workflow's launch plan without submitting, in its project's environment
-uv run --project projects/starter nvflow plan --workflow starter:generate --cluster <cluster-config>
+# Inspect a workflow's launch plan without submitting. Finance and HopChain workflows plan in
+# their project's environment: uv run --project projects/<name> nvflow plan ...
+uv run nvflow plan --workflow starter:generate --cluster <cluster-config>
 ```
 
 ## Where code and tests go
