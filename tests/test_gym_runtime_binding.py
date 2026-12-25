@@ -230,7 +230,7 @@ def test_ungraded_discovery_resolves_provider_judge_before_policy_overlay(
     from omegaconf import OmegaConf
 
     class ParserConfig(SimpleNamespace):
-        NO_MODEL_GLOBAL_CONFIG_DICT = {
+        NO_MODEL_GLOBAL_CONFIG_DICT: dict = {
             "policy_model": {"responses_api_models": {"dummy_model": {}}}
         }
 

@@ -35,18 +35,12 @@ from typing import TYPE_CHECKING, Any
 
 from omegaconf import OmegaConf
 
-from nvflow.core.vllm_multi_node import MP_NODE_ARGS, VLLM_LAUNCHER, backend_in_args
 from nvflow.execution import ArtifactDeclaration, PlannedExecutionStage, declare_task_outputs
 from nvflow.execution.commands import build_python_cmd
-from nvflow.integrations.model_servers.health import (
-    HEALTH_CHECK_CURL,
-    HEALTH_CHECK_STARTUP_POLL_SECONDS,
-    JUDGE_STARTUP_LIMIT_SECONDS,
-)
-from nvflow.integrations.model_servers.spec import ModelServer
+from nvflow.stages.sdg.served_worker import with_vllm_server
 
 if TYPE_CHECKING:
-    from nvflow.execution import PlanningContext, StagePlan, TaskPlan
+    from nvflow.execution import PlanningContext, StagePlan
 
 REQUIRED = ("worker", "output_dir")
 SERVER_KEYS = {"model", "gpus", "nodes", "args", "container", "partition"}
@@ -164,69 +158,20 @@ class ServedWorkerStage(WorkerStage):
     def plan(self, context: PlanningContext) -> StagePlan:
         workers = super().plan(context)
         server = plain(context.config["server"])
-        nodes = int(server.get("nodes") or 1)
-        args = str(server.get("args") or "")
-        mp = nodes > 1 and backend_in_args(args) == "mp"
-        # As in Gym, the MP launcher runs once per node, not under a Ray head.
-        model = ModelServer(
-            server_type="generic" if mp else "vllm",
-            server_entrypoint=VLLM_LAUNCHER if mp else None,
-            model_path=shlex.quote(str(server["model"])),
-            num_gpus=int(server["gpus"]),
-            num_nodes=nodes,
-            server_args=f"{args} {MP_NODE_ARGS}" if mp else args,
-            port=5000,
+        tasks = tuple(
+            with_vllm_server(
+                task,
+                model_path=str(server["model"]),
+                gpus_per_node=int(server["gpus"]),
+                nodes=int(server.get("nodes") or 1),
+                args=str(server.get("args") or ""),
+                container=str(server.get("container") or "vllm"),
+                partition=server.get("partition"),
+                port=5000,
+            )
+            for task in workers.tasks
         )
-        return replace(
-            workers,
-            tasks=tuple(self._with_server(task, server, model) for task in workers.tasks),
-        )
-
-    @staticmethod
-    def _with_server(task: TaskPlan, server: dict[str, Any], model: ModelServer) -> TaskPlan:
-        from nvflow.execution import CommandPlan, ResourceRequest
-
-        [worker] = task.commands
-        image = str(server.get("container") or "vllm")
-        health = f"http://{model.hostname_ref()}:{model.port}/health"
-        wait = (
-            f"deadline=$((SECONDS + {JUDGE_STARTUP_LIMIT_SECONDS}))\n"
-            f'until {HEALTH_CHECK_CURL} "{health}" >/dev/null; do\n'
-            '  if (( SECONDS >= deadline )); then echo "vLLM startup timed out" >&2; exit 1; fi\n'
-            f"  sleep {HEALTH_CHECK_STARTUP_POLL_SECONDS}\n"
-            "done"
-        )
-        # The service spans the allocation; only the first node runs the worker.
-        return replace(
-            task,
-            operation="command_groups",
-            commands=(
-                CommandPlan(
-                    command=model.inline,
-                    container=image,
-                    runtime_role=image,
-                    role="vllm",
-                    group=task.name,
-                    kind="service",
-                    readiness=health,
-                ),
-                replace(worker, group=task.name, command=f"{wait}\n{worker.command}"),
-            ),
-            resources=(
-                ResourceRequest(
-                    role=task.name,
-                    nodes=model.num_nodes,
-                    gpus_per_node=model.num_gpus,
-                    partition=server.get("partition"),
-                    exclusive=True,
-                ),
-            ),
-            parameters={
-                "experiment_name": task.name,
-                "group_log_dirs": {task.name: task.parameters["log_dir"]},
-                "sbatch_kwargs": task.parameters["sbatch_kwargs"],
-            },
-        )
+        return replace(workers, tasks=tasks)
 
 
 ENTRYPOINT = "examples/run_grpo_single_controller.py"
