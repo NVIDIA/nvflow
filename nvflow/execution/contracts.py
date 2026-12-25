@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import warnings
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, field, replace
 from enum import Enum
@@ -38,6 +39,10 @@ _RUNTIME_INSTALL = re.compile(
     re.IGNORECASE | re.MULTILINE,
 )
 SLURM_GROUP_JOBS = "slurm_group_jobs"
+# The names NVFlow's command and multi-group jobs had while NeMo-Skills submitted them.
+# A task built with one plans under the new name, with a warning, until NeMo-Skills is
+# removed.
+LEGACY_OPERATIONS = {"nemo_skills.run_cmd": "command", "nemo_skills.pipeline": "command_groups"}
 
 
 @dataclass(frozen=True)
@@ -133,6 +138,18 @@ class TaskPlan:
     outputs: tuple[ArtifactDeclaration, ...] = ()
     services: tuple[ServicePlan, ...] = ()
     parameters: Mapping[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        operation = LEGACY_OPERATIONS.get(self.operation)
+        if operation is not None:
+            warnings.warn(
+                f"Task operation {self.operation!r} is now {operation!r}; "
+                "the old name stops working when NeMo-Skills is removed",
+                FutureWarning,
+                # The code that built the task, past the generated __init__.
+                stacklevel=3,
+            )
+            object.__setattr__(self, "operation", operation)
 
 
 def rekey_tasks(

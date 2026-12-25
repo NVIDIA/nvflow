@@ -42,7 +42,7 @@ class EvaluateAnswersStage(CapturedExecutionStage):
         run_after: list[str] | None = None,
     ) -> None:
         """Execute answer evaluation and filtering."""
-        from nvflow.integrations.nemo_skills.commands import run_cmd, wrap_arguments
+        from nvflow.execution.commands import run_cmd, wrap_arguments
 
         declare_slurm_experiment_cleanup([f"{expname}-gen", f"{expname}-gen-render", expname])
 

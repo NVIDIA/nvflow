@@ -31,10 +31,10 @@ import yaml
 from packaging.specifiers import SpecifierSet
 from packaging.version import Version
 
+from nvflow.cluster.config import TARGET_CONFIG_DIR_ENV
 from nvflow.execution.runtime_profile import PYTHON_SPEC, PYTHON_VERSION, RAY_VERSION
 
 ExecutionEngineKind = Literal["slurm", "ray"]
-TARGET_CONFIG_DIR_ENV = "NVFLOW_CONFIG_DIR"
 _ENV_REFERENCE = re.compile(r"\$\{oc\.env:([A-Za-z_][A-Za-z0-9_]*)\}\Z")
 _IDENTITY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*\Z")
 

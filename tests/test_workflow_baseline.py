@@ -19,6 +19,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 from my_project.stage import GenerateAnswerStage
 
@@ -98,6 +99,7 @@ def test_runner_resolves_inheritance_and_expands_dynamic_stages(
     assert runner.config["stages"]["checkpoint-a-20"]["_step"] == 20
 
 
+@pytest.mark.requires_nemo_skills
 def test_example_stage_submission_arguments_are_stable(
     tmp_path: Path,
 ) -> None:

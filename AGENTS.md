@@ -118,7 +118,8 @@ Projects build on these contracts, so changing one is a compatibility change: ca
 docs. They are workflow YAML and CLI behavior; `load_workflow` and `WorkflowDefinition`; the project manifest,
 context, and resolver; the recipe DAG definition, resolver, and graph plan; `BaseStage.execution`, `StageExecution`,
 `ExecutionGraph`, and workflow-local stage resolution; the curated `nvflow.integrations.nemo_gym`, `nemo_rl`, and
-`nemo_skills` project contracts; shared `uses` bindings and project-local class coordinates; and
+`nemo_skills` project contracts; the stage command API in `nvflow.execution.commands`; shared `uses` bindings and
+project-local class coordinates; and
 `nvflow.stages.sdg.document_grounded`. Capture internals, integration script builders, worker entrypoints, and
 project-owned utilities are not stable cross-project APIs.
 
@@ -146,10 +147,10 @@ scripts/run_ci_test_lane.sh minimal
 
 # Focused tests
 uv run pytest tests/test_core.py
-uv run pytest -m "not requires_nemo"
+uv run pytest -m "not requires_nemo and not requires_nemo_skills"
 
-# Inspect a workflow's launch plan without submitting
-uv run nvflow plan --workflow starter:generate --cluster <cluster-config>
+# Inspect a workflow's launch plan without submitting, in its project's environment
+uv run --project projects/starter nvflow plan --workflow starter:generate --cluster <cluster-config>
 ```
 
 ## Where code and tests go
@@ -157,7 +158,8 @@ uv run nvflow plan --workflow starter:generate --cluster <cluster-config>
 - Platform code goes in the `nvflow/` package that owns the job (see [Architecture](#architecture)). A project's code,
   prompts, configs, docs, and tests stay inside `projects/<name>/`.
 - Platform contract and cross-project tests live in `tests/`; project behavior is tested in `projects/<name>/tests/`.
-- Tests that need the full NeMo-Skills and NeMo-Run stack use `@pytest.mark.requires_nemo`, the only registered marker.
+- Tests that need NeMo-Run, or compare against NeMo-Skills, use `@pytest.mark.requires_nemo`. Tests that plan or run
+  work still needing NeMo-Skills, such as its deprecated generation API, also use `@pytest.mark.requires_nemo_skills`.
   Markers are strict: register a new one in `pyproject.toml` before using it.
 - Stable command and config snapshots live in `tests/fixtures/`.
 
@@ -178,15 +180,18 @@ uv run nvflow plan --workflow starter:generate --cluster <cluster-config>
 ## Pre-commit hooks
 
 Notable hooks are `check-license-headers`, `check-internal-references` (only public `nvidia.com` hosts; extend its
-allowlist when you add a link to another public one),
-`check-project-environment-policy` (the bundled project-environment policy must match the root uv policy), `ruff`,
-`ruff-format`, and `mypy`. `check-dco` runs on each commit message. Hooks that modify files make the first run fail;
+allowlist when you add a link to another public one), `ruff`, `ruff-format`, and `mypy`. `check-dco` runs on each commit message. Hooks that modify files make the first run fail;
 stage the changes and run again.
 
 ## Dependencies
 
 - Runtime and CI tooling dependencies share one `uv.lock`. Prefer a narrow update with
   `uv lock --upgrade-package <package>`, then `uv lock --check`, and commit `pyproject.toml` and `uv.lock` together.
+- Each project in `projects/` has its own `uv.lock`, for this checkout's NVFlow; relock them with
+  `uv lock --project projects/<name>` when NVFlow's dependencies, extras or dependency groups change. uv applies overrides and constraints only from
+  the project it installs, so each project repeats NVFlow's; tests check that they match.
+- NeMo-Skills is not an NVFlow dependency. The projects whose workflows still need it declare it, with the overrides it
+  needs, until those workflows move to NeMo Gym.
 - An update must add no fixable HIGH or CRITICAL vulnerabilities. CI does not scan PRs, only `main` weekly and each
   release, so run the scan yourself:
   `trivy fs --scanners vuln --include-dev-deps --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 .`

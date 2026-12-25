@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import contextlib
+import importlib
 import inspect
 import json
 import re
@@ -37,6 +38,19 @@ WORKFLOWS = {
     "projects/finance/workflows/sdg/document-grounded-sdg.yaml": 0,
     "projects/hopchain/workflows/sdg/full.yaml": 5,
 }
+# Workflows that still generate through NeMo-Skills or run it in their jobs.
+NEEDS_NEMO_SKILLS = {
+    "projects/finance/workflows/sft/qwen3_4b.yaml",
+    "projects/finance/workflows/grpo/qwen3_4b.yaml",
+    "projects/hopchain/workflows/sdg/full.yaml",
+}
+
+
+def _case(workflow: str, *values: Any) -> Any:
+    marks = [pytest.mark.requires_nemo_skills] if workflow in NEEDS_NEMO_SKILLS else []
+    return pytest.param(workflow, *values, marks=marks)
+
+
 TARGET = """\
 executor: slurm
 job_dir: {job_dir}
@@ -103,13 +117,12 @@ def _submit(
 ) -> list[dict[str, Any]]:
     """Plan and submit *workflow*, recording each scheduler-facing call and its job comment."""
     import yaml
-    from nemo_skills.pipeline.utils import declarative
-    from nemo_skills.pipeline.utils import exp as exp_module
 
+    import nvflow.cluster.files as filesystem
     import nvflow.execution.engines.slurm as slurm_engine
+    import nvflow.integrations.nemo_run.experiments as nemo_run_experiments
     import nvflow.integrations.nemo_skills as nemo_skills_integration
     import nvflow.integrations.nemo_skills.commands as commands
-    import nvflow.integrations.nemo_skills.filesystem as filesystem
     import nvflow.integrations.nemo_skills.slurm as slurm_integration
     import nvflow.integrations.nemo_skills.target as target_module
     import nvflow.project.packaging as packaging
@@ -144,18 +157,12 @@ def _submit(
         kwargs.pop("ctx", None)
         record("generate", kwargs["expname"], kwargs)
 
-    def pipeline_run(self: Any, *_args: Any, **_kwargs: Any) -> None:
-        dependencies = [
-            dependency
-            for job in self.jobs
-            for dependency in job.get("dependencies") or ()
-            if isinstance(dependency, str)
-        ]
-        record(
-            "Pipeline",
-            self.name,
-            {"run_after": [*(self.run_after or ()), *dependencies]},
-        )
+    def add_job(exp: Any, *, groups: Any, after_jobs: Any = None, **kwargs: Any) -> str:
+        # Pipeline jobs get scheduler handles from 2000 on, apart from add_task jobs.
+        exp.jobs.append(types.SimpleNamespace(id="nemo-run", handle="", first_handle=2000))
+        # The fake experiments_jobs below hands back experiment names as their jobs.
+        record("add_slurm_job", groups[0].name, {**kwargs, "run_after": after_jobs or []})
+        return str(groups[0].name)
 
     @contextlib.contextmanager
     def get_exp(name: str, _cluster_config: dict[str, Any]):
@@ -163,13 +170,13 @@ def _submit(
         yield types.SimpleNamespace(jobs=[])
 
     def add_task(exp: Any, **kwargs: Any) -> str:
-        exp.jobs.append(types.SimpleNamespace(id=kwargs["task_name"], handle=""))
+        exp.jobs.append(types.SimpleNamespace(id=kwargs["task_name"], handle="", first_handle=1000))
         record("add_task", kwargs["task_name"], kwargs)
         return str(kwargs["task_name"])
 
     def run_exp(exp: Any, *_args: Any, **_kwargs: Any) -> None:
         for index, job in enumerate(exp.jobs):
-            job.handle = f"slurm:///{1000 + index}/master/0"
+            job.handle = f"slurm:///{job.first_handle + index}/master/0"
 
     def sbatch(argv: Any, **kwargs: Any) -> Any:
         if argv[0] == "scontrol":
@@ -180,10 +187,14 @@ def _submit(
 
     monkeypatch.setattr(commands, "run_cmd", run_cmd)
     monkeypatch.setattr(commands, "generate", generate)
-    monkeypatch.setattr(declarative.Pipeline, "run", pipeline_run)
-    monkeypatch.setattr(exp_module, "get_exp", get_exp)
-    monkeypatch.setattr(exp_module, "add_task", add_task)
-    monkeypatch.setattr(exp_module, "run_exp", run_exp)
+    monkeypatch.setattr(nemo_run_experiments, "slurm_experiment", get_exp)
+    monkeypatch.setattr(nemo_run_experiments, "add_slurm_task", add_task)
+    monkeypatch.setattr(nemo_run_experiments, "add_slurm_job", add_job)
+    monkeypatch.setattr(nemo_run_experiments, "experiments_jobs", list)
+    monkeypatch.setattr(
+        nemo_run_experiments, "mounted_log_dir", lambda _config, log_dir, **_kwargs: log_dir
+    )
+    monkeypatch.setattr(nemo_run_experiments, "run_slurm_experiment", run_exp)
     monkeypatch.setattr(slurm_engine, "subprocess", types.SimpleNamespace(run=sbatch))
     monkeypatch.setattr(slurm_engine, "_clean_stale_experiments", lambda *_a, **_k: None)
     monkeypatch.setattr(slurm_engine, "_prepare_log_dirs", lambda *_a, **_k: None)
@@ -216,20 +227,15 @@ def _submit(
     return calls
 
 
-@pytest.mark.parametrize(("workflow", "generations"), WORKFLOWS.items())
+@pytest.mark.parametrize(
+    ("workflow", "generations"), [_case(workflow, count) for workflow, count in WORKFLOWS.items()]
+)
 def test_submissions_bind_to_nemo_skills_and_wait_on_submitted_experiments(
     workflow: str,
     generations: int,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from nemo_skills.pipeline.generate import generate
-    from nemo_skills.pipeline.run_cmd import run_cmd
-
-    signatures = {
-        "run_cmd": inspect.signature(run_cmd),
-        "generate": inspect.signature(generate),
-    }
     calls = _submit(workflow, tmp_path, monkeypatch)
 
     assert calls
@@ -237,11 +243,12 @@ def test_submissions_bind_to_nemo_skills_and_wait_on_submitted_experiments(
     submitted: list[str] = []
     for call in calls:
         kwargs = call["kwargs"]
-        if call["via"] in signatures:
-            signatures[call["via"]].bind_partial(**kwargs)
+        if call["via"] in {"run_cmd", "generate"}:
+            entrypoint = importlib.import_module(f"nemo_skills.pipeline.{call['via']}")
+            inspect.signature(getattr(entrypoint, call["via"])).bind_partial(**kwargs)
         for name in kwargs.get("run_after") or ():
             assert name in submitted, f"{call['name']} waits on unsubmitted experiment {name!r}"
-        if call["via"] in {"run_cmd", "generate", "Pipeline", "get_exp"}:
+        if call["via"] in {"run_cmd", "generate", "get_exp"}:
             submitted.append(call["name"])
         rendered = json.dumps(kwargs, default=str)
         assert "/nemo_run/code//nemo_run/code" not in rendered
@@ -249,7 +256,7 @@ def test_submissions_bind_to_nemo_skills_and_wait_on_submitted_experiments(
         assert "{{NVFLOW_CODE_ROOT}}" not in rendered
 
 
-@pytest.mark.parametrize("workflow", WORKFLOWS)
+@pytest.mark.parametrize("workflow", [_case(workflow) for workflow in WORKFLOWS])
 def test_every_scheduler_call_runs_under_its_workflow_and_stage_label(
     workflow: str,
     tmp_path: Path,
@@ -273,6 +280,7 @@ def test_every_scheduler_call_runs_under_its_workflow_and_stage_label(
             assert f"#SBATCH --comment={call['comment']}" in call["kwargs"]["script"]
 
 
+@pytest.mark.requires_nemo_skills
 def test_chunked_generation_steps_end_with_their_own_merge_job(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -296,11 +304,11 @@ _HET_HOST = re.compile(
 
 @pytest.mark.parametrize(
     "workflow",
-    (
-        "projects/finance/workflows/eval/smoke.yaml",
-        "projects/finance/workflows/sft/qwen3_4b.yaml",
-        "projects/finance/workflows/grpo/qwen3_4b.yaml",
-    ),
+    [
+        _case("projects/finance/workflows/eval/smoke.yaml"),
+        _case("projects/finance/workflows/sft/qwen3_4b.yaml"),
+        _case("projects/finance/workflows/grpo/qwen3_4b.yaml"),
+    ],
 )
 def test_heterogeneous_clients_reach_their_own_server_groups(
     workflow: str,
@@ -355,12 +363,13 @@ def test_chunks_sharing_a_judge_reach_their_own_policy_and_the_shared_judge(
             assert roles[-1].endswith("-judge-0")
 
 
+@pytest.mark.requires_nemo_skills
 def test_grpo_managed_judge_lifecycle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import nvflow.integrations.nemo_skills.slurm as slurm_integration
+    import nvflow.integrations.nemo_run.policy as policy
 
     excluded_jobs: set[str] = set()
     monkeypatch.setattr(
-        slurm_integration,
+        policy,
         "jobs_excluded_from_dependencies",
         lambda: contextlib.nullcontext(excluded_jobs),
     )
@@ -378,7 +387,13 @@ def test_grpo_managed_judge_lifecycle(tmp_path: Path, monkeypatch: pytest.Monkey
         "JobId=1001",
     ]
     assert "SERVER_HOST=$(hostname)" in judge["cmd"]
-    assert excluded_jobs == {"slurm:///1001/master/0"}
+    # The judge, and each collection's chunks and analysis, which its dataset job follows.
+    assert excluded_jobs == {
+        "slurm:///1001/master/0",
+        "slurm:///2000/master/0",
+        "slurm:///2001/master/0",
+        "slurm:///2002/master/0",
+    }
     assert len(cleanup) == 1
     assert "--dependency=afterany:1000" in cleanup[0]
     assert "scancel 1001" in cleanup[0]
@@ -388,14 +403,10 @@ def test_multi_node_gym_generation_plans_live_without_scheduler_executors(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from nemo_skills.pipeline.utils import declarative
-    from nemo_skills.pipeline.utils import exp as exp_module
-
     def no_executor(*_args: Any, **_kwargs: Any) -> None:
         pytest.fail("planning built a scheduler executor")
 
-    monkeypatch.setattr(exp_module, "get_executor", no_executor)
-    monkeypatch.setattr(declarative, "get_executor", no_executor)
+    monkeypatch.setattr("nvflow.integrations.nemo_run.executors.slurm_executor", no_executor)
     _definition, _resolved, graph = _plan(
         "projects/finance/workflows/sdg/relational-sdg-hard-categories.yaml",
         tmp_path,

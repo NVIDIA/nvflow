@@ -6,7 +6,7 @@ the Python API's Plan section.
 
 ## CLI
 
-Run commands through the project environment:
+Run commands in the environment NVFlow is installed in:
 
 ```bash
 uv run nvflow --help
@@ -85,33 +85,22 @@ For example, finance download provides `finance:download/smoke`,
 `list-stages --workflow <selector>` to inspect
 the configured stages in any definition.
 
-### Prepare project environments
+### Project dependencies
 
-The root NVFlow checkout and a copied project's lightweight `.venv` do not
-absorb that project's full launcher stack. Semantic commands for a selected
-project with a `pyproject.toml` prepare a fingerprinted execution environment
-in the user cache and continue there with the same arguments and output
-streams. Workflow `uses` values import selected project classes after handoff.
-The behavior applies equally to maintained, external, and submodule projects;
-recipes within one project share the environment.
+`nvflow` runs in the environment it is installed in and never installs anything
+itself. A project's launcher dependencies come from its own `pyproject.toml` and
+`uv.lock`, so run its workflows in its environment; from an NVFlow checkout:
+`uv run --project projects/<name> nvflow ...`, which creates that environment on
+first use. The maintained projects still install NeMo-Skills there for
+workflows that need it; see
+[Moving generation from NeMo-Skills to NeMo Gym](../guides/moving-generation-to-gym.md).
 
-First semantic use may pause and require network access. Prewarm one project—or
-all discoverable projects—for CI or offline operation:
-
-```bash
-nvflow sync-project --project finance
-nvflow sync-project --project-dir /team/project
-nvflow sync-project --all
-nvflow sync-project --project finance --check    # read-only readiness
-nvflow sync-project --project finance --upgrade  # publish a newly resolved cache generation
-```
-
-The cache owns its synthetic `pyproject.toml`, `uv.lock`, and venv. A copied
-project separately owns the lightweight `.venv` and bootstrap lock created by
-`uv sync`; it never copies NVFlow override policy. Normal project, recipe,
-workflow, and structural stage discovery does not prepare the full cache. Set
-`NVFLOW_PROJECT_ENV_CACHE` to relocate the cache, for example to a path baked
-into an offline launcher image.
+NVFlow no longer builds project environments itself: `nvflow sync-project` and
+the `NVFLOW_DISABLE_PROJECT_ENVIRONMENT` and `NVFLOW_PROJECT_ENV_CACHE` variables
+are gone. Use `uv sync --project projects/<name>` to prepare an environment ahead
+of time, and delete environments earlier releases built under
+`nvflow/project-environments` in your user cache directory once no older NVFlow
+on that machine needs them.
 
 ### Discover stages
 
@@ -121,8 +110,8 @@ nvflow list-stages --config projects/finance/workflows/download/demo.yaml
 ```
 
 `list-stages` reads unresolved YAML structure:
-it does not require runtime secrets, import stage classes, or prepare a project
-environment. It shows each workflow alias, literal implementation, dependency,
+it does not require runtime secrets or import stage classes. It shows each
+workflow alias, literal implementation, dependency,
 and path in pipeline order. A bare `list-stages` prints scoped usage guidance.
 
 `--workflow` always requires an exact `project:path` selector.
@@ -154,7 +143,7 @@ contract versions, documentation path, description, and class documentation.
 An unknown type exits nonzero and points back to `list-stage-types`.
 
 These commands inspect the platform catalog. They do not select a workflow,
-import project Python, prepare a project environment, or contact a cluster.
+import project Python, or contact a cluster.
 This differs from `list-stages`, which inspects stage aliases in a workflow,
 and `stage-info`, which resolves one configured alias.
 
@@ -328,9 +317,7 @@ nvflow status --cluster my_cluster --recipe finance:quickstart
 both backends: `squeue --me` on Slurm, and the NVFlow Jobs you submitted on
 every cluster of a Ray target. Rows are in submission order, by job ID on Slurm
 and by submission time on Ray. It reaches the cluster through the target's
-`ssh_tunnel` when one is configured, so it works wherever `run` does. Like
-`run`, it continues in a project environment: the project you are in, or the
-Starter project when a checkout without the execution stack runs it.
+`ssh_tunnel` when one is configured, so it works wherever `run` does.
 
 `run` labels each job it submits with its workflow selector, stage, and
 experiment, as the Slurm job comment or as Ray Job metadata, and `status`
@@ -364,23 +351,18 @@ nvflow version
 
 ## Python workflow API
 
-Transparent project-environment handoff is a CLI feature. The Python API stays
-in-process and cannot replace its caller's interpreter; callers that validate,
-plan, or run project stages must already execute in a prepared project
-environment. Structural loading and configuration inspection do not import the
-project stage class. The lightweight external-project `.venv` is therefore a CLI
-bootstrap, not an in-process execution environment. Checkout users developing
-against the Python execution API should install `uv sync --extra execution`.
+The Python API runs in its caller's interpreter, like the CLI: callers that
+validate, plan, or run project stages need the project's launcher dependencies
+installed there. Structural loading and configuration inspection do not import
+the project stage class.
 
 For script-oriented debugging, `scripts/run_flow.py` is a compatibility shim
 over the packaged module. Both stay in the caller's interpreter, so PuDB can
-attach without being replaced. Unlike normal `nvflow` commands, this debugging
-path intentionally skips automatic handoff. It loads the selected project
-source directly but requires that project's launcher dependencies in the
-current interpreter:
+attach. They load the selected project source directly and need that project's
+launcher dependencies in the current interpreter:
 
 ```bash
-uv run python -m pudb.run -m nvflow.cli.run_workflow \
+uv run --project projects/finance --with pudb python -m pudb.run -m nvflow.cli.run_workflow \
   training \
   --workflow finance:sft/qwen3_4b \
   --cluster my_cluster
@@ -432,8 +414,8 @@ workflow.validate(stages=["download"])
 ### Plan
 
 ```python
+from nvflow.cluster import target_filesystem
 from nvflow.execution import TargetBinding, WorkflowPlanner
-from nvflow.integrations.nemo_skills import target_filesystem
 
 target = TargetBinding.resolve(workflow.cluster, "my_cluster")
 plan = WorkflowPlanner(workflow, target).plan()

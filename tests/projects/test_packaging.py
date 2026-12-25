@@ -45,6 +45,7 @@ from nvflow.project.packaging import (  # noqa: E402
 from nvflow.project.provenance import inspect_project_source  # noqa: E402
 
 _REAL_TRACKED_PACKAGE_FILES = project_packaging._tracked_package_files
+_NEMO_SKILLS_PACKAGE_SOURCE = project_packaging._nemo_skills_package_source
 
 
 class _BasePackager:
@@ -564,6 +565,47 @@ def test_package_contains_only_installed_sources_and_selected_project_subtree(
         sys.modules.pop("packaged_project", None)
 
 
+def test_bundles_carry_nemo_skills_only_when_it_is_installed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(project_packaging, "_nemo_skills_package_source", lambda: None)
+    repository, bundle, config = _git_project(tmp_path)
+    job_dir = tmp_path / "jobs"
+    job_dir.mkdir()
+    packager = ProjectOverlayPackager(
+        base_packager=_BasePackager(),
+        project_root=str(bundle),
+        destination="projects/packaging-demo",
+    )
+    archive = packager.package(repository, str(job_dir), "external")
+    with tarfile.open(archive, "r:gz") as package:
+        archived = {member.name for member in package}
+    context = ProjectResolver(search_paths=(bundle.parent,)).resolve(config)
+    platform_source = project_packaging._platform_package_source(
+        Path(project_packaging.__file__).parents[1]
+    ).identity
+    worker_bundle = build_worker_bundle(
+        context, context.source_provenance(strict=True), platform_source, tmp_path / "bundles"
+    )
+    with zipfile.ZipFile(worker_bundle.path) as zipped:
+        bundled = set(zipped.namelist())
+
+    assert Path(archive).name.startswith("external_none_")
+    assert {"nvflow/__init__.py"} <= archived & bundled
+    assert not any(name.startswith("nemo_skills/") for name in archived | bundled)
+
+
+def test_without_nemo_skills_installed_there_is_nothing_to_bundle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def distribution(name: str) -> None:
+        raise metadata.PackageNotFoundError(name)
+
+    monkeypatch.setattr(metadata, "distribution", distribution)
+
+    assert _NEMO_SKILLS_PACKAGE_SOURCE() is None
+
+
 def test_installed_package_source_requires_distribution(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -576,6 +618,7 @@ def test_installed_package_source_requires_distribution(
         project_packaging._installed_package_source("nemo-skills", "nemo_skills")
 
 
+@pytest.mark.requires_nemo_skills
 def test_installed_nemo_skills_source_is_record_verified() -> None:
     source = project_packaging._installed_package_source("nemo-skills", "nemo_skills")
 

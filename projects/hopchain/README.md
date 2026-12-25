@@ -10,13 +10,13 @@ tests, and quality expectations. NVFlow supplies the project, recipe, and execut
 contracts.
 
 Start with the [HopChain quick start](docs/quick-start.md).
-When this project lives externally, `uv sync` installs its lightweight `nvflow`
-bootstrap. The first semantic command may pause while preparing the full
-isolated HopChain environment in the NVFlow cache; later commands reuse it.
-In the NVFlow checkout, use the root launcher instead of creating a second
-project bootstrap.
-`pyproject.toml` keeps only Pydantic in the launcher layer; its `worker` extra
-records the packages expected from compatible HopChain worker images.
+Run HopChain workflows in this project's environment: from the NVFlow checkout
+root, `uv run --project projects/hopchain nvflow ...`, which creates it from
+`uv.lock` on first use. Image filtering and SDG still generate through
+NeMo-Skills, which the environment installs.
+`pyproject.toml` keeps Pydantic and NeMo-Skills in the launcher layer; its
+`worker` extra records the packages expected from compatible HopChain worker
+images.
 
 ## Recipes
 

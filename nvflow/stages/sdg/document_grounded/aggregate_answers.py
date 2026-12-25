@@ -36,7 +36,7 @@ class AggregateAnswersStage(CapturedExecutionStage):
         run_after: list[str] | None = None,
     ) -> None:
         """Execute parsing and aggregation of multi-seed evaluation results."""
-        from nvflow.integrations.nemo_skills.commands import run_cmd, wrap_arguments
+        from nvflow.execution.commands import run_cmd, wrap_arguments
 
         input_dir = config["input_dir"]
         output_file = config["output_file"]

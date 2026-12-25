@@ -19,7 +19,7 @@ from __future__ import annotations
 import shlex
 from typing import Any
 
-from nvflow.integrations.nemo_skills.filesystem import CONTAINER_CODE_DIR
+from nvflow.cluster import CONTAINER_CODE_DIR
 
 from .native_commands import render_gym_command
 from .native_contract import NativeGymArtifactPaths, artifact_paths_for

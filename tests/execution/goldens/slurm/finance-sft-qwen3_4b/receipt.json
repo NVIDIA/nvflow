@@ -1,0 +1,132 @@
+{
+  "controller_handle": null,
+  "engine": "slurm",
+  "execution_digest": "sha256:<DIGEST>",
+  "experiments": [
+    {
+      "discovery_complete": true,
+      "name": "sft-data_transformation",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700001"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "sft-eval-step10-convert",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700006"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "sft-eval-step10-financebench",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700009",
+        "slurm_tunnel://nemo_run/700010"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "sft-eval-step10-secque",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700007",
+        "slurm_tunnel://nemo_run/700008"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "sft-prepare_for_sft",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700002"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "sft-sequence_length_grouping",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700004"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "sft-train_validation_split",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700003"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "sft-training",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700005"
+      ]
+    }
+  ],
+  "opaque_stages": [],
+  "plan_complete": true,
+  "plan_digest": "sha256:<DIGEST>",
+  "provenance": {
+    "clean": true,
+    "commit": "<COMMIT>",
+    "content_digest": "sha256:<DIGEST>",
+    "dirty_paths": [],
+    "packaged_destination": "/nemo_run/code/projects/finance",
+    "reason": null,
+    "source_subpath": "projects/finance",
+    "submittable": true
+  },
+  "target": "golden-slurm",
+  "target_fingerprint": "sha256:<DIGEST>",
+  "tasks": [
+    {
+      "experiment": "sft-data_transformation",
+      "name": "sft-data_transformation",
+      "task_id": "data_transformation.0"
+    },
+    {
+      "experiment": "sft-eval-step10-convert",
+      "name": "sft-eval-step10-convert",
+      "task_id": "eval.step-10.0"
+    },
+    {
+      "experiment": "sft-eval-step10-financebench",
+      "name": "sft-eval-step10-financebench-job-0-collect-rollouts-group-0-attempt-0",
+      "task_id": "eval.step-10.3"
+    },
+    {
+      "experiment": "sft-eval-step10-financebench",
+      "name": "sft-eval-step10-financebench-job-1-analyze-rollouts",
+      "task_id": "eval.step-10.4"
+    },
+    {
+      "experiment": "sft-eval-step10-secque",
+      "name": "sft-eval-step10-secque-job-0-collect-rollouts-group-0-attempt-0",
+      "task_id": "eval.step-10.1"
+    },
+    {
+      "experiment": "sft-eval-step10-secque",
+      "name": "sft-eval-step10-secque-job-1-analyze-rollouts",
+      "task_id": "eval.step-10.2"
+    },
+    {
+      "experiment": "sft-prepare_for_sft",
+      "name": "sft-prepare_for_sft",
+      "task_id": "prepare_for_sft.0"
+    },
+    {
+      "experiment": "sft-sequence_length_grouping",
+      "name": "sft-sequence_length_grouping",
+      "task_id": "sequence_length_grouping.0"
+    },
+    {
+      "experiment": "sft-train_validation_split",
+      "name": "sft-train_validation_split",
+      "task_id": "train_validation_split.0"
+    },
+    {
+      "experiment": "sft-training",
+      "name": "sft-training-sft-0",
+      "task_id": "training.0"
+    }
+  ]
+}

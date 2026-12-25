@@ -7,20 +7,23 @@ APIs part of the project contract.
 
 ### NeMo-Skills
 
-NeMo-Skills provides command and pipeline builders used by the first execution
-backend. NVFlow stages use
-`nvflow.integrations.nemo_skills.commands` for narrow `generate`, `run_cmd`, and
-argument-context entrypoints; importing the aggregate NeMo-Skills CLI is
-unsupported because it eagerly loads unrelated commands. Projects should not
-depend on private NeMo-Skills experiment objects.
-
-NVFlow's NeMo-Skills integration converts declarative jobs into backend-neutral plan
-tasks for inspection.
+NVFlow plans and submits without NeMo-Skills. NVFlow stages plan command jobs
+with `run_cmd` and `wrap_arguments` from `nvflow.execution.commands`, and NVFlow
+submits those commands itself.
+NVFlow's NeMo-Skills generation API (`plan_generate`, the `generate` wrapper,
+and `run_cmd` options only NeMo-Skills implements), and jobs that run the
+`nemo_skills` package NVFlow ships with their code, are deprecated and need
+NeMo-Skills in the project's environment; see
+[Moving generation from NeMo-Skills to NeMo Gym](../../guides/moving-generation-to-gym.md).
+Importing the aggregate NeMo-Skills CLI is unsupported because it eagerly loads
+unrelated commands. Projects should not depend on private NeMo-Skills experiment
+objects.
 
 ### NeMo-Run
 
 NeMo-Run supplies experiment, executor, tunnel, packaging, and live scheduler
-handle primitives.
+handle primitives. Direct Slurm builds its executors and experiments in
+`nvflow.integrations.nemo_run`.
 
 NVFlow wraps packaging so a submission contains platform source plus only the
 selected project subtree. NeMo-Run experiment metadata remains operational state,
@@ -81,11 +84,10 @@ hook.
 
 NVFlow keeps four dependency boundaries separate:
 
-- The lightweight launcher bootstrap—an NVFlow checkout, copied-project
-  `.venv`, or client image—runs the platform catalog and prepares selected
-  projects.
-- Each maintained, external, or submodule project has one isolated cached
-  launcher environment shared by all its recipes and workflows.
+- NVFlow's own environment—an NVFlow checkout's `.venv`, or the client
+  image's—runs the platform catalog and NVFlow's tests.
+- Each maintained, external, or submodule project has its own launcher
+  environment, from its own `uv.lock`, shared by all its recipes and workflows.
 - `/opt/nemo_gym_venv` in the `nemo-gym` image runs the Gym CLI.
 - `/opt/nemo-gym` contains Gym source and any prefetched component environments.
   Workflow `config_paths` plus inline `environments.*.gym` values select and
@@ -113,6 +115,8 @@ Project-facing NeMo integration modules are intentionally narrow:
 
 - `nvflow.integrations.nemo_gym.contracts`: dependency-light typed operation contracts
 - `nvflow.integrations.nemo_gym.environments`: environment selection and config paths
+- `nvflow.integrations.nemo_gym.job_groups`: planned jobs of command groups and
+  the task plans they become
 - `nvflow.integrations.nemo_gym.native_commands`: native Gym command rendering
 - `nvflow.integrations.nemo_gym.native_rollout`: rollout, chunking and postprocessing
 - `nvflow.integrations.nemo_gym.native_rewards`: safe existing-rollout rejudging
@@ -122,18 +126,25 @@ Project-facing NeMo integration modules are intentionally narrow:
 - `nvflow.integrations.nemo_gym.runtime_binding`: worker-side Gym composition and
   generated binding evidence; it adds no authored YAML fields
 - `nvflow.integrations.nemo_gym.vllm_judge`: managed-service argument construction
+- `nvflow.integrations.model_servers.spec`: the model servers NVFlow starts in a
+  job and the commands that start them
 - `nvflow.integrations.nemo_rl.checkpoints`: checkpoint resolution and HuggingFace
   conversion tasks
-- `nvflow.integrations.nemo_skills`: planned-job translation and target path helpers
+- `nvflow.integrations.nemo_run`: the NeMo-Run executors and experiments direct
+  Slurm submits through
+- `nvflow.integrations.nemo_skills`: the deprecated NeMo-Skills generation API and
+  its submission glue; it re-exports planned-job translation
 
 Ordinary projects should prefer declarative `uses: nemo_gym.<type>` and
 `uses: nemo_rl.<type>` bindings to the concrete stages in `nvflow.stages`.
 Specialized project composition may call the typed integration operations
 directly.
 
-The platform-facing `nvflow.integrations.nemo_skills.filesystem` module owns
-target path handling. `nvflow.integrations.nemo_gym.launcher_fs` remains a
-compatibility import for existing projects. Project stages declare outputs
+The engine-neutral `nvflow.cluster` package owns cluster configuration loading,
+the SSH tunnel, container-to-cluster path mapping, job time limits and the
+target filesystem. `nvflow.integrations.nemo_skills.filesystem` and
+`nvflow.integrations.nemo_gym.launcher_fs` remain compatibility imports for
+existing projects. Project stages declare outputs
 through `ArtifactDeclaration`; they do not use the target filesystem to
 implement platform-level presence checks.
 

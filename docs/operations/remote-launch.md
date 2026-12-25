@@ -86,15 +86,12 @@ Follow the [README install](../../README.md#get-started)
 (`git clone` + `uv sync`).
 Invoke the CLI as **`uv run nvflow …`**. No client internet? Use the
 `nvflow-client` image (option B below) instead.
-The first command that imports a project-owned stage prepares that project's
-cached launcher environment; catalog discovery does not.
 
-### B. Client container — airgapped / no local install (invoke as **`nvflow …`**)
+### B. Client container — airgapped / no local install (invoke as **`nvflow …`**, or in a project's environment)
 
-The `nvflow-client` image bundles the `nvflow` CLI plus every discoverable
-project environment by default (no `uv sync`, no client internet). A
-space-separated `NVFLOW_PREWARM_PROJECTS` subset is for development images only;
-release images verify all projects offline. Start it, mounting your **SSH key**
+The `nvflow-client` image bundles the `nvflow` CLI, every project, and each
+project's environment (`uv run --project /opt/nvflow/projects/<name> nvflow …`),
+with no `uv sync` and no client internet. Start it, mounting your **SSH key**
 (`→ /opt/ssh`) and the **`/work`** dir holding `my_cluster.yaml`:
 
 ```bash
@@ -137,15 +134,21 @@ docker run --rm -it -v ~/.ssh:/opt/ssh:ro -v /path/to/work:/work \
 
 ## Step 3 — Launch and monitor over the tunnel
 
-Start with the starter workflow:
+Start with the starter workflow, in the starter's environment. These commands
+are for the client image (option B); with a local install (option A), run them
+from your checkout with `--project projects/starter`:
 
 ```bash
-nvflow plan --live --workflow starter:generate --cluster my_cluster  # reads the cluster over the tunnel
-nvflow run --all --workflow starter:generate --cluster my_cluster    # one GPU job and a merge job
+# Reads the cluster over the tunnel:
+uv run --project /opt/nvflow/projects/starter nvflow plan --live \
+  --workflow starter:generate --cluster my_cluster
+# One GPU job and a merge job:
+uv run --project /opt/nvflow/projects/starter nvflow run --all \
+  --workflow starter:generate --cluster my_cluster
 ```
 
-Run other workflows the same way, for example
-`nvflow run --all --workflow finance:download/demo --cluster my_cluster`.
+Run other workflows the same way, in their project's environment, for example
+`uv run --project /opt/nvflow/projects/finance nvflow run --all --workflow finance:download/demo --cluster my_cluster`.
 
 List, validation, and configuration-inspection commands are target-independent.
 `plan` and `run` require explicit `--cluster`. Execution always

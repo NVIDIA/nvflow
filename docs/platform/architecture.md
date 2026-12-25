@@ -33,7 +33,7 @@ flowchart TB
         Target[Cluster configuration]
         Images[Worker images]
         Storage["Models, data, and outputs"]
-        Scheduler["NeMo-Skills, NeMo-Run, and Slurm, or supplied Ray Jobs clusters"]
+        Scheduler["NeMo-Run and Slurm, or supplied Ray Jobs clusters"]
     end
 
     User --> Definition
@@ -99,24 +99,10 @@ instance; any project directory may later be backed by a Git submodule without
 changing this contract.
 
 Project launcher dependencies do not leak into the root checkout or other
-projects. A copied external project may use `uv sync` to install a lightweight
-bootstrap; commands that import a selected project stage prepare one full
-fingerprinted environment in the user cache and transparently continue there:
-
-```text
-nvflow bootstrap (NVFlow checkout, project .venv, or client image)
-    |
-    +-- structural discovery (no full execution environment)
-    |
-    `-- selected full project environment in the NVFlow cache
-            `-- all recipes, workflows, and stages in that project
-```
-
-In-repo, external, and submodule projects follow this same path. The cache is
-outside each source tree and does not participate in project provenance. Each
-cache entry is a synthetic uv project with its own lock and exact active NVFlow
-source. Projects carry no execution lock or NVFlow policy; they may commit the
-lightweight bootstrap `uv.lock` that `uv sync` creates.
+projects. `nvflow` runs in the environment it is installed in and never installs
+anything itself: a copied external project's `uv sync` installs NVFlow, with
+everything it needs to plan and submit, and the project's own launcher
+dependencies. A project may commit the `uv.lock` that `uv sync` creates.
 
 ### Operator-owned
 
@@ -241,8 +227,9 @@ stage must provide the exact execution contract.
 
 A stage implements `BaseStage.execution()`, or subclasses one of the two bases
 exported from `nvflow.execution`: `PlannedExecutionStage` returns a `StagePlan`
-from `plan(context)`, and `CapturedExecutionStage` records the NeMo-Skills calls
-its `build_tasks` command builder makes, as selected by `capture_strategy`.
+from `plan(context)`, and `CapturedExecutionStage` records the `run_cmd` and
+generation calls its `build_tasks` command builder makes, as selected by
+`capture_strategy`.
 Capture runs only during graph construction, intercepts every supported submit
 call, and has no execution-engine authority.
 
@@ -312,9 +299,10 @@ Slurm fields or infrastructure lifecycle behavior.
 Projects never operate that filesystem directly. They declare expected paths with
 `ArtifactDeclaration`, and the platform reports presence uniformly.
 
-Direct Slurm retains NeMo-Skills/NeMo-Run lowering. Ray submission, status,
-logs, cancellation, controller state, and cross-cluster dependencies are owned
-by NVFlow. See the [Ray execution guide](../ray/README.md).
+Direct Slurm lowers tasks onto NeMo-Run in `nvflow.integrations.nemo_run`; only
+the deprecated NeMo-Skills generation API still submits through NeMo-Skills. Ray
+submission, status, logs, cancellation, controller state, and cross-cluster
+dependencies are owned by NVFlow. See the [Ray execution guide](../ray/README.md).
 
 ## Submission receipts
 

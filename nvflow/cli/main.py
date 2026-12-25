@@ -18,7 +18,6 @@ Usage:
     nvflow list-projects
     nvflow list-recipes [--project PROJECT]
     nvflow list-workflows [--project PROJECT | --recipe PROJECT:RECIPE]
-    nvflow sync-project [--project PROJECT | --project-dir PROJECT_DIR | --all]
     nvflow list-stages (--workflow PROJECT:WORKFLOW | --config CONFIG)
     nvflow list-environments (--workflow PROJECT:WORKFLOW | --config CONFIG)
     nvflow stage-info STAGE --workflow PROJECT:WORKFLOW
@@ -75,7 +74,6 @@ for _var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUME
     os.environ.setdefault(_var, "1")
 
 import contextlib  # noqa: E402
-import importlib.util  # noqa: E402
 import io  # noqa: E402
 import textwrap  # noqa: E402
 import warnings  # noqa: E402
@@ -113,6 +111,7 @@ from nvflow.cli.workflow_selection import (  # noqa: E402
     discover_workflows,
     require_workflow,
 )
+from nvflow.cluster import bind_target_config, target_filesystem  # noqa: E402
 from nvflow.core import BaseStage, load_workflow  # noqa: E402
 from nvflow.core.workflow_structure import description_of  # noqa: E402
 from nvflow.execution import (  # noqa: E402
@@ -126,14 +125,9 @@ from nvflow.execution import (  # noqa: E402
 )
 from nvflow.execution.engines import ActiveJob, engine_for  # noqa: E402
 from nvflow.execution.job_labels import label_value, workflow_label  # noqa: E402
-from nvflow.integrations.nemo_skills.filesystem import target_filesystem  # noqa: E402
-from nvflow.integrations.nemo_skills.target import (  # noqa: E402
-    bind_target_config,
-)
 from nvflow.project import (  # noqa: E402
     ProjectContext,
     ProjectManifestError,
-    ProjectResolutionError,
     ProjectResolver,
     resolve_project_directory,
 )
@@ -154,7 +148,6 @@ _COMMAND_HELP_ORDER = (
     "list-projects",
     "list-recipes",
     "list-workflows",
-    "sync-project",
     "list-stages",
     "list-environments",
     "list-stage-types",
@@ -198,45 +191,6 @@ _WORKFLOW_OPTION_HELP = "Workflow selector (for example finance:grpo/qwen3_4b)"
 _CLUSTER_OPTION_HELP = "Target configuration name (required for planning and submission)"
 _PROJECT_DIR_OPTION_HELP = "Explicit external project root"
 _PROJECT_PATH_OPTION_HELP = "Ordered project search path (repeatable)"
-
-
-def _handoff_project(context: ProjectContext) -> None:
-    """Continue this CLI command inside the selected project environment."""
-    from nvflow.cli.project_environment import handoff_to_project_environment
-
-    handoff_to_project_environment(context, status=status)
-
-
-def _working_project() -> ProjectContext | None:
-    """Return the project containing the working directory, as uv finds its project."""
-    for directory in (Path.cwd(), *Path.cwd().parents):
-        try:
-            return resolve_project_directory(ProjectResolver(), directory)
-        except ProjectResolutionError:
-            continue
-    return None
-
-
-def _status_project() -> ProjectContext | None:
-    """Return the project whose environment ``status`` continues in, if any."""
-    project = _working_project()
-    if project is None and not _execution_stack_installed():
-        # A plain `uv sync` of the checkout omits the execution stack; every
-        # project environment carries it, and the Starter's is the smallest.
-        with contextlib.suppress(ProjectManifestError):
-            project = ProjectResolver().resolve_reference("starter")
-    return project
-
-
-def _execution_stack_installed() -> bool:
-    """Return whether this environment has the NeMo-Skills execution stack."""
-    return importlib.util.find_spec("nemo_skills") is not None
-
-
-def _project_environment_manager(*, status):
-    from nvflow.project.environment import ProjectEnvironmentManager
-
-    return ProjectEnvironmentManager(status=status)
 
 
 def _resolve_project_contexts(
@@ -523,96 +477,6 @@ def list_workflows(
     line(f"Total: {len(listings)} {definition_label}{project_suffix}")
 
 
-@app.command(name="sync-project")
-def sync_project(
-    project: str | None = typer.Option(
-        None,
-        "--project",
-        "-p",
-        help="Prepare one project's full execution environment",
-    ),
-    project_dir: str | None = typer.Option(
-        None,
-        "--project-dir",
-        help=_PROJECT_DIR_OPTION_HELP,
-    ),
-    project_path: Annotated[
-        list[str] | None,
-        typer.Option("--project-path", help=_PROJECT_PATH_OPTION_HELP),
-    ] = None,
-    all_projects: bool = typer.Option(
-        False,
-        "--all",
-        "-a",
-        help="Prepare every discoverable project",
-    ),
-    check: bool = typer.Option(
-        False,
-        "--check",
-        help="Check readiness without creating or updating environments",
-    ),
-    upgrade: bool = typer.Option(
-        False,
-        "--upgrade",
-        "-u",
-        help="Re-resolve project dependencies and refresh the cached lock",
-    ),
-):
-    """Prewarm full isolated project execution environments for CI or offline use."""
-    if all_projects and (project or project_dir):
-        raise typer.BadParameter(
-            "--all cannot be combined with --project or --project-dir",
-            param_hint="--all",
-        )
-    if check and upgrade:
-        raise typer.BadParameter(
-            "--check cannot be combined with --upgrade",
-            param_hint="--check/--upgrade",
-        )
-    resolver = ProjectResolver(search_paths=tuple(project_path or ()))
-    try:
-        if all_projects:
-            contexts = tuple(resolver.resolve_named(name) for name in resolver.project_names())
-        elif project_dir:
-            contexts = (
-                resolve_project_directory(
-                    resolver,
-                    project_dir,
-                    expected_project=project,
-                ),
-            )
-        elif project:
-            contexts = (resolver.resolve_named(project),)
-        else:
-            contexts = (resolver.resolve_current(),)
-        if not contexts:
-            raise ProjectManifestError("No projects found to prepare")
-
-        manager = None
-        missing = []
-        for context in contexts:
-            if not (context.root / "pyproject.toml").is_file():
-                success(f"No project environment required: {context.identity}")
-                continue
-            if manager is None:
-                manager = _project_environment_manager(status=status)
-            if check:
-                environment = manager.check(context)
-                if environment is None:
-                    missing.append(context.identity)
-                    warning(f"Full project execution environment is not ready: {context.identity}")
-                    continue
-            else:
-                environment = manager.ensure(context, upgrade=upgrade)
-            success(f"Full project execution environment ready: {context.identity}")
-            diagnostic(f"Cache: {environment.root}")
-        if missing:
-            raise ProjectManifestError("Project environments are not ready: " + ", ".join(missing))
-    except Exception as exc:
-        error(f"Could not prepare project environment: {exc}")
-        raise typer.Exit(1) from exc
-
-
 @app.command(name="list-stages")
 def list_stages(
     config: str | None = typer.Option(
@@ -829,8 +693,6 @@ def _execute_selected_workflow(
     try:
         with warnings.catch_warnings(record=True) as caught_warnings:
             warnings.simplefilter("always")
-            if selection.project_context is not None:
-                _handoff_project(selection.project_context)
             target_config = preflight_target_config(cluster)
             with route_stdout_to_stderr():
                 runner = WorkflowRunner(
@@ -840,8 +702,6 @@ def _execute_selected_workflow(
                     project_search_paths=project_paths,
                     target_config_path=target_config,
                 )
-                if selection.project_context is None:
-                    _handoff_project(runner.project_context)
                 runner.run(stages=stages, environment=environment)
         warning_messages = _format_plan_warnings(caught_warnings)
         if warning_messages:
@@ -1059,24 +919,19 @@ def _status_selection(
     project_dir: str | None,
     project_paths: tuple[str, ...],
 ) -> _StatusSelection | None:
-    """Resolve whose jobs ``status`` shows, continuing in the selected project's environment."""
+    """Resolve whose jobs ``status`` shows."""
     if recipe:
         resolved = resolve_recipe(
             recipe,
             ProjectResolver(search_paths=project_paths),
             project_dir=project_dir,
         )
-        _handoff_project(resolved.context)
         return _StatusSelection(
             workflows=tuple(label_value(str(node.selector)) for node in resolved.workflows),
             stages=(),
             description=str(resolved.selector),
         )
     if not (config or workflow):
-        project = _status_project()
-        if project is not None:
-            # A project's own launcher environment omits the execution stack.
-            _handoff_project(project)
         return None
     selection = require_workflow(
         config=config,
@@ -1084,15 +939,11 @@ def _status_selection(
         project_dir=project_dir,
         project_paths=project_paths,
     )
-    if selection.project_context is not None:
-        _handoff_project(selection.project_context)
     definition = load_workflow(
         selection.config_path,
         project_dir=selection.project_dir,
         project_search_paths=project_paths,
     )
-    if selection.project_context is None:
-        _handoff_project(definition.project_context)
     selected = definition.select_active_stages(stages) if stages else []
     label = workflow_label(definition.project_context, definition.config_path)
     return _StatusSelection(
@@ -1133,7 +984,7 @@ def _format_plan_warnings(caught: list[warnings.WarningMessage]) -> list[str]:
         if issubclass(caught_warning.category, ResourceWarning):
             continue
         warning_path = Path(caught_warning.filename)
-        if "site-packages" in warning_path.parts and issubclass(
+        if _installed_package(warning_path) not in {None, "nvflow"} and issubclass(
             caught_warning.category,
             DeprecationWarning | FutureWarning,
         ):
@@ -1156,6 +1007,15 @@ def _format_plan_warnings(caught: list[warnings.WarningMessage]) -> list[str]:
             seen.add(rendered)
             messages.append(rendered)
     return messages
+
+
+def _installed_package(path: Path) -> str | None:
+    """Return the installed package *path* belongs to, or None outside ``site-packages``."""
+    parts = path.parts
+    if "site-packages" not in parts:
+        return None
+    below = parts[len(parts) - parts[::-1].index("site-packages") :]
+    return below[0] if below else ""
 
 
 def _emit_plan_warnings(
@@ -1343,8 +1203,6 @@ def plan(
     definition = None
     diagnostics = io.StringIO()
     try:
-        if selection.project_context is not None:
-            _handoff_project(selection.project_context)
         target_config = preflight_target_config(cluster)
         with contextlib.redirect_stdout(diagnostics), contextlib.redirect_stderr(diagnostics):
             definition = load_workflow(
@@ -1364,8 +1222,6 @@ def plan(
             warnings.catch_warnings(record=True) as caught_warnings,
         ):
             warnings.simplefilter("always")
-            if selection.project_context is None:
-                _handoff_project(definition.project_context)
             if live:
                 status(
                     "Inspecting workflow inputs and declared outputs"
@@ -1630,15 +1486,11 @@ def validate(
         project_paths=project_paths,
     )
     try:
-        if selection.project_context is not None:
-            _handoff_project(selection.project_context)
         runner = WorkflowRunner(
             selection.config_path,
             project_dir=selection.project_dir,
             project_search_paths=project_paths,
         )
-        if selection.project_context is None:
-            _handoff_project(runner.project_context)
         runner.validate_config(stages=stages, environment=environment)
         selected_stages = runner.definition.select_active_stages(stages)
         line()
@@ -1706,8 +1558,6 @@ def stage_info(
             project_dir=project_dir,
             project_paths=tuple(project_path or ()),
         )
-        if selection.project_context is not None:
-            _handoff_project(selection.project_context)
         definition = load_workflow(
             selection.config_path,
             project_dir=selection.project_dir,

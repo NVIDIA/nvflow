@@ -1,0 +1,3 @@
+#!/usr/bin/bash
+export HYDRA_FULL_ERROR=1 && export PYTHONPATH=$PYTHONPATH:/nemo_run/code && cd /nemo_run/code && export NVFLOW_CODE_ROOT="${NVFLOW_CODE_ROOT:-/nemo_run/code}"
+python3 -m nvfinance.utils.rl.regex_prefilter_questions --input_file /workspace/outputs/finance/demo/workflow-3-template-based-sdg/step-5-filter-answers/final_result.jsonl --output_kept /workspace/outputs/finance/demo/workflow-5-grpo/step-0-validate-questions/finance_sec_search/phase1_regex/prefiltered.jsonl --output_dropped /workspace/outputs/finance/demo/workflow-5-grpo/step-0-validate-questions/finance_sec_search/phase1_regex/regex_dropped.jsonl --stats_file /workspace/outputs/finance/demo/workflow-5-grpo/step-0-validate-questions/finance_sec_search/phase1_regex/prefilter_stats.json

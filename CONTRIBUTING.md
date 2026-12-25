@@ -103,13 +103,17 @@ Then open the PR on GitHub.
 
 - Follow existing code style and conventions in the project. [AGENTS.md](AGENTS.md) describes them for AI assistants and the AI review.
 - Before submitting, run the checks CI runs. With the README's [contributor setup](README.md#1-install-the-local-cli) installed, `uv run pre-commit run --all-files` runs the linters.
-- `scripts/run_ci_test_lane.sh minimal` runs the tests that need no NeMo-Skills, NeMo-Run, or Torch, and `scripts/run_ci_test_lane.sh nemo` runs the tests that need them. The `minimal` lane leaves only its CI dependencies installed, so rerun the contributor setup after it.
+- `scripts/run_ci_test_lane.sh minimal` runs the tests that need no NeMo-Skills, NeMo-Run, or Torch, and `scripts/run_ci_test_lane.sh nemo` runs those that need only NeMo-Run, without NeMo-Skills, then every NeMo test again in the finance project's environment, which still installs NeMo-Skills. The `minimal` lane leaves only its CI dependencies installed, so rerun the contributor setup after it.
 - Update documentation if you change behavior or add features.
 
 ## Dependency Updates
 
-Runtime and CI tooling dependencies share one `uv.lock`; do not create a second
-CI requirements lock. Prefer a narrow update so unrelated packages stay fixed:
+NVFlow's runtime and CI tooling dependencies share one `uv.lock`; do not create
+a second CI requirements lock. Each project in `projects/` keeps its own
+`uv.lock`, for this checkout's NVFlow, and repeats NVFlow's overrides and
+constraints; relock the projects with `uv lock --project projects/<name>` when
+NVFlow's dependencies, extras or dependency groups change. Prefer a narrow
+update so unrelated packages stay fixed:
 
 ```bash
 uv lock --upgrade-package <package>

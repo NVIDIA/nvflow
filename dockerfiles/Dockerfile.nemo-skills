@@ -166,18 +166,17 @@ RUN python -c "from edgar import set_identity; \
 # 3. DETERMINISTIC RESOLUTION -- the pinned NeMo-Skills requirements plus
 # NVFlow's Ray and NeMo-Run pins.
 # ===========================================================================
-# leptonai 0.47 drops leptonai.api.v1, which the pinned nemo-run imports. It is a
-# constraint, not an override: an override replaces nemo-run's leptonai>=0.26.6,
-# and uv then picks a leptonai old enough to leave Ray out.
+# Do not override leptonai: an override replaces nemo-run's own leptonai
+# requirement, and uv then picks a leptonai old enough to leave Ray out.
 # This resolution cannot see what pip installed above, so it keeps packaging and
 # python-dateutil under the caps of xai-sdk and botocore (from model-library), and
 # lifts anyio past leptonai's anyio<=4.9.0 to the floor of httpx2.
 RUN printf '%s\n' \
         'ray[default]==2.58.0' \
-        'nemo-run @ git+https://github.com/NVIDIA-NeMo/Run@17ae86b64d7f75653351664f5d8c9e466faede00' \
+        'nemo-run==0.13.0' \
         'anyio>=4.10' \
         > /tmp/resolution-overrides.txt && \
-    printf '%s\n' 'leptonai<0.47' 'packaging<26' 'python-dateutil<3' > /tmp/resolution-constraints.txt
+    printf '%s\n' 'packaging<26' 'python-dateutil<3' > /tmp/resolution-constraints.txt
 
 FROM runtime-base AS dependency-installer
 COPY --from=uv-installer /uv /usr/local/bin/uv

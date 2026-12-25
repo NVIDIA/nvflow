@@ -254,11 +254,24 @@ uv python install 3.13.14
 uv sync
 ```
 
-### NeMo-Skills not found
+### NeMo-Run or NeMo-Skills not found
 ```bash
-uv run nvflow sync-project --project <name>   # rebuild a project's environment
-uv sync --extra execution                     # add NeMo-Skills to the checkout's own environment
+uv sync                                          # NVFlow, with NeMo-Run
+uv run --project projects/<name> nvflow plan ... # a project's workflows, in its environment
 ```
+
+NVFlow itself never needs NeMo-Skills. Only workflows that still use its
+deprecated generation API, or run `nemo_skills` in their jobs, do, and their
+projects install it; see
+[Moving generation from NeMo-Skills to NeMo Gym](docs/guides/moving-generation-to-gym.md).
+
+### `nvflow sync-project` is gone
+NVFlow no longer builds project environments itself. A project is an ordinary uv
+project: `uv sync --project projects/<name>` prepares its environment ahead of
+time, for example in CI or before working offline. Environments that earlier
+NVFlow releases built under `nvflow/project-environments` in your user cache
+directory are no longer used; delete them once no older NVFlow on that machine
+needs them.
 
 ### Container build / conversion issues
 Building images, registry login, and `enroot import` quirks (the output filename and the `#` registry separator) are covered in **[docs/maintainers/containers.md](docs/maintainers/containers.md)**.

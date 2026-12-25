@@ -1,0 +1,330 @@
+{
+  "controller_handle": null,
+  "engine": "slurm",
+  "execution_digest": "sha256:<DIGEST>",
+  "experiments": [
+    {
+      "discovery_complete": true,
+      "name": "document_grounded_sdg-aggregate_answers",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700029"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "document_grounded_sdg-dg_sdg_preprocess",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700001"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "document_grounded_sdg-dgsdg_post_process",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700030"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "document_grounded_sdg-evaluate_answers",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700028"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "document_grounded_sdg-evaluate_answers-gen",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700026",
+        "slurm_tunnel://nemo_run/700027"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "document_grounded_sdg-evaluate_answers-gen-render",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700025"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "document_grounded_sdg-generate_answers",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700015"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "document_grounded_sdg-generate_answers-step1-a-prep",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700011"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "document_grounded_sdg-generate_answers-step2-a-gen",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700013",
+        "slurm_tunnel://nemo_run/700014"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "document_grounded_sdg-generate_answers-step2-a-gen-render",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700012"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "document_grounded_sdg-generate_verified_questions",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700010"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "document_grounded_sdg-generate_verified_questions-step1-q-prep",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700002"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "document_grounded_sdg-generate_verified_questions-step2-q-gen",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700004",
+        "slurm_tunnel://nemo_run/700005"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "document_grounded_sdg-generate_verified_questions-step2-q-gen-render",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700003"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "document_grounded_sdg-generate_verified_questions-step3-q-verify-prep",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700006"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "document_grounded_sdg-generate_verified_questions-step4-q-verify",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700008",
+        "slurm_tunnel://nemo_run/700009"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "document_grounded_sdg-generate_verified_questions-step4-q-verify-render",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700007"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "document_grounded_sdg-gym_genselect_answers",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700024"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "document_grounded_sdg-gym_genselect_answers-gen",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700018",
+        "slurm_tunnel://nemo_run/700019",
+        "slurm_tunnel://nemo_run/700020",
+        "slurm_tunnel://nemo_run/700021",
+        "slurm_tunnel://nemo_run/700022",
+        "slurm_tunnel://nemo_run/700023"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "document_grounded_sdg-gym_genselect_answers-gen-render",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700017"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "document_grounded_sdg-gym_genselect_answers-prep",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700016"
+      ]
+    }
+  ],
+  "opaque_stages": [],
+  "plan_complete": true,
+  "plan_digest": "sha256:<DIGEST>",
+  "provenance": {
+    "clean": true,
+    "commit": "<COMMIT>",
+    "content_digest": "sha256:<DIGEST>",
+    "dirty_paths": [],
+    "packaged_destination": "/nemo_run/code/projects/finance",
+    "reason": null,
+    "source_subpath": "projects/finance",
+    "submittable": true
+  },
+  "target": "golden-slurm",
+  "target_fingerprint": "sha256:<DIGEST>",
+  "tasks": [
+    {
+      "experiment": "document_grounded_sdg-aggregate_answers",
+      "name": "document_grounded_sdg-aggregate_answers",
+      "task_id": "aggregate_answers.0"
+    },
+    {
+      "experiment": "document_grounded_sdg-dg_sdg_preprocess",
+      "name": "document_grounded_sdg-dg_sdg_preprocess",
+      "task_id": "dg_sdg_preprocess.0"
+    },
+    {
+      "experiment": "document_grounded_sdg-dgsdg_post_process",
+      "name": "document_grounded_sdg-dgsdg_post_process",
+      "task_id": "dgsdg_post_process.0"
+    },
+    {
+      "experiment": "document_grounded_sdg-evaluate_answers",
+      "name": "document_grounded_sdg-evaluate_answers",
+      "task_id": "evaluate_answers.3"
+    },
+    {
+      "experiment": "document_grounded_sdg-evaluate_answers-gen",
+      "name": "document_grounded_sdg-evaluate_answers-gen-job-0-collect-rollouts-chunk-0-attempt-0",
+      "task_id": "evaluate_answers.gym1.0"
+    },
+    {
+      "experiment": "document_grounded_sdg-evaluate_answers-gen",
+      "name": "document_grounded_sdg-evaluate_answers-gen-job-1-analyze-rollouts",
+      "task_id": "evaluate_answers.gym1.1"
+    },
+    {
+      "experiment": "document_grounded_sdg-evaluate_answers-gen-render",
+      "name": "document_grounded_sdg-evaluate_answers-gen-render",
+      "task_id": "evaluate_answers.0"
+    },
+    {
+      "experiment": "document_grounded_sdg-generate_answers",
+      "name": "document_grounded_sdg-generate_answers",
+      "task_id": "generate_answers.4"
+    },
+    {
+      "experiment": "document_grounded_sdg-generate_answers-step1-a-prep",
+      "name": "document_grounded_sdg-generate_answers-step1-a-prep",
+      "task_id": "generate_answers.0"
+    },
+    {
+      "experiment": "document_grounded_sdg-generate_answers-step2-a-gen",
+      "name": "document_grounded_sdg-generate_answers-step2-a-gen-job-0-collect-rollouts-chunk-0-attempt-0",
+      "task_id": "generate_answers.gym2.0"
+    },
+    {
+      "experiment": "document_grounded_sdg-generate_answers-step2-a-gen",
+      "name": "document_grounded_sdg-generate_answers-step2-a-gen-job-1-analyze-rollouts",
+      "task_id": "generate_answers.gym2.1"
+    },
+    {
+      "experiment": "document_grounded_sdg-generate_answers-step2-a-gen-render",
+      "name": "document_grounded_sdg-generate_answers-step2-a-gen-render",
+      "task_id": "generate_answers.1"
+    },
+    {
+      "experiment": "document_grounded_sdg-generate_verified_questions",
+      "name": "document_grounded_sdg-generate_verified_questions",
+      "task_id": "generate_verified_questions.8"
+    },
+    {
+      "experiment": "document_grounded_sdg-generate_verified_questions-step1-q-prep",
+      "name": "document_grounded_sdg-generate_verified_questions-step1-q-prep",
+      "task_id": "generate_verified_questions.0"
+    },
+    {
+      "experiment": "document_grounded_sdg-generate_verified_questions-step2-q-gen",
+      "name": "document_grounded_sdg-generate_verified_questions-step2-q-gen-job-0-collect-rollouts-chunk-0-attempt-0",
+      "task_id": "generate_verified_questions.gym2.0"
+    },
+    {
+      "experiment": "document_grounded_sdg-generate_verified_questions-step2-q-gen",
+      "name": "document_grounded_sdg-generate_verified_questions-step2-q-gen-job-1-analyze-rollouts",
+      "task_id": "generate_verified_questions.gym2.1"
+    },
+    {
+      "experiment": "document_grounded_sdg-generate_verified_questions-step2-q-gen-render",
+      "name": "document_grounded_sdg-generate_verified_questions-step2-q-gen-render",
+      "task_id": "generate_verified_questions.1"
+    },
+    {
+      "experiment": "document_grounded_sdg-generate_verified_questions-step3-q-verify-prep",
+      "name": "document_grounded_sdg-generate_verified_questions-step3-q-verify-prep",
+      "task_id": "generate_verified_questions.4"
+    },
+    {
+      "experiment": "document_grounded_sdg-generate_verified_questions-step4-q-verify",
+      "name": "document_grounded_sdg-generate_verified_questions-step4-q-verify-job-0-collect-rollouts-chunk-0-attempt-0",
+      "task_id": "generate_verified_questions.gym6.0"
+    },
+    {
+      "experiment": "document_grounded_sdg-generate_verified_questions-step4-q-verify",
+      "name": "document_grounded_sdg-generate_verified_questions-step4-q-verify-job-1-analyze-rollouts",
+      "task_id": "generate_verified_questions.gym6.1"
+    },
+    {
+      "experiment": "document_grounded_sdg-generate_verified_questions-step4-q-verify-render",
+      "name": "document_grounded_sdg-generate_verified_questions-step4-q-verify-render",
+      "task_id": "generate_verified_questions.5"
+    },
+    {
+      "experiment": "document_grounded_sdg-gym_genselect_answers",
+      "name": "document_grounded_sdg-gym_genselect_answers",
+      "task_id": "gym_genselect_answers.8"
+    },
+    {
+      "experiment": "document_grounded_sdg-gym_genselect_answers-gen",
+      "name": "document_grounded_sdg-gym_genselect_answers-gen-job-0-collect-rollouts-chunk-0-attempt-0",
+      "task_id": "gym_genselect_answers.gym2.0"
+    },
+    {
+      "experiment": "document_grounded_sdg-gym_genselect_answers-gen",
+      "name": "document_grounded_sdg-gym_genselect_answers-gen-job-0-collect-rollouts-chunk-1-attempt-0",
+      "task_id": "gym_genselect_answers.gym2.1"
+    },
+    {
+      "experiment": "document_grounded_sdg-gym_genselect_answers-gen",
+      "name": "document_grounded_sdg-gym_genselect_answers-gen-job-0-collect-rollouts-chunk-2-attempt-0",
+      "task_id": "gym_genselect_answers.gym2.2"
+    },
+    {
+      "experiment": "document_grounded_sdg-gym_genselect_answers-gen",
+      "name": "document_grounded_sdg-gym_genselect_answers-gen-job-0-collect-rollouts-chunk-3-attempt-0",
+      "task_id": "gym_genselect_answers.gym2.3"
+    },
+    {
+      "experiment": "document_grounded_sdg-gym_genselect_answers-gen",
+      "name": "document_grounded_sdg-gym_genselect_answers-gen-job-0-collect-rollouts-chunk-4-attempt-0",
+      "task_id": "gym_genselect_answers.gym2.4"
+    },
+    {
+      "experiment": "document_grounded_sdg-gym_genselect_answers-gen",
+      "name": "document_grounded_sdg-gym_genselect_answers-gen-job-1-analyze-rollouts",
+      "task_id": "gym_genselect_answers.gym2.5"
+    },
+    {
+      "experiment": "document_grounded_sdg-gym_genselect_answers-gen-render",
+      "name": "document_grounded_sdg-gym_genselect_answers-gen-render",
+      "task_id": "gym_genselect_answers.1"
+    },
+    {
+      "experiment": "document_grounded_sdg-gym_genselect_answers-prep",
+      "name": "document_grounded_sdg-gym_genselect_answers-prep",
+      "task_id": "gym_genselect_answers.0"
+    }
+  ]
+}

@@ -35,7 +35,7 @@ class DGSDGPostProcessStage(CapturedExecutionStage):
         run_after: list[str] | None = None,
     ) -> None:
         """Execute document grounded SDG data post processing."""
-        from nvflow.integrations.nemo_skills.commands import run_cmd, wrap_arguments
+        from nvflow.execution.commands import run_cmd, wrap_arguments
 
         input_file = config["input_file"]
         output_dir = config["output_dir"]

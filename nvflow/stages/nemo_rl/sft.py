@@ -564,6 +564,7 @@ class SFTStage(PlannedExecutionStage):
 
     def plan(self, context: PlanningContext) -> StagePlan:
         """Build the same SFT command chain without submitting it."""
+        from nvflow.cluster.config import portable_cluster_config
         from nvflow.execution import (
             ArtifactDeclaration,
             CommandPlan,
@@ -573,7 +574,6 @@ class SFTStage(PlannedExecutionStage):
             TaskPlan,
             opaque_payload_marker,
         )
-        from nvflow.integrations.nemo_skills import portable_cluster_config
 
         config = dict(context.config)
         gpus_per_node = context.target_gpus_per_node("nemo-rl")

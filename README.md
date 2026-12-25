@@ -58,14 +58,14 @@ Prerequisites:
 - Git
 - [uv](https://docs.astral.sh/uv/)
 - Python 3.13.14 (NVFlow supports `>=3.13.14,<3.14`)
-- A C++ compiler: gcc and g++ on Linux, or the Xcode Command Line Tools on
-  macOS. A project's first workflow command builds its environment, which
-  compiles `editdistance`, a NeMo-Skills dependency that publishes no Python
-  3.13 wheels.
+- A C++ compiler for the maintained projects' environments: gcc and g++ on
+  Linux, or the Xcode Command Line Tools on macOS. They still install
+  NeMo-Skills, which needs `editdistance`, and it publishes no Python 3.13
+  wheels.
 - Linux or macOS
 
 On macOS, Apple silicon is required. Intel macOS is not supported because
-compatible PyTorch wheels are unavailable.
+Ray publishes no Intel macOS wheels for Python 3.13.
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -75,14 +75,18 @@ uv sync
 ```
 
 > **Can't clone or install where you run `nvflow`?** Use the `nvflow-client`
-> container instead. It bundles the CLI and every project's environment, so
-> that host needs only the image, an SSH key, and a cluster config. Build it
+> container instead. It bundles the CLI and every project, so that host needs
+> only the image, an SSH key, and a cluster config. Build it
 > once on a connected host with `scripts/build_images.sh nvflow-client`; see
 > [Remote and air-gapped launch](docs/operations/remote-launch.md).
 
-The checkout installs the lightweight NVFlow bootstrap. Each selected project
-gets a full isolated cached environment containing the execution stack and that
-project's launcher dependencies; project and workflow discovery do not create it.
+`uv sync` installs NVFlow with everything it needs to plan and submit workflows;
+`nvflow` never installs anything itself. A project's workflows run in that
+project's own environment, which `uv run --project projects/<name> nvflow ...`
+creates from the project's lock on first use. The maintained projects, including
+the starter, still install NeMo-Skills there for workflows that have not moved
+to NeMo Gym; see
+[Moving generation to NeMo Gym](docs/guides/moving-generation-to-gym.md).
 
 Repository contributors should also install the development tools and commit
 hooks:
@@ -92,9 +96,8 @@ uv sync --all-extras --group ci
 uv run pre-commit install
 ```
 
-`--all-extras` installs the `ray`, `execution`, and `dev` extras: Ray Jobs
-support, the execution stack, and the contributor tools. The `ci` group adds
-project-test dependencies used by the full suite. See
+`--all-extras` adds the contributor tools of the `dev` extra, and the `ci` group
+the project-test dependencies used by the full suite. See
 [CONTRIBUTING.md](CONTRIBUTING.md) for contribution requirements.
 
 ### 2. Configure execution — required before submitting
@@ -129,9 +132,7 @@ The minimal starter intentionally defines no recipe. Recipes remain optional;
 projects can expose direct workflows, selector-keyed recipe DAGs, or both.
 
 `list-workflows` prints selectors accepted by every command that loads a workflow.
-`list-stages` shows the active stages for one selected workflow. The first
-`validate`, `plan`, or `run` may pause and require network access while NVFlow
-prepares the full project execution environment; later commands reuse it.
+`list-stages` shows the active stages for one selected workflow.
 
 Use `uv run nvflow list-stage-types` to discover NVFlow's shared stages, including
 NeMo Gym rollouts, NeMo-RL SFT and GRPO training, and a generic train/validation
@@ -155,14 +156,16 @@ Learn what they check and see their options under
 [Inspect configuration](docs/platform/cli-and-python-api.md#inspect-configuration).
 
 After completing the required execution setup, inspect the target-resolved plan
-and submit, passing your Slurm or Ray target as `--cluster`:
+and submit, passing your Slurm or Ray target as `--cluster`. The starter's
+example stage still generates through NeMo-Skills, so plan and run it in the
+starter's environment, which the first of these commands creates:
 
 ```bash
-uv run nvflow plan \
+uv run --project projects/starter nvflow plan \
   --workflow starter:generate \
   --cluster my_cluster
 
-uv run nvflow run --all \
+uv run --project projects/starter nvflow run --all \
   --workflow starter:generate \
   --cluster my_cluster
 ```
@@ -197,10 +200,12 @@ add `--project <name>` to narrow the list. Use
 
 ## Create an NVFlow project
 
-Start from the project starter:
+Start from the project starter's tracked files, which leave out any environment
+a checkout run created in `projects/starter/.venv`:
 
 ```bash
-cp -R projects/starter ~/my-project
+mkdir ~/my-project
+git archive HEAD:projects/starter | tar -x -C ~/my-project
 cd ~/my-project
 ```
 
@@ -208,13 +213,10 @@ Then follow
 [Create an NVFlow project](docs/getting-started/creating-a-project.md)
 and the [project and recipe contract](docs/platform/recipe-contract.md).
 
-In the copied project, run `uv sync` once to install its lightweight `nvflow`
-bootstrap, then use `uv run nvflow ...`. The first semantic command may pause and
-require network access while preparing the full cache-owned execution
-environment; `uv run nvflow sync-project` is only optional prewarming for CI or
-offline use. The project does not copy
-NVFlow's resolver policy. Its small `[tool.uv.sources].nvflow` entry pins only
-the tested NVFlow Git revision used to bootstrap without a package registry.
+In the copied project, point the `[tool.uv.sources].nvflow` entry at an NVFlow
+release tag, as its comment shows, so it installs without a package registry.
+Then run `uv sync` once to install NVFlow and the project's own dependencies,
+and use `uv run nvflow ...`.
 
 ## Documentation
 

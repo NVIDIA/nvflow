@@ -20,8 +20,8 @@ class TransformStage(BaseStage):
 This mixes project logic with one submission backend and permits planning to
 drift from execution. Instead of writing `execution()` directly, a stage can
 subclass `PlannedExecutionStage` and return a `StagePlan` from `plan(context)`,
-or `CapturedExecutionStage`, which records the NeMo-Skills calls an existing
-`build_tasks` makes. Both are exported from `nvflow.execution`.
+or `CapturedExecutionStage`, which records the `run_cmd` and generation calls an
+existing `build_tasks` makes. Both are exported from `nvflow.execution`.
 
 ## After
 
@@ -46,7 +46,7 @@ class TransformStage(BaseStage):
                     task_id=f"{context.stage}.0",
                     stage=context.stage,
                     name=context.expname,
-                    operation="shell",
+                    operation="command",
                     commands=(
                         CommandPlan(
                             command=command,
@@ -80,13 +80,15 @@ Declare:
   task's `slurm.sbatch_kwargs`) unset: the target supplies them, and planning
   for Ray rejects them. Planning for Ray also rejects an `installation_command`
   task parameter and any command or parameter that installs packages at
-  runtime. An `installation_command` passed to a captured NeMo-Skills helper
-  becomes part of the task command, so Ray rejects it only when it installs
-  packages.
+  runtime. An `installation_command` passed to a captured `run_cmd` becomes part
+  of the task command, so Ray rejects it only when it installs packages.
 - Service readiness and cleanup.
 - Expected artifacts.
 - Secret references, never values.
 
 `nvflow plan` fails when any selected stage lacks an exact contract. Use the
 Starter project and its external-project tests as the minimum authoring
-reference.
+reference. Its example stage still generates through NVFlow's deprecated
+NeMo-Skills API; generate with NeMo Gym instead, as
+[Moving generation from NeMo-Skills to NeMo Gym](../guides/moving-generation-to-gym.md)
+describes.

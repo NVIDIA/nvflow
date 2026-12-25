@@ -1,0 +1,3 @@
+#!/usr/bin/bash
+export HYDRA_FULL_ERROR=1 && export PYTHONPATH=$PYTHONPATH:/nemo_run/code && cd /nemo_run/code && export NVFLOW_CODE_ROOT="${NVFLOW_CODE_ROOT:-/nemo_run/code}"
+python -m nvflow.stages.sdg.document_grounded.responses_api render_and_convert --input_file /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-3-genselect/selected_answers.jsonl --output_file /workspace/outputs/finance/demo/workflow-3-document-grounded-sdg/step-4-evaluate/selected_answers/.responses_api_input.jsonl --prompt_template '/nemo_run/code/projects/finance/prompts/evaluate_answers.yaml' --extra_record_fields '{"verifier": {"type": "regex", "verify_regex": [".*"], "verify_min_matches": 0}}'

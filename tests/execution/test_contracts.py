@@ -16,9 +16,13 @@
 
 from __future__ import annotations
 
+import contextlib
+import importlib
 import json
 import sys
 import types
+import warnings
+from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -55,6 +59,8 @@ from nvflow.execution import (
     plan_stage,
 )
 from nvflow.execution.capture import declare_slurm_experiment_cleanup
+from nvflow.execution.codec import execution_graph_from_dict
+from nvflow.execution.commands import run_cmd as bound_run_cmd
 from nvflow.execution.operations import task_from_invocation
 from nvflow.integrations.nemo_skills import stage_plan_from_jobs
 from nvflow.project import ProjectContext, ProjectResolver
@@ -65,6 +71,7 @@ from nvflow.stages.nemo_rl.sft import SFTStage
 PROJECT_ROOT = Path(__file__).parents[2]
 
 
+@pytest.mark.requires_nemo_skills
 def test_workflow_planner_computes_project_provenance_once(monkeypatch) -> None:
     definition = load_workflow(PROJECT_ROOT / "projects/starter/workflows/generate.yaml")
     context_type = type(definition.project_context)
@@ -137,7 +144,7 @@ def test_simple_stage_plan_is_deterministic_and_complete() -> None:
     assert first.complete is True
     assert first.digest == second.digest
     assert first.digest == replace(first, planning_mode="live").digest
-    assert first.tasks[0].operation == "nemo_skills.run_cmd"
+    assert first.tasks[0].operation == "command"
     assert first.tasks[0].resources == (ResourceRequest(nodes=1, partition="cpu"),)
     assert first.tasks[0].outputs == (
         ArtifactDeclaration(
@@ -443,7 +450,7 @@ def test_captured_run_cmd_uses_explicit_command_keyword() -> None:
     task = task_from_invocation(
         context,
         index=0,
-        operation="nemo_skills.run_cmd",
+        operation="command",
         positional=(),
         keyword={"command": "python -m project.worker"},
     )
@@ -483,6 +490,128 @@ def test_capture_preserves_declared_slurm_experiment_cleanup() -> None:
         "cleanup",
         "cleanup-child",
     )
+
+
+@pytest.mark.parametrize(
+    "module", ["nvflow.execution.commands", "nvflow.integrations.nemo_skills.commands"]
+)
+def test_capture_plans_run_cmd_from_nvflows_module_and_the_one_recipes_still_import(
+    module: str,
+) -> None:
+    class CommandStage(CapturedExecutionStage):
+        capture_strategy = "run_cmd"
+
+        def build_tasks(self, config, cluster, expname, run_after=None):
+            commands = importlib.import_module(module)
+            commands.run_cmd(
+                ctx=commands.wrap_arguments("--rows 10"),
+                command="echo ready",
+                cluster=cluster,
+                expname=expname,
+                log_dir="/logs",
+                container="nemo-skills",
+            )
+
+    context = PlanningContext(
+        stage="command",
+        config={},
+        launcher_config={},
+        target=TargetBinding.resolve("cluster"),
+        expname="command",
+        run_after=(),
+    )
+
+    execution = CommandStage().execution(context)
+
+    assert [task.operation for task in execution.tasks] == ["command"]
+
+
+def test_run_cmd_outside_planning_has_no_stage_to_plan_into() -> None:
+    from nvflow.execution.commands import run_cmd
+
+    with pytest.raises(RuntimeError, match="only while NVFlow plans a stage"):
+        run_cmd(command="echo ready")
+
+
+def test_recipes_importing_the_old_module_get_nvflows_arguments() -> None:
+    import nvflow.execution.commands as commands
+    import nvflow.integrations.nemo_skills.commands as legacy
+
+    assert legacy.wrap_arguments is commands.wrap_arguments
+    assert legacy.ArgumentsContext is commands.ArgumentsContext
+
+
+@pytest.mark.parametrize(
+    ("legacy", "current"),
+    [("nemo_skills.pipeline", "command_groups"), ("nemo_skills.run_cmd", "command")],
+)
+def test_a_task_built_with_its_nemo_skills_name_plans_under_nvflows_with_a_warning(
+    legacy: str, current: str
+) -> None:
+    with pytest.warns(FutureWarning, match="stops working when NeMo-Skills is removed"):
+        task = TaskPlan(task_id="stage.0", stage="stage", name="job", operation=legacy)
+
+    assert task.operation == current
+    assert replace(task, name="renamed").operation == current
+
+
+def test_a_graph_saved_with_an_old_name_reads_back_under_the_new_one_silently() -> None:
+    task = TaskPlan(
+        task_id="generate.0",
+        stage="generate",
+        name="generate",
+        operation="command",
+        commands=(CommandPlan("echo ready", "project", runtime_role="project"),),
+    )
+    implementation = {
+        "kind": "project",
+        "name": "project.stage:Generate",
+        "contract_version": None,
+        "provider": "project",
+        "platform": {"distribution": "nvflow", "version": "1.2.0", "source": "git:test"},
+    }
+    graph = ExecutionGraph(
+        execution_version=1,
+        project="project",
+        workflow="generate",
+        target="target",
+        engine="slurm",
+        target_fingerprint="sha256:target",
+        stages=(StageExecution(stage="generate", tasks=(task,), implementation=implementation),),
+    )
+    saved = graph.to_dict()
+    saved["stages"][0]["tasks"][0]["operation"] = "nemo_skills.run_cmd"
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        restored = execution_graph_from_dict(saved)
+
+    assert restored.tasks[0].operation == "command"
+
+
+def test_capture_plans_run_cmd_a_stage_bound_at_import() -> None:
+    class CommandStage(CapturedExecutionStage):
+        capture_strategy = "run_cmd"
+
+        def build_tasks(self, config, cluster, expname, run_after=None):
+            bound_run_cmd(
+                command="echo ready",
+                cluster=cluster,
+                expname=expname,
+                log_dir="/logs",
+                container="nemo-skills",
+            )
+
+    context = PlanningContext(
+        stage="command",
+        config={},
+        launcher_config={},
+        target=TargetBinding.resolve("cluster"),
+        expname="command",
+        run_after=(),
+    )
+
+    assert [task.operation for task in CommandStage().execution(context).tasks] == ["command"]
 
 
 def test_document_grounded_prep_reuses_output_that_a_live_plan_finds(tmp_path: Path) -> None:
@@ -535,7 +664,7 @@ def test_public_plan_run_cmd_builds_one_inspectable_task() -> None:
 
     assert plan.stage == "command"
     assert len(plan.tasks) == 1
-    assert plan.tasks[0].operation == "nemo_skills.run_cmd"
+    assert plan.tasks[0].operation == "command"
     assert plan.tasks[0].commands[0].command == "python -m project.worker"
 
 
@@ -614,6 +743,7 @@ def test_launch_plan_to_dict_normalizes_path_parameters() -> None:
     assert payload["stages"][0]["tasks"][0]["parameters"]["path"] == "/workspace/output"
 
 
+@pytest.mark.requires_nemo_skills
 def test_example_generate_stage_uses_explicit_plan_without_capture_or_submission(
     tmp_path: Path,
     monkeypatch,
@@ -720,7 +850,7 @@ def test_download_workflow_variant_plans_every_stage(
     assert launch_plan.complete is True
     assert [stage.stage for stage in launch_plan.stages] == expected_stages
     assert launch_plan.tasks[0].name == f"download-sec-download-{scope}"
-    assert all(task.operation == "nemo_skills.run_cmd" for task in launch_plan.tasks)
+    assert all(task.operation == "command" for task in launch_plan.tasks)
     assert all(task.parameters["cluster"] == "operator-cluster" for task in launch_plan.tasks)
     assert all(f"/finance/{scope}/" in output.path for output in launch_plan.tasks[0].outputs)
     assert live_plan.planning_mode == "live"
@@ -782,7 +912,7 @@ def test_plan_cli_emits_machine_readable_complete_plan(
     assert implementation["platform"]["distribution"] == "nvflow"
     assert implementation["platform"]["version"]
     assert implementation["platform"]["source"].startswith(("git:", "wheel:"))
-    assert payload["stages"][0]["tasks"][0]["operation"] == "nemo_skills.run_cmd"
+    assert payload["stages"][0]["tasks"][0]["operation"] == "command"
     assert payload["provenance"]["commit"]
     assert payload["provenance"]["source_subpath"] == "projects/finance"
     assert payload["provenance"]["content_digest"].startswith("sha256:")
@@ -816,17 +946,12 @@ def test_plan_cli_emits_machine_readable_error(
     }
 
 
-@pytest.mark.requires_nemo
-def test_submission_receipt_discovers_handles_by_experiment(monkeypatch) -> None:
-    monkeypatch.setattr(
-        "nemo_skills.pipeline.utils.exp.get_exp_handles",
-        lambda name, **_kwargs: [f"slurm:///{name}/123"],
-    )
+def test_submission_receipt_discovers_handles_by_experiment() -> None:
     task = TaskPlan(
         task_id="stage.main",
         stage="stage",
         name="stage-job",
-        operation="nemo_skills.run_cmd",
+        operation="command",
         parameters={"experiment_name": "workflow-stage"},
     )
     plan = LaunchPlan(
@@ -837,7 +962,9 @@ def test_submission_receipt_discovers_handles_by_experiment(monkeypatch) -> None
         stages=(StagePlan(stage="stage", tasks=(task,)),),
     )
 
-    receipt = discover_submission_receipt(plan)
+    receipt = discover_submission_receipt(
+        plan, experiment_handles=lambda name, **_kwargs: [f"slurm:///{name}/123"]
+    )
 
     assert receipt.plan_digest == plan.digest
     assert receipt.tasks[0].experiment == "workflow-stage"
@@ -845,24 +972,18 @@ def test_submission_receipt_discovers_handles_by_experiment(monkeypatch) -> None
     assert receipt.experiments[0].discovery_complete is True
 
 
-@pytest.mark.requires_nemo
 @pytest.mark.parametrize(
     "captured",
     [("slurm:///workflow-stage/456",), ()],
 )
 def test_submission_receipt_prefers_authoritative_captured_handles(
-    monkeypatch,
     captured: tuple[str, ...],
 ) -> None:
-    monkeypatch.setattr(
-        "nemo_skills.pipeline.utils.exp.get_exp_handles",
-        lambda *_args, **_kwargs: pytest.fail("receipt reconstructed an experiment"),
-    )
     task = TaskPlan(
         task_id="stage.main",
         stage="stage",
         name="stage-job",
-        operation="nemo_skills.run_cmd",
+        operation="command",
         parameters={"experiment_name": "workflow-stage"},
     )
     plan = LaunchPlan(
@@ -876,6 +997,7 @@ def test_submission_receipt_prefers_authoritative_captured_handles(
     receipt = discover_submission_receipt(
         plan,
         captured_handles={"workflow-stage": captured},
+        experiment_handles=lambda *_args, **_kwargs: pytest.fail("receipt looked up experiment"),
     )
 
     assert receipt.experiments[0].scheduler_handles == captured
@@ -899,7 +1021,7 @@ def test_submission_receipt_distinguishes_opaque_plan_from_noop() -> None:
 
 
 def test_workflow_runner_returns_live_submission_receipt(monkeypatch, tmp_path: Path) -> None:
-    from nvflow.integrations.nemo_skills import filesystem as filesystem_module
+    from nvflow.cluster import files as filesystem_module
     from nvflow.integrations.nemo_skills import slurm as sbatch
 
     experiment = types.SimpleNamespace(
@@ -911,29 +1033,33 @@ def test_workflow_runner_returns_live_submission_receipt(monkeypatch, tmp_path: 
     )
     generate_module = types.ModuleType("nemo_skills.pipeline.generate")
     generate_module.__dict__["generate"] = lambda **_kwargs: experiment
-    run_cmd_module = types.ModuleType("nemo_skills.pipeline.run_cmd")
-    run_cmd_module.__dict__["run_cmd"] = lambda **_kwargs: types.SimpleNamespace(
-        jobs=[
-            types.SimpleNamespace(handles=["slurm:///answer_generation-generate_answer-merge/457"])
-        ],
-    )
-    exp_module = types.ModuleType("nemo_skills.pipeline.utils.exp")
-    exp_module.__dict__["get_exp_handles"] = lambda *_args, **_kwargs: [
-        "slurm:///answer_generation-generate_answer/456"
-    ]
-    utils_module = types.ModuleType("nemo_skills.pipeline.utils")
     pipeline_module = types.ModuleType("nemo_skills.pipeline")
     pipeline_module.__path__ = []  # type: ignore[attr-defined]
-    pipeline_module.__dict__["utils"] = utils_module
     nemo_skills_module = types.ModuleType("nemo_skills")
     nemo_skills_module.__path__ = []  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "nemo_skills", nemo_skills_module)
     monkeypatch.setitem(sys.modules, "nemo_skills.pipeline", pipeline_module)
     monkeypatch.setitem(sys.modules, "nemo_skills.pipeline.generate", generate_module)
-    monkeypatch.setitem(sys.modules, "nemo_skills.pipeline.run_cmd", run_cmd_module)
-    monkeypatch.setitem(sys.modules, "nemo_skills.pipeline.utils", utils_module)
-    monkeypatch.setitem(sys.modules, "nemo_skills.pipeline.utils.exp", exp_module)
     monkeypatch.setattr(sbatch, "apply_sbatch_args_autopatch", lambda: None)
+    merge = types.SimpleNamespace(
+        jobs=[
+            types.SimpleNamespace(handles=["slurm:///answer_generation-generate_answer-merge/457"])
+        ],
+    )
+    monkeypatch.setattr(
+        "nvflow.integrations.nemo_run.experiments.slurm_experiment",
+        lambda *_args: contextlib.nullcontext(merge),
+    )
+    monkeypatch.setattr(
+        "nvflow.integrations.nemo_run.experiments.add_slurm_task", lambda *_args, **_kwargs: 0
+    )
+    monkeypatch.setattr(
+        "nvflow.integrations.nemo_run.experiments.run_slurm_experiment", lambda *_args: None
+    )
+    monkeypatch.setattr(
+        "nvflow.integrations.nemo_run.experiments.mounted_log_dir",
+        lambda _config, log_dir, **_kwargs: log_dir,
+    )
     monkeypatch.setattr(
         "nvflow.execution.engines.slurm._submit_pipeline",
         lambda *_args, **_kwargs: None,
@@ -948,6 +1074,9 @@ def test_workflow_runner_returns_live_submission_receipt(monkeypatch, tmp_path: 
         lambda _cluster: types.SimpleNamespace(
             batch_exists=lambda paths: dict.fromkeys(paths, False),
         ),
+    )
+    monkeypatch.setattr(
+        "nvflow.cluster.load_target_config", lambda _cluster, **_kwargs: {"executor": "slurm"}
     )
     config = PROJECT_ROOT / "projects" / "starter" / "workflows" / "generate.yaml"
     provenance = ProjectResolver().resolve_reference("starter", config).source_provenance()
@@ -1155,15 +1284,15 @@ def test_direct_slurm_nemo_rl_lowering_preserves_ray_and_retry(
             job.handle = f"slurm:///{123 + index}/master/0"
 
     monkeypatch.setattr(
-        "nvflow.integrations.nemo_skills.load_target_config",
+        "nvflow.cluster.load_target_config",
         lambda _cluster: cluster_config,
     )
     monkeypatch.setattr(
-        "nemo_skills.pipeline.utils.exp.get_exp",
+        "nvflow.integrations.nemo_run.experiments.slurm_experiment",
         lambda *_args, **_kwargs: nullcontext(experiment),
     )
-    monkeypatch.setattr("nemo_skills.pipeline.utils.exp.add_task", add_task)
-    monkeypatch.setattr("nemo_skills.pipeline.utils.exp.run_exp", run_exp)
+    monkeypatch.setattr("nvflow.integrations.nemo_run.experiments.add_slurm_task", add_task)
+    monkeypatch.setattr("nvflow.integrations.nemo_run.experiments.run_slurm_experiment", run_exp)
 
     scontrol_calls: list[list[str]] = []
 
@@ -1297,21 +1426,20 @@ def test_direct_slurm_multi_node_service_spans_group_nodes(
 
     captured = []
     monkeypatch.setattr(
-        "nvflow.integrations.nemo_skills.load_target_config",
+        "nvflow.cluster.load_target_config",
         lambda _cluster: {
             "executor": "none",
             "containers": {"sglang": "sglang-image"},
         },
     )
-    monkeypatch.setattr(
-        "nemo_skills.pipeline.utils.declarative.Pipeline.run",
-        lambda self: captured.extend(self.jobs),
+    _fake_nemo_run_experiment(
+        monkeypatch, lambda _exp, *, groups, **_kwargs: captured.append(groups)
     )
     task = TaskPlan(
         task_id="serve.0",
         stage="serve",
         name="serve",
-        operation="nemo_skills.pipeline",
+        operation="command_groups",
         commands=(
             CommandPlan(
                 "python -m nvflow.integrations.model_servers.serve "
@@ -1344,8 +1472,31 @@ def test_direct_slurm_multi_node_service_spans_group_nodes(
         excluded_jobs=set(),
     )
 
-    script = captured[0]["group"].commands[0].script
-    assert script.span_group_nodes is True
+    [[group]] = captured
+    assert [step.spans_group for step in group.steps] == [True]
+    assert group.steps[0].container == "sglang-image"
+
+
+def _fake_nemo_run_experiment(monkeypatch: pytest.MonkeyPatch, add_job: Any) -> None:
+    """Replace NeMo-Run experiments with one whose jobs get scheduler handles at launch."""
+
+    @contextlib.contextmanager
+    def experiment(_name: str, _config: dict[str, Any]) -> Iterator[Any]:
+        yield types.SimpleNamespace(jobs=[])
+
+    def add(exp: Any, **kwargs: Any) -> str:
+        add_job(exp, **kwargs)
+        # NeMo-Run names every job alike; the scheduler handle exists only after launch.
+        exp.jobs.append(types.SimpleNamespace(id="nemo-run", handle=""))
+        return f"job-{len(exp.jobs)}"
+
+    def run(exp: Any, _config: dict[str, Any]) -> None:
+        for index, job in enumerate(exp.jobs):
+            job.handle = f"slurm:///{201 + index}/master/0"
+
+    monkeypatch.setattr("nvflow.integrations.nemo_run.experiments.slurm_experiment", experiment)
+    monkeypatch.setattr("nvflow.integrations.nemo_run.experiments.add_slurm_job", add)
+    monkeypatch.setattr("nvflow.integrations.nemo_run.experiments.run_slurm_experiment", run)
 
 
 @pytest.mark.requires_nemo
@@ -1355,27 +1506,18 @@ def test_direct_slurm_pipeline_retries_never_hold_back_later_stages(
     from nvflow.execution.engines.slurm import _submit_pipeline
 
     monkeypatch.setattr(
-        "nvflow.integrations.nemo_skills.load_target_config",
+        "nvflow.cluster.load_target_config",
         lambda _cluster: {"executor": "none", "containers": {"nemo-gym": "gym-image"}},
     )
-
-    def run(self):
-        # NeMo-Run names every job alike; the scheduler handle exists only after launch.
-        return types.SimpleNamespace(
-            jobs=[
-                types.SimpleNamespace(id="nemo-run", handle=f"slurm:///{201 + index}/master/0")
-                for index, _job in enumerate(self.jobs)
-            ]
-        )
-
-    monkeypatch.setattr("nemo_skills.pipeline.utils.declarative.Pipeline.run", run)
+    jobs = []
+    _fake_nemo_run_experiment(monkeypatch, lambda _exp, **kwargs: jobs.append(kwargs))
 
     def collect_task(task_id: str, dependencies: tuple[DependencyPlan, ...] = ()) -> TaskPlan:
         return TaskPlan(
             task_id=task_id,
             stage="collect",
             name=task_id.replace(".", "-"),
-            operation="nemo_skills.pipeline",
+            operation="command_groups",
             commands=(
                 CommandPlan(
                     "python collect.py",
@@ -1403,6 +1545,12 @@ def test_direct_slurm_pipeline_retries_never_hold_back_later_stages(
 
     # Later stages wait only on the analysis, which runs after every attempt.
     assert excluded_jobs == {"slurm:///201/master/0", "slurm:///202/master/0"}
+    assert [job["dependencies"] for job in jobs] == [[], ["job-1"], ["job-2"]]
+    assert [job["groups"][0].sbatch_kwargs for job in jobs] == [
+        None,
+        {"dependency_type": "afterany"},
+        {"dependency_type": "afterany"},
+    ]
 
 
 @pytest.mark.requires_nemo
@@ -1412,7 +1560,7 @@ def test_sft_stage_builds_target_independent_training_plan(
     config_path = PROJECT_ROOT / "projects" / "finance" / "workflows" / "sft" / "qwen3_4b.yaml"
     definition = load_workflow(config_path)
     monkeypatch.setattr(
-        "nvflow.integrations.nemo_skills.load_target_config",
+        "nvflow.cluster.load_target_config",
         lambda _cluster: pytest.fail("SFT planning loaded a Slurm target"),
     )
     raw = definition.config["stages"]["training"]
@@ -1475,7 +1623,7 @@ def test_sft_resumption_message_matches_the_planned_jobs(monkeypatch, capfd) -> 
     config_path = PROJECT_ROOT / "projects" / "finance" / "workflows" / "sft" / "qwen3_4b.yaml"
     definition = load_workflow(config_path)
     monkeypatch.setattr(
-        "nvflow.integrations.nemo_skills.load_target_config",
+        "nvflow.cluster.load_target_config",
         lambda _cluster: pytest.fail("SFT planning loaded a Slurm target"),
     )
     raw = {
@@ -1501,6 +1649,7 @@ def test_sft_resumption_message_matches_the_planned_jobs(monkeypatch, capfd) -> 
 
 
 @pytest.mark.requires_nemo
+@pytest.mark.requires_nemo_skills
 def test_grpo_stage_builds_service_aware_plan_from_real_workflow(monkeypatch) -> None:
     config_path = PROJECT_ROOT / "projects" / "finance" / "workflows" / "grpo" / "qwen3_4b.yaml"
     definition = load_workflow(config_path)
@@ -1513,7 +1662,7 @@ def test_grpo_stage_builds_service_aware_plan_from_real_workflow(monkeypatch) ->
         },
     }
     monkeypatch.setattr(
-        "nvflow.integrations.nemo_skills.load_target_config",
+        "nvflow.cluster.load_target_config",
         lambda _cluster: cluster_config,
     )
     monkeypatch.setattr(
@@ -1597,7 +1746,7 @@ def test_embedded_eval_composes_checkpoint_plans(monkeypatch) -> None:
         },
     }
     monkeypatch.setattr(
-        "nvflow.integrations.nemo_skills.load_target_config",
+        "nvflow.cluster.load_target_config",
         lambda _cluster: cluster_config,
     )
     context = PlanningContext(

@@ -58,7 +58,7 @@ runtime.
 
 ### Launcher image (optional, airgap-only)
 
-Separate from the **worker** containers above, the **`nvflow-client`** launcher image ([`dockerfiles/Dockerfile.nvflow`](../../dockerfiles/Dockerfile.nvflow), pinned Ubuntu 24.04 base with uv-managed Python 3.13.14) bundles the `nvflow` CLI and project launcher environments so **users in an airgapped environment who cannot run `uv sync`** can drive NVFlow over an `ssh_tunnel`. It is a **launcher, not a worker**: it is *not* referenced by `my_cluster.yaml` `containers:` and is *not* required for a normal root install. Release builds discover, prewarm, and verify every project environment by default; `NVFLOW_PREWARM_PROJECTS` subsets are development-only. Build it **multi-arch (amd64 + arm64)** from a clean, committed tree; `scripts/build_images.sh` tags it `nvflow-client:v1.2.0` (set `NVFLOW_TAG` to build under another tag). See the [remote launch guide](../operations/remote-launch.md) for usage.
+Separate from the **worker** containers above, the **`nvflow-client`** launcher image ([`dockerfiles/Dockerfile.nvflow`](../../dockerfiles/Dockerfile.nvflow), pinned Ubuntu 24.04 base with uv-managed Python 3.13.14) bundles the `nvflow` CLI, every project, and each project's environment so **users in an airgapped environment who cannot run `uv sync`** can drive NVFlow over an `ssh_tunnel`. It is a **launcher, not a worker**: it is *not* referenced by `my_cluster.yaml` `containers:` and is *not* required for a normal root install. Build it **multi-arch (amd64 + arm64)** from a clean, committed tree; `scripts/build_images.sh` tags it `nvflow-client:v1.2.0` (set `NVFLOW_TAG` to build under another tag). See the [remote launch guide](../operations/remote-launch.md) for usage.
 
 ## Step 1: Build Docker Images
 
@@ -75,7 +75,7 @@ following the final stage of vLLM's own image, because vLLM's Dockerfile
 installs Python from the deadsnakes PPA, which no longer publishes 3.13.14.
 Do not replace that build with a published Python 3.12 image.
 
-> **Tip:** `pyproject.toml` is the NeMo-Skills version source of truth. Run `uv run python scripts/check_project_environment_policy.py --write` after changing it to regenerate the managed-environment requirements and `Dockerfile.nemo-skills` pin. For optional containers (`megatron`, `sandbox`, `verl`), build them from the matching upstream [NeMo-Skills Dockerfiles](https://github.com/NVIDIA-NeMo/Skills/tree/bcf059af55c20a89f797724598f9908d126153e6/dockerfiles).
+> **Tip:** The projects' `pyproject.toml` files are the NeMo-Skills version source of truth; keep the `NEMO_SKILLS_COMMIT` pin in `Dockerfile.nemo-skills` equal to theirs, as `tests/test_dependency_platforms.py` checks. For optional containers (`megatron`, `sandbox`, `verl`), build them from the matching upstream [NeMo-Skills Dockerfiles](https://github.com/NVIDIA-NeMo/Skills/tree/bcf059af55c20a89f797724598f9908d126153e6/dockerfiles).
 
 ### Audit pins against sibling clones
 

@@ -12,55 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-"""Lightweight local preflight for NeMo-Skills target configuration."""
+"""Compatibility imports; target configuration moved to :mod:`nvflow.cluster.config`."""
 
-from __future__ import annotations
-
-import os
-from collections.abc import Iterator, MutableMapping
-from contextlib import contextmanager
-from pathlib import Path
-
-from nvflow.execution.target import (
+from nvflow.cluster.config import (
     TARGET_CONFIG_DIR_ENV,
-    preflight_target_config,
+    bind_target_config,
+    load_target_config,
 )
-
-_UPSTREAM_CONFIG_DIR_ENV = "NEMO_SKILLS_CONFIG_DIR"
-
-
-@contextmanager
-def bind_target_config(
-    config_path: Path,
-    *,
-    environ: MutableMapping[str, str] | None = None,
-) -> Iterator[None]:
-    """Expose one preflighted NVFlow directory to the execution backend."""
-    environment = os.environ if environ is None else environ
-    previous = environment.get(_UPSTREAM_CONFIG_DIR_ENV)
-    environment[_UPSTREAM_CONFIG_DIR_ENV] = str(config_path.resolve().parent)
-    try:
-        yield
-    finally:
-        if previous is None:
-            environment.pop(_UPSTREAM_CONFIG_DIR_ENV, None)
-        else:
-            environment[_UPSTREAM_CONFIG_DIR_ENV] = previous
-
-
-def load_target_config(
-    target: str,
-    *,
-    config_dir: str | Path | None = None,
-) -> dict:
-    """Load a backend target using NVFlow's public config-directory setting."""
-    from nemo_skills.pipeline.utils.cluster import get_cluster_config
-
-    directory = config_dir or os.environ.get(TARGET_CONFIG_DIR_ENV)
-    if directory is None:
-        return get_cluster_config(target)
-    return get_cluster_config(target, config_dir=directory)
-
+from nvflow.execution.target import preflight_target_config
 
 __all__ = [
     "TARGET_CONFIG_DIR_ENV",

@@ -51,8 +51,9 @@ lint:
     - *install-uv
   script:
     - uv lock --check
+    - for project in finance hopchain starter; do uv lock --check --project "projects/$project"; done
     # Install only the lockfile's lint group. Its hooks manage their own isolated
-    # environments, so resolving the full NeMo/Torch stack adds no coverage.
+    # environments, so installing NVFlow's runtime stack adds no coverage.
     - uv sync --locked --only-group lint
     - uv run --no-sync pre-commit run --all-files
   cache:
@@ -471,7 +472,8 @@ test:
 
 # The lightweight job runs every dependency-light test. Install the full
 # dependency graph here and run only the explicitly gated integration tests, so
-# the two lanes cover the suite once without hiding undeclared dependencies.
+# the two lanes cover the whole suite without hiding undeclared dependencies;
+# the NeMo tests run again in the finance project's environment.
 # Mirrored by GitHub test-full-deps.
 test-full-deps:
   stage: test

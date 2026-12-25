@@ -137,7 +137,7 @@ def _add_step_tasks(
             task = task_from_invocation(
                 context,
                 index=len(tasks),
-                operation="nemo_skills.run_cmd",
+                operation="command",
                 positional=(),
                 keyword=keyword,
                 arguments=command,

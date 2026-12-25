@@ -409,6 +409,7 @@ def test_target_config_preflight_reports_actionable_missing_config(tmp_path: Pat
 
 
 @pytest.mark.requires_nemo
+@pytest.mark.requires_nemo_skills
 def test_live_plan_requires_runtime_target_fields_but_static_plan_does_not(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -448,6 +449,7 @@ def test_runner_override_does_not_change_workflow_definition(tmp_path: Path) -> 
     assert runner.definition.cluster != runner.cluster
 
 
+@pytest.mark.requires_nemo_skills
 def test_same_runner_cli_contract_dispatches_supplied_ray_target(
     tmp_path: Path,
     monkeypatch,

@@ -142,7 +142,7 @@ This document lists third-party open source and other software packages used in 
 | nvidia-cublas-cu12 | 12.8.4.1 | Nvidia Proprietary License | [License](https://docs.nvidia.com/cuda/eula/index.html) |
 | nodeenv | 1.10.0 | BSD  | [License](https://github.com/ekalinin/nodeenv/blob/master/LICENSE) |
 | nltk | 3.10.4 | Apache 2.0 | [License](https://github.com/nltk/nltk/blob/develop/LICENSE.txt) |
-| nemo-run | 0.9.0rc0.dev0 | Apache 2.0 | [License](https://github.com/NVIDIA/NeMo-Run/blob/main/LICENSE) |
+| nemo-run | 0.13.0 | Apache 2.0 | [License](https://github.com/NVIDIA/NeMo-Run/blob/main/LICENSE) |
 | nemo-evaluator-launcher | 0.1.46 | Apache 2.0 | [License](https://pypi.org/project/cuda-bindings/) |
 | mypy-extensions | 1.1.0 | MIT | [License](https://github.com/python/mypy_extensions/blob/master/LICENSE) |
 | mypy | 1.19.1 | MIT | [License](https://pypi.org/project/mypy/) |

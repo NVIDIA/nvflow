@@ -200,6 +200,28 @@ def test_launcher_access_reaches_only_the_named_clusters(
     assert tunnel.checked == [("10.0.0.1", 8265)]
 
 
+def test_the_tunnel_expands_the_identity_and_defaults_the_job_folder(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built: list[dict[str, Any]] = []
+    monkeypatch.setattr("nvflow.cluster.access.ssh_tunnel", lambda **options: built.append(options))
+    monkeypatch.setenv("HOME", "/home/operator")
+
+    access_module._tunnel({"host": "login.example", "user": "operator", "identity": "~/.ssh/id"})
+
+    assert built == [
+        {
+            "host": "login.example",
+            "user": "operator",
+            "identity": "/home/operator/.ssh/id",
+            "shell": None,
+            "pre_command": None,
+            "job_dir": "",
+            "port": None,
+        }
+    ]
+
+
 def test_tunnel_files_write_read_and_remove_on_the_tunnel_host(tmp_path: Path) -> None:
     files = TunnelArtifactFiles(ShellTunnel())
     path = str(tmp_path / "it's shared" / ".nvflow" / "probes" / "launcher.txt")

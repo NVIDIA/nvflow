@@ -157,6 +157,7 @@ def test_merged_output_completes_its_chunks(tmp_path: Path) -> None:
     assert result.returncode == 0
 
 
+@pytest.mark.requires_nemo_skills
 def test_single_chunk_generation_is_merged_before_postprocessing(tmp_path: Path) -> None:
     plan = plan_generate(
         _context("generate"),
@@ -202,6 +203,7 @@ class _Markers:
         return {path: path in self.existing for path in paths}
 
 
+@pytest.mark.requires_nemo_skills
 def test_live_plans_leave_out_chunks_nemo_skills_will_skip(tmp_path: Path) -> None:
     outputs = tmp_path / "outputs"
 
@@ -242,6 +244,7 @@ def test_live_plans_leave_out_chunks_nemo_skills_will_skip(tmp_path: Path) -> No
     assert len(plan(0, 1, engine="ray").tasks) == 3
 
 
+@pytest.mark.requires_nemo_skills
 def test_a_multi_node_vllm_server_on_mp_runs_the_launcher_on_every_node(tmp_path: Path) -> None:
     def plan(**extra: Any):
         parameters: dict[str, Any] = {
@@ -286,6 +289,7 @@ def test_a_multi_node_vllm_server_on_mp_runs_the_launcher_on_every_node(tmp_path
         )
 
 
+@pytest.mark.requires_nemo_skills
 def test_finished_unchunked_generation_leaves_a_noop_stage(tmp_path: Path) -> None:
     class OnlyGenerate(CapturedExecutionStage):
         capture_strategy = "run_cmd"
@@ -318,6 +322,7 @@ def test_run_cmd_without_num_gpus_is_a_cpu_task() -> None:
     assert task.resources[0].gpus_per_node == 0
 
 
+@pytest.mark.requires_nemo_skills
 def test_merge_fails_when_its_postprocess_fails_partway(tmp_path: Path) -> None:
     executable = tmp_path / "bin" / "python"
     executable.parent.mkdir()
@@ -350,6 +355,7 @@ def test_unchunked_postprocess_failure_leaves_no_marker(tmp_path: Path) -> None:
     assert not Path(f"{output}.done").exists()
 
 
+@pytest.mark.requires_nemo_skills
 def test_merge_fails_on_a_chunk_marked_done_without_its_file(tmp_path: Path) -> None:
     merge = _merge_task(tmp_path)
     outputs = tmp_path / "outputs"
@@ -370,6 +376,7 @@ def test_merge_fails_on_a_chunk_marked_done_without_its_file(tmp_path: Path) -> 
     assert not (outputs / "output.jsonl").exists()
 
 
+@pytest.mark.requires_nemo_skills
 def test_distinct_generation_invocations_never_share_a_marker(tmp_path: Path) -> None:
     def invocation(input_name: str) -> str:
         plan = plan_generate(

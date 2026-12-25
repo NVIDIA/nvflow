@@ -171,21 +171,19 @@ def launcher_access(
 
 
 def _tunnel(settings: Mapping[str, Any]) -> Any:
-    """Build the NeMo-Run SSH tunnel that direct Slurm builds from the same block."""
-    from nemo_run.core.tunnel.client import SSHTunnel
+    """Build a NeMo-Run SSH tunnel from the target's ssh_tunnel block."""
+    from nvflow.cluster.access import ssh_tunnel
 
     identity = settings.get("identity")
-    options: dict[str, Any] = {
-        "host": settings["host"],
-        "user": settings["user"],
-        "identity": None if identity is None else os.path.expanduser(str(identity)),
-        "shell": settings.get("shell"),
-        "pre_command": settings.get("pre_command"),
-        "job_dir": str(settings.get("job_dir") or ""),
-    }
-    if settings.get("port") is not None:
-        options["port"] = settings["port"]
-    return SSHTunnel(**options)
+    return ssh_tunnel(
+        host=settings["host"],
+        user=settings["user"],
+        identity=None if identity is None else os.path.expanduser(str(identity)),
+        shell=settings.get("shell"),
+        pre_command=settings.get("pre_command"),
+        job_dir=str(settings.get("job_dir") or ""),
+        port=settings.get("port"),
+    )
 
 
 def _connect_failure(tunnel: Any, address: tuple[str, int]) -> str | None:

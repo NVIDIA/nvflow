@@ -15,16 +15,17 @@
 """Shared NeMo-Gym job-script builders."""
 
 import shlex
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
-from nemo_skills.pipeline.utils.scripts import BaseJobScript, ServerScript
-
+from nvflow.cluster.paths import CONTAINER_CODE_DIR, is_mounted_path
 from nvflow.core.code_root import CODE_ROOT_TOKEN
+from nvflow.core.installation import install_once_per_job
 from nvflow.core.node_address import NODE_ADDRESS_COMMAND
-from nvflow.core.vllm_multi_node import LAUNCHER_MODULE, MP_NODE_ARGS, VLLM_LAUNCHER
+from nvflow.core.vllm_multi_node import MP_NODE_ARGS, VLLM_LAUNCHER
 from nvflow.integrations.model_servers.serve import server_environment
+from nvflow.integrations.model_servers.spec import ModelServer
 
 from .operation_config import parse_server_environment
 from .shell_snippets import SHELL_FIND_FREE_PORT, SHELL_READ_PORT_FILE
@@ -34,17 +35,44 @@ _DYNAMIC_PORT_TOKEN = "__NVFLOW_DYNAMIC_PORT__"
 
 
 @dataclass(kw_only=True)
-class BashScript(BaseJobScript):
-    """A ``BaseJobScript`` that runs a bash command string.
+class JobScript:
+    """One command of a planned job; a builder may give its text once the job is placed.
 
-    Module-level class so Fiddle/nemo-run can serialize it by import path.
+    ``inline`` is what runs: *cmd*, after the *installation_command* when there is one,
+    which the job's processes run once between them.
     """
 
     cmd: str = ""
+    installation_command: str | None = None
+    inline: str | Callable[[], str] = field(default="", init=False)
+    # The heterogeneous group the command runs in, set once its job's groups are placed.
+    het_group_index: int | None = field(default=None, init=False, repr=False)
 
-    def __post_init__(self):
-        self.set_inline(self.cmd)
-        super().__post_init__()
+    def __post_init__(self) -> None:
+        command = self.inline or self.cmd
+        if self.installation_command:
+            command = _installing_first(command, self.installation_command)
+        self.inline = command
+
+    def set_inline(self, command: str | Callable[[], str]) -> None:
+        self.inline = command
+
+
+def _installing_first(
+    command: str | Callable[[], str], installation_command: str
+) -> str | Callable[[], str]:
+    if callable(command):
+        return lambda: install_once_per_job(command(), installation_command)
+    return install_once_per_job(command, installation_command)
+
+
+def __getattr__(name: str) -> Any:
+    # Saved NeMo-Run experiments name the Slurm engine's script class by this module.
+    if name == "BashScript":
+        from nvflow.integrations.nemo_skills.scripts import BashScript
+
+        return BashScript
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def _vllm_port_file(log_dir: str, role: str, job_label: str = "") -> str:
@@ -76,7 +104,7 @@ def server_exit_file(log_dir: str, role: str, job_label: str) -> str:
 
 
 def _wrap_server_with_dynamic_port(
-    script: ServerScript,
+    script: ModelServer,
     role: str,
     log_dir: str,
     job_label: str,
@@ -191,7 +219,7 @@ def make_server_script(
     log_dir: str = "",
     job_label: str = "",
     environment: Mapping[str, Any] | None = None,
-) -> ServerScript:
+) -> ModelServer:
     if "num_gpus" not in vllm_cfg:
         raise ValueError("vLLM config must specify 'num_gpus'")
     if vllm_cfg.get("hf_config_overrides") and server_type != "vllm":
@@ -201,34 +229,31 @@ def make_server_script(
     num_nodes = vllm_cfg.get("server_nodes", 1)
     entrypoint = vllm_cfg.get("server_entrypoint")
     server_args = build_vllm_server_args(overrides)
-    # NeMo-Skills wraps every multi-node vLLM server in `ray start`; its generic
-    # type runs NVFlow's launcher on each node as is, which the mp backend needs.
+    # A multi-node vLLM server starts a Ray cluster; the generic type runs NVFlow's
+    # launcher on each node as is, which the mp backend needs.
     multi_node_without_ray = (
         server_type == "vllm"
         and num_nodes > 1
         and overrides.get("distributed_executor_backend") == "mp"
         and entrypoint is None
     )
-    script = ServerScript(
+    model_path = vllm_cfg["model_path"]
+    if (
+        model_path.startswith("/")
+        and cluster_config["executor"] != "none"
+        and not is_mounted_path(cluster_config, model_path)
+    ):
+        raise ValueError(f"The path '{model_path}' is not mounted. Check cluster config.")
+    script = ModelServer(
         server_type="generic" if multi_node_without_ray else server_type,
-        model_path=vllm_cfg["model_path"],
-        cluster_config=cluster_config,
+        model_path=model_path,
         num_gpus=vllm_cfg["num_gpus"],
         num_nodes=num_nodes,
         server_args=f"{server_args} {MP_NODE_ARGS}" if multi_node_without_ray else server_args,
         server_entrypoint=VLLM_LAUNCHER if multi_node_without_ray else entrypoint,
     )
 
-    inline = str(script.inline).replace("/nemo_run/code", CODE_ROOT_TOKEN)
-    if entrypoint is None and not multi_node_without_ray:
-        upstream_module = f"nemo_skills.inference.server.serve_{server_type}"
-        if upstream_module not in inline:
-            raise ValueError(f"Server command does not contain {upstream_module!r}")
-        inline = inline.replace(
-            upstream_module,
-            f"{LAUNCHER_MODULE} --server-type {server_type}",
-            1,
-        )
+    inline = script.inline.replace(CONTAINER_CODE_DIR, CODE_ROOT_TOKEN)
     if environment:
         inline = f"{_exports(environment)} && {inline}"
     script.set_inline(inline)
@@ -252,5 +277,5 @@ def make_bash_script(
     bash_cmd: str,
     *,
     installation_command: str | None = None,
-) -> BashScript:
-    return BashScript(cmd=bash_cmd, installation_command=installation_command)
+) -> JobScript:
+    return JobScript(cmd=bash_cmd, installation_command=installation_command)

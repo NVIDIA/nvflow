@@ -215,7 +215,7 @@ def test_plan_renderer_counts_jobs_only_when_the_engine_reports_them() -> None:
             task_id=f"checks.{index}",
             stage="checks",
             name=f"check-{index}",
-            operation="nemo_skills.run_cmd",
+            operation="command",
             resources=(ResourceRequest(gpus_per_node=0),),
         )
         for index in range(3)
@@ -368,9 +368,10 @@ def test_plan_cli_uses_compact_renderer_without_builder_output() -> None:
     assert "Source eligibility:" in result.stdout
     assert "Largest resource group" in result.stdout
     assert "Use --verbose for task details, output paths, and full provenance" in result.stdout
-    assert "download-sec-download-demo [nemo_skills.run_cmd]" not in result.stdout
+    assert "download-sec-download-demo [command]" not in result.stdout
 
 
+@pytest.mark.requires_nemo_skills
 def test_static_starter_plan_does_not_import_nemo_skills_pipeline() -> None:
     script = """
 import sys
@@ -401,6 +402,34 @@ if "nemo_skills.pipeline" in sys.modules:
     )
 
     assert completed.returncode == 0, completed.stdout + completed.stderr
+
+
+def test_planning_the_starter_without_nemo_skills_says_where_to_get_it() -> None:
+    script = """
+import sys
+sys.modules["nemo_skills"] = None
+from typer.testing import CliRunner
+from nvflow.cli.main import app
+
+result = CliRunner().invoke(
+    app,
+    ["plan", "--workflow", "starter:generate", "--cluster", "operator-cluster"],
+)
+print(result.exit_code)
+print(result.output)
+"""
+    completed = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=PROJECT_ROOT,
+        env=os.environ.copy(),
+        capture_output=True,
+        text=True,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    exit_code, _, output = completed.stdout.partition("\n")
+    assert exit_code != "0"
+    assert "uv run --project projects/<name> nvflow" in " ".join(output.split())
 
 
 @pytest.mark.requires_nemo

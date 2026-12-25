@@ -517,18 +517,17 @@ build-backend = "hatchling.build"
 packages = ["nvflow_project_legal"]
 
 [tool.uv.sources]
-nvflow = { git = "https://github.com/NVIDIA/nvflow.git", rev = "v1.2.0" }
+# This checkout's NVFlow; an external repository names a release tag instead.
+nvflow = { path = "../..", editable = true }
 ```
 
-NVFlow discovers `projects/*/project.yaml` without uv workspace membership.
-For an external repository, run `uv sync` to create its lightweight bootstrap
-and project-owned lock; do not copy root `[tool.uv]` policy. The first semantic
-command prepares the full cache automatically, while CI or an offline image can
-prewarm it:
+Copy the starter's `[tool.uv]` overrides and constraints into it as well: uv
+applies NVFlow's security floors only from the project it installs.
 
-```bash
-uv run nvflow sync-project --project legal
-```
+NVFlow discovers `projects/*/project.yaml` without uv workspace membership. Run
+the project's workflows in its environment:
+`uv run --project projects/legal nvflow ...` from the checkout root, or, in an
+external repository, `uv sync` and then `uv run nvflow ...`.
 
 ### 5.3  Production workflow YAML
 

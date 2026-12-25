@@ -30,7 +30,8 @@ def _yaml_files() -> list[Path]:
         path
         for root in CONFIG_ROOTS
         for path in root.rglob("*")
-        if path.suffix in (".yaml", ".yml")
+        # Projects' own environments live in projects/<name>/.venv.
+        if path.suffix in (".yaml", ".yml") and ".venv" not in path.parts
     )
 
 

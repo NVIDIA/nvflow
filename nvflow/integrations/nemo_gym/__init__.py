@@ -18,7 +18,8 @@ Submodules:
     compare        -- native Gym comparison command construction
     environments   -- environment selection and NeMo-Gym config paths
     generation     -- document-grounded generation submission and planning
-    job_scripts    -- shared nemo-skills job-script wrappers
+    job_groups     -- planned jobs of command groups, and the task plans they become
+    job_scripts    -- shared job-script wrappers
     launcher_fs    -- compatibility imports for relocated filesystem helpers
     native_commands -- shell-safe native Gym CLI rendering
     native_contract -- canonical artifact paths

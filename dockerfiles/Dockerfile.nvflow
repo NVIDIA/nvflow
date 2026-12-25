@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # =============================================================================
-# NVFlow client image -- `nvflow` + baked project launcher environments.
+# NVFlow client image -- `nvflow`, plus each project's environment.
 #
 # Lean, unprivileged orchestration image: `nvflow` submits Slurm jobs over an SSH
 # tunnel, so no Slurm client / munge / podman / enroot is needed inside. Worker
@@ -16,7 +16,6 @@
 # =============================================================================
 
 ARG PYTHON_VERSION=3.13.14
-ARG NVFLOW_PREWARM_PROJECTS="all"
 # Pin the multi-arch Ubuntu 24.04 manifest so a rebuild cannot silently move to
 # a new OS release. Python is installed by uv as a managed CPython build
 # because Ubuntu 24.04 does not provide the required 3.13.14 interpreter.
@@ -25,12 +24,10 @@ ARG UBUNTU_IMAGE=ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c2
 # --- builder: resolve the venv (build tools stay out of the final image) -----
 FROM ${UBUNTU_IMAGE} AS builder
 ARG PYTHON_VERSION
-ARG NVFLOW_PREWARM_PROJECTS
 ENV DEBIAN_FRONTEND=noninteractive \
     UV_INSTALL_DIR=/usr/local/bin \
     UV_CACHE_DIR=/opt/uv-cache \
     UV_PYTHON_INSTALL_DIR=/opt/python \
-    NVFLOW_PROJECT_ENV_CACHE=/opt/nvflow-project-environments \
     UV_PYTHON_PREFERENCE=only-managed
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -54,26 +51,13 @@ RUN test -d .git || { \
     mkdir -p "${git_dir}/info" && \
     echo '.baked_commit' >> "${git_dir}/info/exclude"
 
-# --frozen pins to the committed uv.lock; execution installs the full launcher
-# stack while --no-dev skips the debugger.
+# --frozen pins to the committed uv.lock; --no-dev skips the debugger.
 RUN uv venv .venv --python "${PYTHON_VERSION}" && \
-    uv sync --frozen --no-dev --extra execution --extra ray && \
-    mkdir -p /opt/nvflow-project-environments
-# Release images bake every discovered project. A space-separated subset is
-# available only for smaller development images.
-RUN if [ "${NVFLOW_PREWARM_PROJECTS}" = "all" ]; then \
-        .venv/bin/nvflow sync-project --all; \
-    elif [ -n "${NVFLOW_PREWARM_PROJECTS}" ]; then \
-        for project in ${NVFLOW_PREWARM_PROJECTS}; do \
-            .venv/bin/nvflow sync-project --project "${project}"; \
-        done; \
-    fi
+    uv sync --frozen --no-dev
 # Drop build caches and bytecode.
 RUN rm -rf /opt/uv-cache && \
     find /opt/nvflow -depth -type d -name __pycache__ -exec rm -rf {} + && \
-    find /opt/nvflow -type f -name '*.pyc' -delete && \
-    find /opt/nvflow-project-environments -depth -type d -name __pycache__ -exec rm -rf {} + && \
-    find /opt/nvflow-project-environments -type f -name '*.pyc' -delete
+    find /opt/nvflow -type f -name '*.pyc' -delete
 # --- image-scan remediation: start ------------------------------------------
 # Each step deletes an unused bundled component that image scans report. Drop a
 # step once the package that bundles it ships a fixed copy.
@@ -84,18 +68,15 @@ RUN rm -rf /opt/python/cpython-*/lib/python3.*/site-packages/pip \
         /opt/python/cpython-*/bin/pip*
 # The launcher drives Ray only through the Jobs HTTP API, so Ray's Java jars are
 # unused; their bundled Java libraries are what image scans report.
-RUN find /opt/nvflow/.venv /opt/nvflow-project-environments -type d \
+RUN find /opt/nvflow/.venv -type d \
         -path '*/site-packages/ray/jars' -prune -exec rm -rf {} +
 # Only Ray's runtime-env agent, which runs on Ray nodes and never in the
 # launcher, loads these vendored packages; their aiohttp is what image scans report.
-RUN find /opt/nvflow/.venv /opt/nvflow-project-environments -type d \
+RUN find /opt/nvflow/.venv -type d \
         -path '*/site-packages/ray/_private/runtime_env/agent/thirdparty_files' -prune -exec rm -rf {} +
 # --- image-scan remediation: end --------------------------------------------
-# Verify the qualified Python and Ray versions in every environment.
-RUN for python in /opt/nvflow/.venv/bin/python \
-        $(find /opt/nvflow-project-environments -path '*/.venv/bin/python' \( -type f -o -type l \)); do \
-        "${python}" -c "import platform, ray; assert platform.python_version() == '3.13.14'; assert ray.__version__ == '2.58.0'; print('runtime OK', platform.python_version(), ray.__version__)"; \
-    done
+# Verify the qualified Python and Ray versions.
+RUN /opt/nvflow/.venv/bin/python -c "import platform, ray; assert platform.python_version() == '3.13.14'; assert ray.__version__ == '2.58.0'; print('runtime OK', platform.python_version(), ray.__version__)"
 
 # Ship a history-free repo. hatch-vcs versioning already ran during `uv sync`
 # (static nvflow/_version.py written above), and nemo-run only needs
@@ -132,10 +113,32 @@ RUN cd /opt/nvflow && \
     echo "snapshot tree == materialized customer runtime tracked set" && \
     rm -f /tmp/tracked /tmp/tracked.tar /tmp/nvflow-version.py /tmp/before /tmp/after
 
+# The maintained projects' environments, which still install NeMo-Skills, from
+# their locks: uv run --project projects/<name> nvflow ... They are built after
+# the snapshot, which keeps only the root .venv; their .venv directories are
+# gitignored. Each installs this checkout's NVFlow again, so give hatch-vcs the
+# baked version it cannot read from the snapshot, and keep the baked version file.
+RUN cd /opt/nvflow && \
+    cp nvflow/_version.py /tmp/nvflow-version.py && \
+    version="$(.venv/bin/python -c 'import nvflow; print(nvflow.__version__)')" && \
+    for project in finance hopchain starter; do \
+        SETUPTOOLS_SCM_PRETEND_VERSION_FOR_NVFLOW="$version" \
+            uv sync --project "projects/$project" --locked --no-dev && \
+        find "projects/$project/.venv" -depth -type d -name __pycache__ -exec rm -rf {} + && \
+        find "projects/$project/.venv" -type d \
+            -path '*/site-packages/ray/jars' -prune -exec rm -rf {} + && \
+        find "projects/$project/.venv" -type d \
+            -path '*/site-packages/ray/_private/runtime_env/agent/thirdparty_files' -prune -exec rm -rf {} + && \
+        "projects/$project/.venv/bin/python" -c "import platform, ray, nemo_skills; assert platform.python_version() == '3.13.14'; assert ray.__version__ == '2.58.0'" \
+        || exit 1; \
+    done && \
+    cp /tmp/nvflow-version.py nvflow/_version.py && \
+    rm -rf /opt/uv-cache /tmp/nvflow-version.py && \
+    test -z "$(git status --porcelain)"
+
 # --- final: slim runtime = base + venv + source(.git snapshot) + launcher ------
 FROM ${UBUNTU_IMAGE}
 ARG PYTHON_VERSION
-ARG NVFLOW_PREWARM_PROJECTS
 LABEL org.opencontainers.image.title="nvflow-client" \
       org.opencontainers.image.description="NVFlow launcher (nvflow CLI) for airgap use"
 
@@ -163,7 +166,6 @@ RUN printf 'Host *\n    UserKnownHostsFile /opt/ssh/known_hosts\n    StrictHostK
 COPY --from=builder /usr/local/bin/uv /usr/local/bin/uv
 COPY --from=builder /opt/python /opt/python
 COPY --from=builder /opt/nvflow /opt/nvflow
-COPY --from=builder /opt/nvflow-project-environments /opt/nvflow-project-environments
 
 # System gitconfig (not /root, which enroot remaps) so `git archive` doesn't trip
 # git's "dubious ownership" guard when the container runs as a mapped uid.
@@ -174,13 +176,13 @@ RUN ln -sf /opt/nvflow/.venv/bin/nvflow /usr/local/bin/nvflow
 
 # UV_OFFLINE + UV_NO_SYNC: `uv run nvflow` runs in the baked venv with no network
 # and no pre-run sync (a sync would try to fetch the skipped dev group and fail).
+# No VIRTUAL_ENV: uv warns when it names another environment than the project's,
+# so every `uv run --project projects/<name>` would warn.
 # NEMO_SKILLS_DISABLE_UNCOMMITTED_CHANGES_CHECK: the image bakes a fixed committed
 # snapshot; nemo-run packages HEAD via `git archive`, so its uncommitted-changes
 # gate is a false positive here (build artifacts like the venv make the tree look
 # dirty). Disabling it lets the launcher package the baked commit unattended.
-ENV VIRTUAL_ENV=/opt/nvflow/.venv \
-    NVFLOW_PROJECT_ENV_CACHE=/opt/nvflow-project-environments \
-    PATH=/opt/nvflow/.venv/bin:/usr/local/bin:$PATH \
+ENV PATH=/opt/nvflow/.venv/bin:/usr/local/bin:$PATH \
     NVFLOW_CONFIG_DIR=/opt/nvflow/cluster_configs \
     UV_CACHE_DIR=/tmp/uv-cache \
     UV_PYTHON_INSTALL_DIR=/opt/python \
@@ -190,10 +192,8 @@ ENV VIRTUAL_ENV=/opt/nvflow/.venv \
     NEMO_SKILLS_DISABLE_UNCOMMITTED_CHANGES_CHECK=1
 
 WORKDIR /opt/nvflow
-RUN if [ "${NVFLOW_PREWARM_PROJECTS}" = "all" ]; then \
-        nvflow sync-project --all --check; \
-    else \
-        for project in ${NVFLOW_PREWARM_PROJECTS}; do \
-            nvflow sync-project --project "${project}" --check; \
-        done; \
-    fi
+# Every environment starts offline, as it will for users.
+RUN nvflow version && \
+    for project in finance hopchain starter; do \
+        uv run --project "projects/$project" nvflow version || exit 1; \
+    done

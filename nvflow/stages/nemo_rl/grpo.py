@@ -673,7 +673,7 @@ class GRPOStage(PlannedExecutionStage):
     ) -> PreparedGRPOConfig:
         """Merge preset + overrides, validate, and build PreparedGRPOConfig."""
         if cluster_config is None:
-            from nvflow.integrations.nemo_skills import load_target_config
+            from nvflow.cluster import load_target_config
 
             cluster_config = load_target_config(cluster)
 
@@ -1056,6 +1056,7 @@ class GRPOStage(PlannedExecutionStage):
 
     def plan(self, context: PlanningContext) -> StagePlan:
         """Build the GRPO service and training topology without submission."""
+        from nvflow.cluster.config import portable_cluster_config
         from nvflow.execution import (
             ArtifactDeclaration,
             CommandPlan,
@@ -1066,7 +1067,6 @@ class GRPOStage(PlannedExecutionStage):
             TaskPlan,
             opaque_payload_marker,
         )
-        from nvflow.integrations.nemo_skills import portable_cluster_config
 
         presets = self._load_presets(context.launcher_config)
         tasks = []

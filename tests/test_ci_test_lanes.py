@@ -63,6 +63,26 @@ def test_gitlab_full_dependency_lane_can_compile_editdistance() -> None:
     assert "apt-get install -y -qq git g++" in body
 
 
+def test_the_lanes_split_the_suite_by_both_dependency_markers() -> None:
+    text = DRIVER.read_text(encoding="utf-8")
+    minimal, nemo = text.split("\n  minimal)\n", 1)[1].split("\n  nemo)\n", 1)
+
+    assert 'pytest -v --tb=short -m "not requires_nemo and not requires_nemo_skills"' in minimal
+    # NVFlow's own install, NeMo-Run without NeMo-Skills, runs the NeMo-Run tests.
+    assert "uv sync --locked --all-extras --group ci\n" in nemo
+    assert (
+        'uv run --no-sync pytest -v --tb=short --no-cov -m "requires_nemo and not requires_nemo_skills"'
+        in nemo
+    )
+    # The finance project, which still installs NeMo-Skills, runs them again from its
+    # lock, with the NeMo-Skills tests.
+    assert "finance=(uv run --project projects/finance --locked --group ci)" in nemo
+    assert (
+        'exec "${finance[@]}" pytest -v --tb=short --no-cov -m "requires_nemo or requires_nemo_skills"'
+        in nemo
+    )
+
+
 def test_minimal_lane_checks_current_worker_runtime() -> None:
     text = DRIVER.read_text(encoding="utf-8")
 

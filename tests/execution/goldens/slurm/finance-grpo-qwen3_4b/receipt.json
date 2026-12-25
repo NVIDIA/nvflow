@@ -1,0 +1,419 @@
+{
+  "controller_handle": null,
+  "engine": "slurm",
+  "execution_digest": "sha256:<DIGEST>",
+  "experiments": [
+    {
+      "discovery_complete": true,
+      "name": "grpo-apply_prompt_template-equivalence_llm_judge",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700023"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "grpo-apply_prompt_template-finance_sec_search",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700024"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "grpo-collect_rollouts-equivalence_llm_judge",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700029",
+        "slurm_tunnel://nemo_run/700030",
+        "slurm_tunnel://nemo_run/700031",
+        "slurm_tunnel://nemo_run/700032"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "grpo-collect_rollouts-finance_sec_search",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700033",
+        "slurm_tunnel://nemo_run/700034",
+        "slurm_tunnel://nemo_run/700035",
+        "slurm_tunnel://nemo_run/700036"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "grpo-convert_to_responses_api-equivalence_llm_judge",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700025"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "grpo-convert_to_responses_api-finance_sec_search",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700026"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "grpo-data_transformation-equivalence_llm_judge",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700021"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "grpo-data_transformation-finance_sec_search",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700022"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "grpo-eval-step10-convert",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700042"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "grpo-eval-step10-financebench",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700045",
+        "slurm_tunnel://nemo_run/700046"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "grpo-eval-step10-secque",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700043",
+        "slurm_tunnel://nemo_run/700044"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "grpo-prepare_data-equivalence_llm_judge",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700027"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "grpo-prepare_data-finance_sec_search",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700028"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "grpo-train_validation_split-equivalence_llm_judge",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700037"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "grpo-train_validation_split-finance_sec_search",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700038"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "grpo-training-equivalence_llm_judge+finance_sec_search",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700039",
+        "slurm_tunnel://nemo_run/700040"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "grpo-validate_questions-equivalence_llm_judge",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700003",
+        "slurm_tunnel://nemo_run/700004",
+        "slurm_tunnel://nemo_run/700005",
+        "slurm_tunnel://nemo_run/700006",
+        "slurm_tunnel://nemo_run/700007",
+        "slurm_tunnel://nemo_run/700008",
+        "slurm_tunnel://nemo_run/700009",
+        "slurm_tunnel://nemo_run/700010",
+        "slurm_tunnel://nemo_run/700019"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "grpo-validate_questions-equivalence_llm_judge-phase1-regex",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700001"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "grpo-validate_questions-finance_sec_search",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700011",
+        "slurm_tunnel://nemo_run/700012",
+        "slurm_tunnel://nemo_run/700013",
+        "slurm_tunnel://nemo_run/700014",
+        "slurm_tunnel://nemo_run/700015",
+        "slurm_tunnel://nemo_run/700016",
+        "slurm_tunnel://nemo_run/700017",
+        "slurm_tunnel://nemo_run/700018",
+        "slurm_tunnel://nemo_run/700020"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "grpo-validate_questions-finance_sec_search-phase1-regex",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700002"
+      ]
+    }
+  ],
+  "opaque_stages": [],
+  "plan_complete": true,
+  "plan_digest": "sha256:<DIGEST>",
+  "provenance": {
+    "clean": true,
+    "commit": "<COMMIT>",
+    "content_digest": "sha256:<DIGEST>",
+    "dirty_paths": [],
+    "packaged_destination": "/nemo_run/code/projects/finance",
+    "reason": null,
+    "source_subpath": "projects/finance",
+    "submittable": true
+  },
+  "target": "golden-slurm",
+  "target_fingerprint": "sha256:<DIGEST>",
+  "tasks": [
+    {
+      "experiment": "grpo-apply_prompt_template-equivalence_llm_judge",
+      "name": "grpo-apply_prompt_template-equivalence_llm_judge",
+      "task_id": "apply_prompt_template.0"
+    },
+    {
+      "experiment": "grpo-apply_prompt_template-finance_sec_search",
+      "name": "grpo-apply_prompt_template-finance_sec_search",
+      "task_id": "apply_prompt_template.1"
+    },
+    {
+      "experiment": "grpo-collect_rollouts-equivalence_llm_judge",
+      "name": "grpo-collect_rollouts-equivalence_llm_judge-job-0-collect-rollouts-group-0-attempt-0",
+      "task_id": "collect_rollouts.equivalence_llm_judge.0"
+    },
+    {
+      "experiment": "grpo-collect_rollouts-equivalence_llm_judge",
+      "name": "grpo-collect_rollouts-equivalence_llm_judge-job-0-collect-rollouts-group-1-attempt-0",
+      "task_id": "collect_rollouts.equivalence_llm_judge.1"
+    },
+    {
+      "experiment": "grpo-collect_rollouts-equivalence_llm_judge",
+      "name": "grpo-collect_rollouts-equivalence_llm_judge-job-1-analyze-rollouts",
+      "task_id": "collect_rollouts.equivalence_llm_judge.2"
+    },
+    {
+      "experiment": "grpo-collect_rollouts-equivalence_llm_judge",
+      "name": "grpo-collect_rollouts-equivalence_llm_judge-job-2-build-training-dataset",
+      "task_id": "collect_rollouts.equivalence_llm_judge.3"
+    },
+    {
+      "experiment": "grpo-collect_rollouts-finance_sec_search",
+      "name": "grpo-collect_rollouts-finance_sec_search-job-0-collect-rollouts-group-0-attempt-0",
+      "task_id": "collect_rollouts.finance_sec_search.0"
+    },
+    {
+      "experiment": "grpo-collect_rollouts-finance_sec_search",
+      "name": "grpo-collect_rollouts-finance_sec_search-job-0-collect-rollouts-group-1-attempt-0",
+      "task_id": "collect_rollouts.finance_sec_search.1"
+    },
+    {
+      "experiment": "grpo-collect_rollouts-finance_sec_search",
+      "name": "grpo-collect_rollouts-finance_sec_search-job-1-analyze-rollouts",
+      "task_id": "collect_rollouts.finance_sec_search.2"
+    },
+    {
+      "experiment": "grpo-collect_rollouts-finance_sec_search",
+      "name": "grpo-collect_rollouts-finance_sec_search-job-2-build-training-dataset",
+      "task_id": "collect_rollouts.finance_sec_search.3"
+    },
+    {
+      "experiment": "grpo-convert_to_responses_api-equivalence_llm_judge",
+      "name": "grpo-convert_to_responses_api-equivalence_llm_judge",
+      "task_id": "convert_to_responses_api.0"
+    },
+    {
+      "experiment": "grpo-convert_to_responses_api-finance_sec_search",
+      "name": "grpo-convert_to_responses_api-finance_sec_search",
+      "task_id": "convert_to_responses_api.1"
+    },
+    {
+      "experiment": "grpo-data_transformation-equivalence_llm_judge",
+      "name": "grpo-data_transformation-equivalence_llm_judge",
+      "task_id": "data_transformation.0"
+    },
+    {
+      "experiment": "grpo-data_transformation-finance_sec_search",
+      "name": "grpo-data_transformation-finance_sec_search",
+      "task_id": "data_transformation.1"
+    },
+    {
+      "experiment": "grpo-eval-step10-convert",
+      "name": "grpo-eval-step10-convert",
+      "task_id": "eval.step-10.0"
+    },
+    {
+      "experiment": "grpo-eval-step10-financebench",
+      "name": "grpo-eval-step10-financebench-job-0-collect-rollouts-group-0-attempt-0",
+      "task_id": "eval.step-10.3"
+    },
+    {
+      "experiment": "grpo-eval-step10-financebench",
+      "name": "grpo-eval-step10-financebench-job-1-analyze-rollouts",
+      "task_id": "eval.step-10.4"
+    },
+    {
+      "experiment": "grpo-eval-step10-secque",
+      "name": "grpo-eval-step10-secque-job-0-collect-rollouts-group-0-attempt-0",
+      "task_id": "eval.step-10.1"
+    },
+    {
+      "experiment": "grpo-eval-step10-secque",
+      "name": "grpo-eval-step10-secque-job-1-analyze-rollouts",
+      "task_id": "eval.step-10.2"
+    },
+    {
+      "experiment": "grpo-prepare_data-equivalence_llm_judge",
+      "name": "grpo-prepare_data-equivalence_llm_judge",
+      "task_id": "prepare_data.equivalence_llm_judge.0"
+    },
+    {
+      "experiment": "grpo-prepare_data-finance_sec_search",
+      "name": "grpo-prepare_data-finance_sec_search",
+      "task_id": "prepare_data.finance_sec_search.0"
+    },
+    {
+      "experiment": "grpo-train_validation_split-equivalence_llm_judge",
+      "name": "grpo-train_validation_split-equivalence_llm_judge",
+      "task_id": "train_validation_split.equivalence_llm_judge.0"
+    },
+    {
+      "experiment": "grpo-train_validation_split-finance_sec_search",
+      "name": "grpo-train_validation_split-finance_sec_search",
+      "task_id": "train_validation_split.finance_sec_search.0"
+    },
+    {
+      "experiment": "grpo-training-equivalence_llm_judge+finance_sec_search",
+      "name": "grpo-training-equivalence_llm_judge+finance_sec_search-grpo-0",
+      "task_id": "training.grpo-training-equivalence_llm_judge+finance_sec_search.policy.0"
+    },
+    {
+      "experiment": "grpo-training-equivalence_llm_judge+finance_sec_search",
+      "name": "grpo-training-equivalence_llm_judge+finance_sec_search-judge-0",
+      "task_id": "training.grpo-training-equivalence_llm_judge+finance_sec_search.judge.0"
+    },
+    {
+      "experiment": "grpo-training-equivalence_llm_judge+finance_sec_search",
+      "name": "grpo-training-equivalence_llm_judge+finance_sec_search-judge-cleanup-0",
+      "task_id": "training.grpo-training-equivalence_llm_judge+finance_sec_search.cleanup.0"
+    },
+    {
+      "experiment": "grpo-validate_questions-equivalence_llm_judge",
+      "name": "grpo-validate_questions-equivalence_llm_judge-chunk0",
+      "task_id": "validate_questions.generate1.0"
+    },
+    {
+      "experiment": "grpo-validate_questions-equivalence_llm_judge",
+      "name": "grpo-validate_questions-equivalence_llm_judge-chunk1",
+      "task_id": "validate_questions.generate1.1"
+    },
+    {
+      "experiment": "grpo-validate_questions-equivalence_llm_judge",
+      "name": "grpo-validate_questions-equivalence_llm_judge-chunk2",
+      "task_id": "validate_questions.generate1.2"
+    },
+    {
+      "experiment": "grpo-validate_questions-equivalence_llm_judge",
+      "name": "grpo-validate_questions-equivalence_llm_judge-chunk3",
+      "task_id": "validate_questions.generate1.3"
+    },
+    {
+      "experiment": "grpo-validate_questions-equivalence_llm_judge",
+      "name": "grpo-validate_questions-equivalence_llm_judge-chunk4",
+      "task_id": "validate_questions.generate1.4"
+    },
+    {
+      "experiment": "grpo-validate_questions-equivalence_llm_judge",
+      "name": "grpo-validate_questions-equivalence_llm_judge-chunk5",
+      "task_id": "validate_questions.generate1.5"
+    },
+    {
+      "experiment": "grpo-validate_questions-equivalence_llm_judge",
+      "name": "grpo-validate_questions-equivalence_llm_judge-chunk6",
+      "task_id": "validate_questions.generate1.6"
+    },
+    {
+      "experiment": "grpo-validate_questions-equivalence_llm_judge",
+      "name": "grpo-validate_questions-equivalence_llm_judge-chunk7",
+      "task_id": "validate_questions.generate1.7"
+    },
+    {
+      "experiment": "grpo-validate_questions-equivalence_llm_judge",
+      "name": "grpo-validate_questions-equivalence_llm_judge-merge",
+      "task_id": "validate_questions.generate1.8"
+    },
+    {
+      "experiment": "grpo-validate_questions-equivalence_llm_judge-phase1-regex",
+      "name": "grpo-validate_questions-equivalence_llm_judge-phase1-regex",
+      "task_id": "validate_questions.0"
+    },
+    {
+      "experiment": "grpo-validate_questions-finance_sec_search",
+      "name": "grpo-validate_questions-finance_sec_search-chunk0",
+      "task_id": "validate_questions.generate11.0"
+    },
+    {
+      "experiment": "grpo-validate_questions-finance_sec_search",
+      "name": "grpo-validate_questions-finance_sec_search-chunk1",
+      "task_id": "validate_questions.generate11.1"
+    },
+    {
+      "experiment": "grpo-validate_questions-finance_sec_search",
+      "name": "grpo-validate_questions-finance_sec_search-chunk2",
+      "task_id": "validate_questions.generate11.2"
+    },
+    {
+      "experiment": "grpo-validate_questions-finance_sec_search",
+      "name": "grpo-validate_questions-finance_sec_search-chunk3",
+      "task_id": "validate_questions.generate11.3"
+    },
+    {
+      "experiment": "grpo-validate_questions-finance_sec_search",
+      "name": "grpo-validate_questions-finance_sec_search-chunk4",
+      "task_id": "validate_questions.generate11.4"
+    },
+    {
+      "experiment": "grpo-validate_questions-finance_sec_search",
+      "name": "grpo-validate_questions-finance_sec_search-chunk5",
+      "task_id": "validate_questions.generate11.5"
+    },
+    {
+      "experiment": "grpo-validate_questions-finance_sec_search",
+      "name": "grpo-validate_questions-finance_sec_search-chunk6",
+      "task_id": "validate_questions.generate11.6"
+    },
+    {
+      "experiment": "grpo-validate_questions-finance_sec_search",
+      "name": "grpo-validate_questions-finance_sec_search-chunk7",
+      "task_id": "validate_questions.generate11.7"
+    },
+    {
+      "experiment": "grpo-validate_questions-finance_sec_search",
+      "name": "grpo-validate_questions-finance_sec_search-merge",
+      "task_id": "validate_questions.generate11.8"
+    },
+    {
+      "experiment": "grpo-validate_questions-finance_sec_search-phase1-regex",
+      "name": "grpo-validate_questions-finance_sec_search-phase1-regex",
+      "task_id": "validate_questions.10"
+    }
+  ]
+}

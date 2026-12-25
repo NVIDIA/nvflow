@@ -155,7 +155,7 @@ def plan_checkpoint_conversion(
             task_id=f"{expname}.convert",
             stage="checkpoint_conversion",
             name=conversion_name,
-            operation="nemo_skills.run_cmd",
+            operation="command",
             commands=(
                 CommandPlan(
                     command=command,

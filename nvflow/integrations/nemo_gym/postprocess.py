@@ -17,7 +17,7 @@
 import json
 import shlex
 
-from nvflow.integrations.nemo_skills.filesystem import CONTAINER_CODE_DIR
+from nvflow.cluster import CONTAINER_CODE_DIR
 
 from .reward_profiles import dataset_selection_sha256
 

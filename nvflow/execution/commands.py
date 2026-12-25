@@ -12,15 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-"""Shared shell command builders for stage submission.
+"""Shell command builders for stage submission, and the ``run_cmd`` stages plan with.
 
-Stages that submit ``python3 -m <module> [positional ...] --flag <value> ...``
-shell commands to nemo-skills' ``run_cmd`` / ``generate`` should use
-:func:`build_python_cmd` to build the command string rather than
-concatenating raw f-strings.  ``shlex.quote`` ensures values containing
-spaces, single quotes, or shell metacharacters do not break the rendered
-command -- this matters because nemo-skills interpolates the command
-into a Slurm shell wrapper at submission time.
+Stages that plan ``python3 -m <module> [positional ...] --flag <value> ...``
+command jobs with :func:`run_cmd` should use :func:`build_python_cmd` to build
+the command string rather than concatenating raw f-strings.  ``shlex.quote``
+ensures values containing spaces, single quotes, or shell metacharacters do
+not break the rendered command -- this matters because NVFlow interpolates the
+command into a Slurm shell wrapper at submission time.
 
 Usage::
 
@@ -49,7 +48,12 @@ Usage::
 from __future__ import annotations
 
 import shlex
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 # All cluster containers in this repo provide ``python3`` (it is the
 # canonical interpreter on every modern Linux base image we ship).  We
@@ -69,8 +73,7 @@ def build_python_cmd(
     Each positional and flag value is passed through :func:`shlex.quote`
     so paths containing spaces, single quotes, or shell metacharacters
     do not break the rendered command -- this command string is
-    interpolated by nemo-skills into a Slurm shell wrapper, so safe
-    quoting matters.
+    interpolated into a Slurm shell wrapper, so safe quoting matters.
 
     Accepts ``str``, numeric types, or :class:`pathlib.Path` values;
     non-string values are stringified via :func:`str` before quoting.
@@ -91,8 +94,8 @@ def build_python_cmd(
             "value-less" flags unambiguously.
 
     Returns:
-        A single-line shell command string suitable for nemo-skills'
-        ``run_cmd`` / ``generate`` ``ctx`` argument.
+        A single-line shell command string suitable for :func:`run_cmd`'s
+        ``command`` or ``ctx`` argument.
 
     Examples:
         >>> build_python_cmd("foo.bar", input_file="/a/b.jsonl")
@@ -144,9 +147,9 @@ def build_python_script_cmd(
             ``build_python_cmd``.
 
     Returns:
-        A single-line shell command string suitable for nemo-skills'
-        ``run_cmd`` / ``generate`` ``ctx`` argument, or for shell
-        composition (e.g. ``cd /opt/foo && <returned-cmd>``).
+        A single-line shell command string suitable for :func:`run_cmd`'s
+        ``command`` or ``ctx`` argument, or for shell composition (e.g.
+        ``cd /opt/foo && <returned-cmd>``).
 
     Examples:
         >>> build_python_script_cmd("scripts/prefetch.py", cache_dir="/x")
@@ -162,4 +165,46 @@ def build_python_script_cmd(
     return " ".join(parts)
 
 
-__all__ = ["build_python_cmd", "build_python_script_cmd"]
+@dataclass
+class ArgumentsContext:
+    """A command's arguments, in the shape of a Typer context."""
+
+    args: list[str]
+    obj: None = None
+
+
+def wrap_arguments(arguments: str) -> ArgumentsContext:
+    """Split *arguments* on spaces, as a stage writes a command's arguments."""
+    return ArgumentsContext(args=[argument for argument in arguments.split(" ") if argument])
+
+
+_PLAN_COMMAND: ContextVar[Callable[..., None] | None] = ContextVar(
+    "nvflow_plan_command", default=None
+)
+
+
+@contextmanager
+def capturing_run_cmd(plan: Callable[..., None]) -> Iterator[None]:
+    """Hand every :func:`run_cmd` call made in this context to *plan*."""
+    token = _PLAN_COMMAND.set(plan)
+    try:
+        yield
+    finally:
+        _PLAN_COMMAND.reset(token)
+
+
+def run_cmd(*args: Any, **kwargs: Any) -> None:
+    """Plan one command job of the stage NVFlow is planning."""
+    plan = _PLAN_COMMAND.get()
+    if plan is None:
+        raise RuntimeError("run_cmd plans a command job only while NVFlow plans a stage")
+    plan(*args, **kwargs)
+
+
+__all__ = [
+    "ArgumentsContext",
+    "build_python_cmd",
+    "build_python_script_cmd",
+    "run_cmd",
+    "wrap_arguments",
+]

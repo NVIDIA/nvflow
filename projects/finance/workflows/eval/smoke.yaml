@@ -2,7 +2,7 @@
 # Baseline Evaluation - Smoke Test Configuration
 # ============================================================================
 # Minimal eval: Qwen3-4B only, SecQUE only, two repeats. Use this to check that the
-# cluster and NVFlow/NeMo-Skills-managed policy and judge work before a campaign.
+# cluster and NVFlow-managed policy and judge work before a campaign.
 #
 # Usage:
 #   uv run nvflow run --all -c projects/finance/workflows/eval/smoke.yaml --cluster my_cluster

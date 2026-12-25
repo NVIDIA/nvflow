@@ -169,9 +169,11 @@ env_vars:
   # A bare name (no `=value`) forwards the variable from the submitting shell,
   # which keeps the secret out of this file. Either way the value is written
   # into the job's sbatch script under job_dir and printed in the step's
-  # *_sbatch.log, so keep both private. NeMo-Skills also forwards HF_TOKEN,
-  # WANDB_API_KEY, NVIDIA_API_KEY, OPENAI_API_KEY, AZURE_OPENAI_API_KEY and
-  # GEMINI_API_KEY from that shell whenever they are set, listed here or not.
+  # *_sbatch.log, so keep both private. NVFlow also forwards HF_TOKEN,
+  # WANDB_API_KEY, NVIDIA_API_KEY, NGC_API_KEY (else a copy of NVIDIA_API_KEY),
+  # OPENAI_API_KEY, AZURE_OPENAI_API_KEY and GEMINI_API_KEY from that shell
+  # whenever they are set, listed here or not, and HF_TOKEN from the Hugging Face
+  # token file when the shell does not set it.
   # - HF_TOKEN=<YOUR_HF_TOKEN>   # also frontier_finance's gated dataset; accept its terms first
   # - WANDB_API_KEY=<YOUR_WANDB_KEY>
   # - NVIDIA_API_KEY   # hosted judge; see docs/hosted-endpoints.md

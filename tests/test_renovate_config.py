@@ -91,9 +91,7 @@ def test_uv_policy_manager_extracts_every_compatibility_override() -> None:
     direct_overrides = [
         requirement for requirement in uv["override-dependencies"] if " @ " in requirement
     ]
-    assert direct_overrides == [
-        "nemo-run @ git+https://github.com/NVIDIA-NeMo/Run@17ae86b64d7f75653351664f5d8c9e466faede00"
-    ]
+    assert direct_overrides == []
 
     policy_rules = [
         rule

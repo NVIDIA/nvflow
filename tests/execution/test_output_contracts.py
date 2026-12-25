@@ -76,6 +76,7 @@ def _capture(stage: Any, name: str, config: dict[str, Any]) -> StagePlan:
     return stage.execution(_context(name, config)).to_plan()
 
 
+@pytest.mark.requires_nemo_skills
 def test_public_helper_declares_files_and_directories_without_stage_fallback() -> None:
     context = _context("custom", {"output_dir": "/wrong/stage-wide-base"})
 
@@ -115,7 +116,7 @@ def test_public_helper_declares_files_and_directories_without_stage_fallback() -
     captured_without_output = task_from_invocation(
         context,
         index=0,
-        operation="nemo_skills.run_cmd",
+        operation="command",
         positional=(),
         keyword={"command": "python -m custom.worker"},
     )
@@ -149,7 +150,7 @@ def test_empty_output_context_preserves_conventional_declarations() -> None:
         task = task_from_invocation(
             context,
             index=0,
-            operation="nemo_skills.run_cmd",
+            operation="command",
             positional=(),
             keyword={
                 "command": "python -m custom.worker",
@@ -321,6 +322,7 @@ def test_prefetch_declares_the_cache_directory(
     )
 
 
+@pytest.mark.requires_nemo_skills
 def test_file_stages_declare_primary_and_secondary_artifacts(
     fake_nemo_cli: None,
 ) -> None:
@@ -402,6 +404,7 @@ def test_file_stages_declare_primary_and_secondary_artifacts(
     )
 
 
+@pytest.mark.requires_nemo_skills
 def test_validate_questions_declares_intermediate_and_final_outputs(
     fake_nemo_cli: None,
 ) -> None:

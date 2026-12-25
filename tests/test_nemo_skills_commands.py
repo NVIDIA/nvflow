@@ -99,6 +99,7 @@ def test_submission_capture_normalizes_jobs_and_noops(monkeypatch) -> None:
 
 
 @pytest.mark.requires_nemo
+@pytest.mark.requires_nemo_skills
 def test_generation_leaf_avoids_unrelated_command_modules() -> None:
     completed = subprocess.run(
         [

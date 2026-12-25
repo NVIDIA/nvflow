@@ -16,12 +16,73 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Literal
 
 from nvflow.execution.contracts import LaunchPlan
 from nvflow.project.provenance import ProjectProvenance
+
+
+@dataclass
+class SubmissionCapture:
+    """Authoritative handles returned by commands in one workflow submission."""
+
+    _handles: dict[str, list[str]]
+
+    def record(self, experiment: str, result: Any) -> None:
+        handles = self._handles.setdefault(experiment, [])
+        for handle in _submission_handles(result):
+            if handle not in handles:
+                handles.append(handle)
+
+    def handles_by_experiment(self) -> dict[str, tuple[str, ...]]:
+        return {name: tuple(handles) for name, handles in self._handles.items()}
+
+
+_ACTIVE_CAPTURE: ContextVar[SubmissionCapture | None] = ContextVar(
+    "nvflow_submission_capture",
+    default=None,
+)
+
+
+@contextmanager
+def capture_submissions() -> Iterator[SubmissionCapture]:
+    """Collect command results without reconstructing live experiments."""
+    capture = SubmissionCapture(_handles={})
+    token = _ACTIVE_CAPTURE.set(capture)
+    try:
+        yield capture
+    finally:
+        _ACTIVE_CAPTURE.reset(token)
+
+
+def record_submission(experiment: str, result: Any) -> None:
+    """Record the job handles of submitted *result* under *experiment*, while capturing."""
+    capture = _ACTIVE_CAPTURE.get()
+    if capture is not None and experiment:
+        capture.record(experiment, result)
+
+
+def _submission_handles(result: Any) -> tuple[str, ...]:
+    if result is None:
+        return ()
+    if isinstance(result, list | tuple):
+        return tuple(str(handle) for handle in result if handle)
+    jobs = getattr(result, "jobs", ())
+    if not isinstance(jobs, list | tuple):
+        return ()
+    handles: list[str] = []
+    for job in jobs:
+        handle = getattr(job, "handle", None)
+        if handle:
+            handles.append(str(handle))
+        group_handles = getattr(job, "handles", ())
+        if isinstance(group_handles, list | tuple):
+            handles.extend(str(item) for item in group_handles if item)
+    return tuple(dict.fromkeys(handles))
 
 
 @dataclass(frozen=True)
@@ -67,8 +128,13 @@ def discover_submission_receipt(
     execution_digest: str | None = None,
     target_fingerprint: str | None = None,
     controller_handle: str | None = None,
+    experiment_handles: Callable[..., Sequence[str]] | None = None,
 ) -> SubmissionReceipt:
-    """Discover live NeMo-Run handles for a plan after legacy submission."""
+    """Discover live NeMo-Run handles for a plan after legacy submission.
+
+    An experiment without captured handles is looked up with *experiment_handles*,
+    when given.
+    """
     experiment_names: list[str] = []
     submitted_tasks = []
     for task in plan.tasks:
@@ -85,27 +151,17 @@ def discover_submission_receipt(
             )
         )
     submitted_experiments = []
-    get_exp_handles: Any = None
-    fallback_loaded = False
     for experiment in experiment_names:
         handles: tuple[str, ...] = ()
         discovery_complete = False
         if captured_handles is not None and experiment in captured_handles:
             handles = tuple(str(handle) for handle in captured_handles[experiment])
             discovery_complete = True
-        else:
-            if engine == "slurm" and not fallback_loaded:
-                fallback_loaded = True
-                try:
-                    from nemo_skills.pipeline.utils.exp import get_exp_handles as fallback
-                except ImportError:
-                    fallback = None
-                get_exp_handles = fallback
-        if not discovery_complete and get_exp_handles is not None:
+        elif experiment_handles is not None:
             try:
                 handles = tuple(
                     str(handle)
-                    for handle in get_exp_handles(
+                    for handle in experiment_handles(
                         experiment,
                         ignore_finished=False,
                         ignore_exp_not_exists=True,

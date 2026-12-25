@@ -170,23 +170,7 @@ def test_check_prompts_render_from_pool_and_candidate_fields() -> None:
     assert "train question" in rendered and "eval question" in rendered
 
 
-@pytest.fixture
-def planning_cluster(monkeypatch: pytest.MonkeyPatch) -> None:
-    containers = {name: f"{name}-image" for name in ("nemo-gym", "nemo-skills", "vllm")}
-    cluster = {
-        "executor": "none",
-        "gpus_per_node": 8,
-        "cpu_partition": "cpu",
-        "containers": containers,
-    }
-    monkeypatch.setattr(
-        "nemo_skills.pipeline.utils.cluster.get_cluster_config",
-        lambda *_args, **_kwargs: cluster,
-    )
-
-
 @pytest.mark.requires_nemo
-@pytest.mark.usefixtures("planning_cluster")
 @pytest.mark.parametrize(("question_set", "chunk_jobs"), [("sft", 0), ("rl", 3 + 1)])
 def test_only_the_rl_expert_check_runs_in_chunks(question_set: str, chunk_jobs: int) -> None:
     from nvflow.execution.engines.slurm import _grouped_task, _job_groups

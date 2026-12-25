@@ -54,7 +54,9 @@ steps below.
 
 - Shared setup from [INSTALL.md](../../../INSTALL.md),
   with commands run from the `nvflow` repository root (or `/opt/nvflow` in the
-  optional launcher image).
+  optional launcher image) in HopChain's environment, as
+  `uv run --project projects/hopchain nvflow ...`: image filtering and SDG still
+  generate through NeMo-Skills, which that environment installs.
 - A target from [Slurm execution](../../../docs/slurm/README.md) or
   [Ray execution](../../../docs/ray/README.md#set-up-a-ray-target); see
   [Step 1](#1-configure-models-and-cluster). On Ray, pass your Ray target

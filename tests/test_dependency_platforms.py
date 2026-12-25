@@ -18,57 +18,41 @@ from __future__ import annotations
 
 import shlex
 import subprocess
-import sys
 import tomllib
 from pathlib import Path
 
 from omegaconf import OmegaConf
 from packaging.requirements import Requirement
 
-from nvflow.project import environment as project_environment
 
-
-def test_cpu_torch_routing_and_intel_macos_policy() -> None:
-    """Route Linux x86/arm64 and Windows x86 torch to CPU wheels, leaving Intel macOS unmatched."""
+def test_nvflow_installs_its_launcher_stack_without_nemo_skills_or_torch() -> None:
     repo_root = Path(__file__).parents[1]
     config = tomllib.loads((repo_root / "pyproject.toml").read_text())
 
     assert config["project"]["requires-python"] == ">=3.13.14,<3.14"
-    assert project_environment._PYTHON_REQUIREMENT == config["project"]["requires-python"]
-    ray_requirement = Requirement(config["project"]["optional-dependencies"]["ray"][0])
-    assert str(ray_requirement.specifier) == "==2.58.0"
-    assert config["tool"]["uv"]["sources"]["torch"] == [
-        {
-            "index": "pytorch-cpu",
-            "marker": (
-                "(platform_machine == 'x86_64' or platform_machine == 'AMD64' "
-                "or platform_machine == 'aarch64') and sys_platform != 'darwin'"
-            ),
-        }
-    ]
-    base_dependencies = {
-        Requirement(value).name.lower() for value in config["project"]["dependencies"]
+    dependencies = {
+        Requirement(value).name.lower(): Requirement(value)
+        for value in config["project"]["dependencies"]
     }
-    execution_dependencies = config["project"]["optional-dependencies"]["execution"]
-    execution_names = {Requirement(value).name for value in execution_dependencies}
-    assert {"nemo-skills", "torch"} <= execution_names
-    assert {"nemo-skills", "torch"}.isdisjoint(base_dependencies)
-    assert "pyyaml" in base_dependencies
-    nemo_run = next(
-        Requirement(value)
-        for value in config["tool"]["uv"]["override-dependencies"]
-        if Requirement(value).name == "nemo-run"
-    )
-    assert nemo_run.url is not None
-    assert nemo_run.url.endswith("@17ae86b64d7f75653351664f5d8c9e466faede00")
-    assert {"httpx", "nemo-run", "ray", "urllib3"} <= {
+    assert {"nemo-run", "ray", "orjson", "huggingface-hub", "pyyaml"} <= set(dependencies)
+    assert str(dependencies["ray"].specifier) == "==2.58.0"
+    assert dependencies["ray"].extras == {"default"}
+    assert dependencies["nemo-run"].url is None
+    assert str(dependencies["nemo-run"].specifier) == "==0.13.0"
+    assert {"nemo-skills", "torch", "filelock"}.isdisjoint(dependencies)
+    # Kept empty for one release so installs that still name them keep working.
+    extras = config["project"]["optional-dependencies"]
+    assert extras["ray"] == extras["execution"] == []
+    assert set(extras) == {"ray", "execution", "dev"}
+    assert "index" not in config["tool"]["uv"]
+    assert "sources" not in config["tool"]["uv"]
+    assert {"httpx", "ray", "urllib3"} <= {
         Requirement(value).name for value in config["tool"]["uv"]["override-dependencies"]
     }
-    assert project_environment._PYTORCH_CPU_INDEX == config["tool"]["uv"]["index"][0]["url"]
-    assert (
-        project_environment._TORCH_CPU_MARKER
-        == (config["tool"]["uv"]["sources"]["torch"][0]["marker"])
-    )
+    lock = tomllib.loads((repo_root / "uv.lock").read_text())
+    locked = {package["name"] for package in lock["package"]}
+    assert {"nemo-run", "ray"} <= locked
+    assert {"nemo-skills", "torch", "transformers"}.isdisjoint(locked)
     readme = (repo_root / "README.md").read_text()
     assert "Python 3.13.14" in readme
     assert "Intel macOS is not supported" in readme
@@ -80,21 +64,26 @@ def test_projects_are_not_root_workspace_members() -> None:
     project_files = sorted((repo_root / "projects").glob("*/pyproject.toml"))
 
     assert "workspace" not in root["tool"]["uv"]
-    assert "nvflow" not in root["tool"]["uv"]["sources"]
+    assert "nvflow" not in root["tool"]["uv"].get("sources", {})
     assert {path.parent.name for path in project_files} == {"finance", "hopchain", "starter"}
+    # Each still generates through NeMo-Skills, so each installs it.
     launcher_dependencies = {
-        "finance": {"nvflow"},
-        "hopchain": {"nvflow", "pydantic"},
-        "starter": {"nvflow"},
+        "finance": {"nvflow", "nemo-skills", "torch"},
+        "hopchain": {"nvflow", "pydantic", "nemo-skills", "torch"},
+        "starter": {"nvflow", "nemo-skills", "torch"},
     }
     for path in project_files:
         project = tomllib.loads(path.read_text())
         assert project["project"]["requires-python"] == ">=3.13.14,<3.14"
-        assert set(project["tool"]["uv"]) == {"sources"}
-        assert project["tool"]["uv"]["sources"]["nvflow"] == {
-            "git": "https://github.com/NVIDIA/nvflow.git",
-            "rev": "v1.2.0",
+        assert set(project["tool"]["uv"]) == {
+            "override-dependencies",
+            "constraint-dependencies",
+            "index",
+            "sources",
         }
+        # This checkout's NVFlow, from the project's own committed lock.
+        assert project["tool"]["uv"]["sources"]["nvflow"] == {"path": "../..", "editable": True}
+        assert (path.parent / "uv.lock").is_file()
         assert {
             Requirement(value).name for value in project["project"]["dependencies"]
         } == launcher_dependencies[path.parent.name]
@@ -121,11 +110,22 @@ def test_projects_are_not_root_workspace_members() -> None:
     for tracked_template in ("containers.yaml", "template-ray.yaml", "template-slurm.yaml"):
         assert f"!cluster_configs/{tracked_template}" in dockerignore
     assert "must be built from a normal Git clone" in client_dockerfile
-    assert "uv sync --frozen --no-dev --extra execution --extra ray" in client_dockerfile
-    assert "NVFLOW_PROJECT_ENV_CACHE=/opt/nvflow-project-environments" in client_dockerfile
-    assert 'ARG NVFLOW_PREWARM_PROJECTS="all"' in client_dockerfile
-    assert ".venv/bin/nvflow sync-project --all" in client_dockerfile
-    assert "nvflow sync-project --all --check" in client_dockerfile
+    assert "uv sync --frozen --no-dev\n" in client_dockerfile
+    assert "--extra" not in client_dockerfile
+    assert "nvflow-project-environments" not in client_dockerfile
+    assert "sync-project" not in client_dockerfile
+    # The projects' environments are built after the snapshot, from their locks,
+    # keeping the baked version file and a clean tree, and start offline as users
+    # will run them.
+    snapshot = client_dockerfile.index("scripts/materialize_git_snapshot.py")
+    projects = client_dockerfile.index('uv sync --project "projects/$project" --locked --no-dev')
+    assert snapshot < projects
+    assert client_dockerfile.count("for project in finance hopchain starter; do") == 2
+    assert 'SETUPTOOLS_SCM_PRETEND_VERSION_FOR_NVFLOW="$version"' in client_dockerfile
+    assert "SETUPTOOLS_SCM_PRETEND_VERSION=" not in client_dockerfile
+    assert 'dist_name = "nvflow"' in (repo_root / "pyproject.toml").read_text()
+    assert 'test -z "$(git status --porcelain)"' in client_dockerfile
+    assert 'uv run --project "projects/$project" nvflow version' in client_dockerfile
     assert "scripts/materialize_git_snapshot.py" in client_dockerfile
     assert "tar --null --files-from=/tmp/tracked" in client_dockerfile
     for excluded in (
@@ -146,15 +146,12 @@ def test_projects_are_not_root_workspace_members() -> None:
     assert "CA_CERTIFICATES_VERSION" not in client_dockerfile
     assert "Ray/private aiohttp" not in client_dockerfile
     assert "wandb/bin/wandb-core" not in client_dockerfile
-    assert (
-        "COPY --from=builder /opt/nvflow-project-environments /opt/nvflow-project-environments"
-    ) in client_dockerfile
 
     skills_dockerfile = (repo_root / "dockerfiles" / "Dockerfile.nemo-skills").read_text()
     assert "ARG NEMO_SKILLS_COMMIT=bcf059af55c20a89f797724598f9908d126153e6" in skills_dockerfile
     assert "ARG PYTHON_VERSION=3.13.14" in skills_dockerfile
     assert "'ray[default]==2.58.0'" in skills_dockerfile
-    assert "17ae86b64d7f75653351664f5d8c9e466faede00" in skills_dockerfile
+    assert "'nemo-run==0.13.0'" in skills_dockerfile
     assert "RUN rm -rf /usr/local /opt/python" in skills_dockerfile
     managed_install = skills_dockerfile.index('uv python install "${PYTHON_VERSION}"')
     unmarked = skills_dockerfile.index("/EXTERNALLY-MANAGED", managed_install)
@@ -173,10 +170,6 @@ def test_projects_are_not_root_workspace_members() -> None:
         "RUN printf", 1
     )[1]
     assert "leptonai" not in overrides
-    constraints = skills_dockerfile.split("> /tmp/resolution-constraints.txt", 1)[0].rsplit(
-        "printf", 1
-    )[1]
-    assert "'leptonai<0.47'" in constraints
     assert "--constraint /tmp/resolution-constraints.txt" in installer
     assert "apt-get install -y --no-install-recommends g++" in installer
     assert "g++" not in runtime
@@ -524,46 +517,52 @@ def test_nemo_rl_required_config_contracts() -> None:
         assert policy.offload_optimizer_for_refit is True
 
 
-def test_bundled_environment_policy_matches_root_uv_policy() -> None:
+def test_projects_keep_nvflows_pins_and_the_worker_image_nemo_skills_commit() -> None:
     repo_root = Path(__file__).parents[1]
     root = tomllib.loads((repo_root / "pyproject.toml").read_text())
-    policy_root = repo_root / "nvflow" / "project" / "_environment_policy"
-
-    execution = [
-        line
-        for line in (policy_root / "execution.txt").read_text().splitlines()
-        if line and not line.startswith("#")
-    ]
-    overrides = [
-        line
-        for line in (policy_root / "overrides.txt").read_text().splitlines()
-        if line and not line.startswith("#")
-    ]
-    constraints = [
-        line
-        for line in (policy_root / "constraints.txt").read_text().splitlines()
-        if line and not line.startswith("#")
-    ]
-
-    assert root["tool"]["uv"]["required-version"] == (
-        f">={project_environment._MINIMUM_UV_VERSION}"
+    root_uv = root["tool"]["uv"]
+    nemo_run = next(
+        Requirement(value)
+        for value in root["project"]["dependencies"]
+        if Requirement(value).name == "nemo-run"
     )
-    assert {Requirement(value) for value in overrides} == {
-        Requirement(value) for value in root["tool"]["uv"]["override-dependencies"]
+    skills_dockerfile = (repo_root / "dockerfiles" / "Dockerfile.nemo-skills").read_text()
+    projects = {
+        name: tomllib.loads((repo_root / "projects" / name / "pyproject.toml").read_text())
+        for name in ("finance", "hopchain", "starter")
     }
-    assert {Requirement(value) for value in constraints} == {
-        Requirement(value) for value in root["tool"]["uv"].get("constraint-dependencies", [])
-    }
-    assert {Requirement(value) for value in execution} == {
-        Requirement(value) for value in root["project"]["optional-dependencies"]["execution"]
-    }
-    for name in ("execution.txt", "overrides.txt", "constraints.txt"):
-        assert (policy_root / name).read_text().startswith("# Generated from")
-    subprocess.run(
-        [sys.executable, "scripts/check_project_environment_policy.py"],
-        cwd=repo_root,
-        check=True,
-    )
+
+    starter_uv = projects["starter"]["tool"]["uv"]
+    for name, project in projects.items():
+        project_uv = project["tool"]["uv"]
+        # One copy of the settings: uv applies a project's overrides, constraints
+        # and sources only when it installs that project.
+        for key in ("override-dependencies", "constraint-dependencies", "index"):
+            assert project_uv[key] == starter_uv[key], (name, key)
+        assert project_uv["sources"]["torch"] == [
+            {
+                "index": "pytorch-cpu",
+                "marker": (
+                    "(platform_machine == 'x86_64' or platform_machine == 'AMD64' "
+                    "or platform_machine == 'aarch64') and sys_platform != 'darwin'"
+                ),
+            }
+        ]
+        overrides = {Requirement(value) for value in project_uv["override-dependencies"]}
+        assert {Requirement(value) for value in root_uv["override-dependencies"]} <= overrides
+        assert {Requirement(value) for value in root_uv["constraint-dependencies"]} <= {
+            Requirement(value) for value in project_uv["constraint-dependencies"]
+        }
+        # NeMo-Skills requires NeMo-Run from git; the project keeps the release NVFlow pins.
+        assert nemo_run in overrides
+        nemo_skills = next(
+            Requirement(value)
+            for value in project["project"]["dependencies"]
+            if Requirement(value).name == "nemo-skills"
+        )
+        assert nemo_skills.url is not None
+        commit = nemo_skills.url.rsplit("@", 1)[1]
+        assert f"ARG NEMO_SKILLS_COMMIT={commit}" in skills_dockerfile, name
 
 
 def test_root_lock_excludes_project_packages() -> None:
