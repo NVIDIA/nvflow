@@ -21,9 +21,11 @@ from typing import Any
 
 import pytest
 import yaml
-from my_project.stage import GenerateAnswerStage
 
+from nvflow import load_workflow
 from nvflow.execution import PlanningContext, TargetBinding, WorkflowRunner
+
+FIXTURE_PROJECT = Path(__file__).parent / "fixtures" / "projects" / "python_project"
 
 
 def _write_yaml(path: Path, value: dict[str, Any]) -> None:
@@ -100,9 +102,12 @@ def test_runner_resolves_inheritance_and_expands_dynamic_stages(
 
 
 @pytest.mark.requires_nemo_skills
-def test_example_stage_submission_arguments_are_stable(
+def test_deprecated_generation_submission_arguments_are_stable(
     tmp_path: Path,
 ) -> None:
+    stage_class = load_workflow(
+        FIXTURE_PROJECT / "workflows" / "generate.yaml", project_dir=FIXTURE_PROJECT
+    ).resolve_stage_class("generate")
     input_file = tmp_path / "input.jsonl"
     input_file.write_text('{"question":"What is NVFlow?"}\n', encoding="utf-8")
     config = {
@@ -116,7 +121,7 @@ def test_example_stage_submission_arguments_are_stable(
             "server_gpus": 1,
         },
     }
-    execution = GenerateAnswerStage().execution(
+    execution = stage_class().execution(
         PlanningContext(
             stage="generate",
             config=config,

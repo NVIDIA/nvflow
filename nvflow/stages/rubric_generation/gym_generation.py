@@ -35,10 +35,6 @@ if TYPE_CHECKING:
     from nvflow.execution import PlanningContext, StagePlan
 
 CONTRACT_VERSION = 1
-FORMAT_VERIFICATION_CONFIG = (
-    "{{NVFLOW_CODE_ROOT}}/nvflow/integrations/nemo_gym/configs/format_verification.yaml"
-)
-FORMAT_VERIFICATION_AGENT = "sdg_format_verification_simple_agent"
 ROLLOUT_KEYS = frozenset(
     {"models", "num_chunks", "num_samples_in_parallel", "dependent_jobs", "responses_create_params"}
 )
@@ -126,7 +122,11 @@ def plan_model_step(
         plan_run_cmd,
         rekey_tasks,
     )
-    from nvflow.integrations.nemo_gym.generation import plan_gym_generation
+    from nvflow.integrations.nemo_gym.generation import (
+        FORMAT_VERIFICATION_AGENT,
+        FORMAT_VERIFICATION_CONFIG,
+        plan_gym_generation,
+    )
 
     config = context.config
     container = str(config.get("container") or "nemo-gym")

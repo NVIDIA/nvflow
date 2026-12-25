@@ -88,7 +88,7 @@ Declare:
 
 `nvflow plan` fails when any selected stage lacks an exact contract. Use the
 Starter project and its external-project tests as the minimum authoring
-reference. Its example stage still generates through NVFlow's deprecated
-NeMo-Skills API; generate with NeMo Gym instead, as
+reference. Its example stage generates with NeMo Gym through
+`plan_gym_generation`, as
 [Moving generation from NeMo-Skills to NeMo Gym](../guides/moving-generation-to-gym.md)
 describes.

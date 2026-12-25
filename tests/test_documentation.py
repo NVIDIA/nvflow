@@ -436,7 +436,9 @@ def test_project_starter_environment_contract_is_consistent() -> None:
     )
 
     assert nvflow.specifier == SpecifierSet(manifest["requires_nvflow"])
-    assert nvflow.specifier.contains("1.1")
+    # The NeMo Gym stage needs NVFlow from after v1.2.0, including main's builds.
+    assert not nvflow.specifier.contains("1.2.0")
+    assert nvflow.specifier.contains("1.2.1.dev17", prereleases=True)
     assert not nvflow.specifier.contains("2")
     assert manifest["description"] == "Minimal runnable NVFlow project starter"
     assert "workflow_order" not in manifest
@@ -444,10 +446,9 @@ def test_project_starter_environment_contract_is_consistent() -> None:
     assert set(project["tool"]["uv"]) == {
         "override-dependencies",
         "constraint-dependencies",
-        "index",
         "sources",
     }
-    assert set(project["tool"]["uv"]["sources"]) == {"nvflow", "torch"}
+    assert set(project["tool"]["uv"]["sources"]) == {"nvflow"}
     assert (STARTER_ROOT / "uv.lock").is_file()
 
     guide = (PROJECT_ROOT / "docs" / "getting-started" / "creating-a-project.md").read_text(

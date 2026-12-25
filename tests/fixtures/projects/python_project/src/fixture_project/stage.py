@@ -21,3 +21,25 @@ from nvflow.execution import PlanningContext, StageExecution
 class NoopStage(BaseStage):
     def execution(self, context: PlanningContext) -> StageExecution:
         return StageExecution.noop(context.stage, "fixture intentionally has no work")
+
+
+class GenerateStage(BaseStage):
+    """The starter's stage before it moved to NeMo Gym: NVFlow's deprecated generation API."""
+
+    def execution(self, context: PlanningContext) -> StageExecution:
+        from nvflow.execution import plan_generate
+
+        config = dict(context.config)
+        arguments = f"++prompt_config={config['prompt_config']} {config.get('inline_args', '')}"
+        return StageExecution.from_plan(
+            plan_generate(
+                context,
+                arguments,
+                cluster=context.target.cluster,
+                input_file=config["input_file"],
+                output_dir=config["output_dir"],
+                expname=context.expname,
+                run_after=list(context.run_after) or None,
+                **config.get("stage_kwargs", {}),
+            )
+        )

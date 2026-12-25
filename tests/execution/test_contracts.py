@@ -19,6 +19,7 @@ from __future__ import annotations
 import contextlib
 import importlib
 import json
+import shlex
 import sys
 import types
 import warnings
@@ -69,9 +70,9 @@ from nvflow.stages.nemo_rl.grpo import GRPOStage
 from nvflow.stages.nemo_rl.sft import SFTStage
 
 PROJECT_ROOT = Path(__file__).parents[2]
+FIXTURE_PROJECT = PROJECT_ROOT / "tests" / "fixtures" / "projects" / "python_project"
 
 
-@pytest.mark.requires_nemo_skills
 def test_workflow_planner_computes_project_provenance_once(monkeypatch) -> None:
     definition = load_workflow(PROJECT_ROOT / "projects/starter/workflows/generate.yaml")
     context_type = type(definition.project_context)
@@ -743,12 +744,68 @@ def test_launch_plan_to_dict_normalizes_path_parameters() -> None:
     assert payload["stages"][0]["tasks"][0]["parameters"]["path"] == "/workspace/output"
 
 
-@pytest.mark.requires_nemo_skills
-def test_example_generate_stage_uses_explicit_plan_without_capture_or_submission(
+def test_starter_stage_plans_nemo_gym_generation_without_capture(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
     assert not hasattr(GenerateAnswerStage, "execute")
+    monkeypatch.setattr(
+        "nvflow.execution.capture.capture_first_party_execution",
+        lambda *_args, **_kwargs: pytest.fail("planning used capture"),
+    )
+    input_file = tmp_path / "input.jsonl"
+    input_file.write_text("{}\n", encoding="utf-8")
+    config = {
+        "input_file": str(input_file),
+        "output_dir": "/workspace/output",
+        "prompt_config": "/workspace/prompt.yaml",
+        "rollout": {
+            "models": {"policy": {"deployment": "nvflow", "model": "/hf/model", "num_gpus": 1}},
+            "num_chunks": 1,
+        },
+    }
+    context = PlanningContext(
+        stage="generate_answer",
+        config=config,
+        launcher_config=config,
+        target=TargetBinding.resolve("cluster-a"),
+        expname="sdg-simple-generate",
+        run_after=(),
+    )
+
+    stage_plan = plan_stage(GenerateAnswerStage(), context)
+
+    assert stage_plan is not None
+    assert stage_plan.complete is True
+    render, collect, analyze = stage_plan.tasks
+    assert (render.operation, collect.operation, analyze.operation) == (
+        "command",
+        "command_groups",
+        "command_groups",
+    )
+    render_arguments = shlex.split(render.commands[0].command)
+    assert str(input_file) in render_arguments
+    # Every row keeps its reply, and rows that share a prompt stop the render.
+    assert "--fail_on_duplicate_prompts" in render_arguments
+    fields = render_arguments[render_arguments.index("--extra_record_fields") + 1]
+    assert json.loads(fields) == {
+        "verifier": {"type": "regex", "verify_regex": [".*"], "verify_min_matches": 0}
+    }
+    server_command = next(
+        command.command for command in collect.commands if command.container == "vllm"
+    )
+    assert "nvflow.integrations.model_servers.serve" in server_command
+
+
+@pytest.mark.requires_nemo_skills
+def test_deprecated_generation_stage_uses_explicit_plan_without_capture_or_submission(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    stage_class = load_workflow(
+        FIXTURE_PROJECT / "workflows" / "generate.yaml", project_dir=FIXTURE_PROJECT
+    ).resolve_stage_class("generate")
+    assert not hasattr(stage_class, "execute")
     monkeypatch.setattr(
         "nvflow.execution.capture.capture_first_party_execution",
         lambda *_args, **_kwargs: pytest.fail("planning used capture"),
@@ -774,7 +831,7 @@ def test_example_generate_stage_uses_explicit_plan_without_capture_or_submission
         run_after=(),
     )
 
-    stage_plan = plan_stage(GenerateAnswerStage(), context)
+    stage_plan = plan_stage(stage_class(), context)
 
     assert stage_plan is not None
     assert stage_plan.complete is True
@@ -1027,7 +1084,7 @@ def test_workflow_runner_returns_live_submission_receipt(monkeypatch, tmp_path: 
     experiment = types.SimpleNamespace(
         jobs=[
             types.SimpleNamespace(
-                handles=["slurm:///answer_generation-generate_answer/456"],
+                handles=["slurm:///fixture-python-deprecated_generation-generate/456"],
             )
         ],
     )
@@ -1043,7 +1100,9 @@ def test_workflow_runner_returns_live_submission_receipt(monkeypatch, tmp_path: 
     monkeypatch.setattr(sbatch, "apply_sbatch_args_autopatch", lambda: None)
     merge = types.SimpleNamespace(
         jobs=[
-            types.SimpleNamespace(handles=["slurm:///answer_generation-generate_answer-merge/457"])
+            types.SimpleNamespace(
+                handles=["slurm:///fixture-python-deprecated_generation-generate-merge/457"]
+            )
         ],
     )
     monkeypatch.setattr(
@@ -1078,8 +1137,8 @@ def test_workflow_runner_returns_live_submission_receipt(monkeypatch, tmp_path: 
     monkeypatch.setattr(
         "nvflow.cluster.load_target_config", lambda _cluster, **_kwargs: {"executor": "slurm"}
     )
-    config = PROJECT_ROOT / "projects" / "starter" / "workflows" / "generate.yaml"
-    provenance = ProjectResolver().resolve_reference("starter", config).source_provenance()
+    config = FIXTURE_PROJECT / "workflows" / "generate.yaml"
+    provenance = ProjectResolver().resolve(config, project_dir=FIXTURE_PROJECT).source_provenance()
     monkeypatch.setattr(
         "nvflow.project.context.ProjectContext.source_provenance",
         lambda _self, **_kwargs: replace(
@@ -1096,13 +1155,14 @@ def test_workflow_runner_returns_live_submission_receipt(monkeypatch, tmp_path: 
         str(config),
         cluster="cluster-a",
         target_config_path=target,
+        project_dir=str(FIXTURE_PROJECT),
     ).run()
 
     assert receipt.target == "cluster-a"
-    assert receipt.tasks[0].experiment == "answer_generation-generate_answer"
+    assert receipt.tasks[0].experiment == "fixture-python-deprecated_generation-generate"
     assert receipt.experiments[0].scheduler_handles == (
-        "slurm:///answer_generation-generate_answer/456",
-        "slurm:///answer_generation-generate_answer-merge/457",
+        "slurm:///fixture-python-deprecated_generation-generate/456",
+        "slurm:///fixture-python-deprecated_generation-generate-merge/457",
     )
 
 

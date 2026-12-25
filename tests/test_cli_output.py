@@ -220,12 +220,15 @@ def test_show_config_stdout_is_parseable_yaml(
     assert "\x1b[" not in result.stdout
 
 
-@pytest.mark.requires_nemo_skills
 def test_plan_json_keeps_payload_on_stdout_and_live_status_on_stderr(
     target_config: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    filesystem = types.SimpleNamespace(batch_exists=lambda paths: dict.fromkeys(paths, False))
+    filesystem = types.SimpleNamespace(
+        batch_exists=lambda paths: dict.fromkeys(paths, False),
+        batch_completion_matches=lambda probes: [False] * len(probes),
+        is_nonempty_file=lambda _path: False,
+    )
     monkeypatch.setattr(cli, "target_filesystem", lambda _cluster: filesystem)
     monkeypatch.setattr(
         "nvflow.execution.inspection.inspect_declared_outputs",

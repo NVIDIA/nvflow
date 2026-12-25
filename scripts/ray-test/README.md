@@ -24,7 +24,7 @@ them.
   role.
 - The login node and compute nodes reach compute-node ports from 20000 up,
   where each cluster picks free ports for Ray when it starts, and the Skills
-  cluster reaches the vLLM service address.
+  and Gym clusters reach the vLLM service address.
 - An isolated test network: these HTTP endpoints have no authentication, so
   anyone who reaches them can run code in the clusters. Variables whose names
   end in `TOKEN`, `API_KEY`, `SECRET`, `PASSWORD`, or `CREDENTIAL` are withheld
@@ -43,7 +43,7 @@ them.
    ```bash
    export NVFLOW_INSECURE_TEST_ENDPOINT_ACK=I_UNDERSTAND_RAY_JOBS_HAS_NO_AUTH
    uv run python scripts/ray-test/clusters.py start cluster_configs/my_ray.yaml \
-     skills serving --slurm-target cluster_configs/my_cluster.yaml
+     skills gym serving --slurm-target cluster_configs/my_cluster.yaml
    ```
 
    `start` waits until each cluster accepts a test job and answers from this

@@ -55,27 +55,31 @@ every Jobs endpoint, directly or through `ssh_tunnel`.
 
 ### 2. Supply compatible clusters
 
-Starter requires two runtime roles:
+Starter requires two runtime roles and a cluster for NVFlow's controller:
 
-- `nemo-skills`: controller and generation client.
+- `nemo-gym`: renders the prompt, runs the Gym client that collects the reply,
+  and analyzes it.
 - `vllm`: one-GPU model service for `/hf_models/Qwen/Qwen3-4B`.
+- The controller runs on a cluster with the `nemo-skills` image.
 
 Each cluster runs one of the [worker images](../../INSTALL.md#worker-images).
-The roles may share one cluster only if its qualified image
-contains both runtimes. The normal test topology uses a CPU Skills cluster and
-a GPU vLLM cluster, whose model server uses one GPU.
+Roles may share one cluster only if its qualified image contains every runtime
+they need. The normal test topology uses a CPU Skills cluster for the
+controller, a CPU Gym cluster, and a GPU vLLM cluster, whose model server uses
+one GPU.
 
 Before NVFlow starts, the operator must ensure:
 
-- Both Jobs API endpoints are running and the launcher can reach them,
-  directly or through `ssh_tunnel`.
+- Every Jobs API endpoint is running and the launcher can reach it, directly
+  or through `ssh_tunnel`.
 - Required mounts and workload environment variables are provisioned on every
   participating head/worker before Ray starts. NVFlow does not mutate a
   supplied cluster's container mounts or inject Jobs `runtime_env.env_vars`.
-- The Skills/control cluster can reach both controller-facing Jobs endpoints
-  and the service address advertised by the vLLM cluster.
-- `/shared/nvflow` is mounted read/write at the same absolute path on both
-  clusters and on the launcher or its `ssh_tunnel` host.
+- The Skills/control cluster can reach every controller-facing Jobs endpoint,
+  and it and the Gym cluster can reach the service address advertised by the
+  vLLM cluster.
+- `/shared/nvflow` is mounted read/write at the same absolute path on every
+  cluster and on the launcher or its `ssh_tunnel` host.
 - `/workspace/outputs` is shared between workload clusters.
 - `/hf_models/Qwen/Qwen3-4B` is visible on the vLLM cluster.
 - Every head and worker exports `NVFLOW_IMAGE_ID`, set to exactly the
@@ -113,6 +117,13 @@ ray:
       expected_python: "3.13.14"
       expected_ray: "2.58.0"
 
+    gym:
+      jobs_url: ${oc.env:RAY_GYM_JOBS_URL}
+      credential_env: RAY_GYM_TOKEN
+      expected_image: nvflow-nemo-gym:12dc756
+      expected_python: "3.13.14"
+      expected_ray: "2.58.0"
+
     serving:
       jobs_url: ${oc.env:RAY_VLLM_JOBS_URL}
       credential_env: RAY_VLLM_TOKEN
@@ -123,6 +134,7 @@ ray:
 
   routes:
     nemo-skills: skills
+    nemo-gym: gym
     vllm: serving
 ```
 
@@ -148,10 +160,12 @@ Use HTTPS production endpoints:
 
 ```bash
 export RAY_SKILLS_JOBS_URL=https://skills-head.example
+export RAY_GYM_JOBS_URL=https://gym-head.example
 export RAY_VLLM_JOBS_URL=https://vllm-head.example
 
 # Every variable named by a credential_env; NVFlow refuses to connect without it:
 export RAY_SKILLS_TOKEN=...
+export RAY_GYM_TOKEN=...
 export RAY_VLLM_TOKEN=...
 ```
 
@@ -172,7 +186,7 @@ cluster.
 
 ```bash
 # 1. Load the target and check its routes; a static plan contacts no cluster
-uv run --project projects/starter nvflow plan --workflow starter:generate --cluster starter_ray
+uv run nvflow plan --workflow starter:generate --cluster starter_ray
 
 # 2. Reach every Jobs endpoint
 uv run nvflow status --cluster starter_ray
@@ -245,12 +259,13 @@ servers write `server_<task>_<job-id>_ray.log`, NeMo-RL drivers write
 `ray-<job-id>-job.log`, and other steps write `main_<task>_<job-id>_ray.log`.
 Steps without a log directory write under `<run-id>/logs/` above.
 
-A successful Starter run writes one generated row and its completion marker.
-Check them from a host that mounts `/workspace`:
+A successful Starter run writes one reply and the analysis job's completion
+record. Check them from a host that mounts `/workspace`:
 
 ```bash
-test -f /workspace/outputs/starter/generate-answer/output-rs0.jsonl.done
-test "$(wc -l < /workspace/outputs/starter/generate-answer/output-rs0.jsonl)" -eq 1
+analysis=/workspace/outputs/starter/generate-answer/jobs/job-1-analyze-rollouts
+test -f "$analysis/completion.json"
+test "$(wc -l < "$analysis/outputs/rollouts.jsonl")" -eq 1
 ```
 
 ### Clean up

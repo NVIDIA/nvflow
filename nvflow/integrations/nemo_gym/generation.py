@@ -48,6 +48,10 @@ _MODEL_SETTINGS = (
     "vllm_extra",
 )
 ENRICH_MODULE_EVALUATE = "nvflow.stages.sdg.document_grounded.enrich_rollouts_evaluate"
+FORMAT_VERIFICATION_CONFIG = (
+    "{{NVFLOW_CODE_ROOT}}/nvflow/integrations/nemo_gym/configs/format_verification.yaml"
+)
+FORMAT_VERIFICATION_AGENT = "sdg_format_verification_simple_agent"
 
 
 def _target_has_nonempty_file(
