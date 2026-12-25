@@ -501,7 +501,9 @@ def _submit_pipeline(
                 raise ValueError(
                     f"Slurm task {task.task_id!r} has no resources for group {group_name!r}"
                 )
-            sbatch_kwargs: dict[str, Any] = {}
+            # Keep the worker's scheduler options when a colocated service
+            # turns a plain command into a job of command groups.
+            sbatch_kwargs = dict(task.parameters.get("sbatch_kwargs") or {})
             if resource.exclusive is not None:
                 sbatch_kwargs["exclusive"] = resource.exclusive
             if condition != "after_success":

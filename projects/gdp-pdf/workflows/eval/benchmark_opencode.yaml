@@ -1,0 +1,175 @@
+# GDP.pdf evaluation with tools: the model works as an OpenCode agent in a sandbox that holds the task's PDF
+# at /workspace/document.pdf. It can read the file, render pages and run Python, and its final message is
+# the answer. Six answers per task; the judge and the report are those of eval/benchmark.yaml.
+#
+#   uv run nvflow run --all --workflow gdp-pdf:eval/benchmark_opencode --cluster my_cluster
+#
+#   eval_model      checkpoint to evaluate, as the job sees it
+#   run_dir         output folder of this evaluation
+#   sandbox_image   the sandbox image, built from NeMo Gym's resources_servers/gdp_pdf/Dockerfile
+#   apptainer       the Apptainer program the sandboxes are started with, as the job sees it
+#
+# Your own paths: write `private_<name>.yaml` beside this file (files named private_* are not tracked)
+# with `_base_: benchmark_opencode.yaml` and the keys you change, and run `--workflow gdp-pdf:eval/private_<name>`.
+#
+# This form needs a `nemo-gym` image built from NeMo Gym newer than v0.7.0 (see docs/eval.md for the commit
+# and the mount of the benchmark folder). Read "Sandbox isolation" there before running it: an Apptainer
+# sandbox is not cut off from the network by NeMo Gym.
+
+workflow:
+  name: gdp-pdf-eval-opencode
+  type: evaluation
+  description: "Evaluate a checkpoint on GDP.pdf as an OpenCode agent with the PDF in a sandbox"
+
+cluster: my_cluster
+
+eval_model: /hf_models/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16
+run_dir: /workspace/outputs/gdp-pdf/eval/nemotron-3.5-super-vl-opencode
+benchmark_dir: /workspace/outputs/gdp-pdf/benchmark
+tasks: ${benchmark_dir}/gdp_pdf_opencode/eval.jsonl
+answers_per_task: 6
+# null evaluates every task; a number takes the first tasks only (the smoke uses it).
+max_tasks: null
+gym_path: /opt/nemo-gym
+gym_install: export PATH=/opt/nemo_gym_venv/bin:$PATH
+
+sandbox_image: gdp-pdf-tools
+apptainer: apptainer
+# true: run without NeMo Gym's own network isolation, which an Apptainer sandbox does not have; your cluster
+# must then keep the sandbox off the network itself.
+allow_unisolated_sandbox: true
+
+# Per model call. The agent stops after `agent_steps` steps.
+context_tokens: 131072
+agent_steps: 40
+sampling:
+  temperature: 0.6
+  top_p: 1.0
+  max_output_tokens: 32768
+
+judge:
+  deployment: external
+  model_type: openai_model
+  model: openai/openai/gpt-5.6-luna
+  base_url: https://inference-api.nvidia.com/v1
+  api_key_env: NVIDIA_API_KEY
+
+policy:
+  deployment: nvflow
+  model: ${eval_model}
+  # vLLM 0.32.0 or newer: older releases drop the checkpoint's final vision LayerNorm without an error.
+  container: vllm
+  num_gpus: 4
+  server_nodes: 1
+  gym_model:
+    uses_reasoning_parser: true
+    chat_template_kwargs:
+      enable_thinking: true
+    vllm_serve_kwargs:
+      trust_remote_code: true
+      dtype: bfloat16
+      tensor_parallel_size: 4
+      max_model_len: ${context_tokens}
+      gpu_memory_utilization: 0.8
+      limit_mm_per_prompt:
+        image: 200
+      max_num_seqs: 32
+      reasoning_parser: nemotron_v3
+      # Explicit: before vLLM 0.34.0 the default falls back to bfloat16 for this model.
+      mamba_ssm_cache_dtype: float32
+      enable_auto_tool_choice: true
+      tool_call_parser: qwen3_coder
+      enable_chunked_prefill: true
+      seed: 1
+
+pipeline_stages:
+  - eval_data
+  - generate
+
+stages:
+  eval_data:
+    description: "Download the benchmark and its PDFs"
+    uses: nemo_gym.prepare_benchmark
+    contract_version: 1
+    benchmarks:
+      - benchmark: gdp_pdf/opencode
+        prepared_file: benchmarks/gdp_pdf/data/gdp_pdf_opencode.jsonl
+        prompt_config: null
+        output_file: gdp_pdf_opencode/eval.jsonl
+        overrides:
+          - +gdp_pdf_sandbox_image=${sandbox_image}
+    output_dir: ${benchmark_dir}
+    container: nemo-gym
+    gym_path: ${gym_path}
+    installation_command: ${gym_install}
+    num_gpus: 0
+
+  generate:
+    description: "Collect and grade the agent's answers, then write the scores"
+    uses: nemo_gym.collect
+    contract_version: 1
+    container: nemo-gym
+    installation_command: ${gym_install}
+    output_dir: ${run_dir}/generation
+    dependencies: [eval_data]
+    time: "08:00:00"
+    environments:
+      gdp_pdf:
+        input_data: ${tasks}
+        config_paths: [resources_servers/gdp_pdf/configs/opencode.yaml]
+        agent_name: gdp_pdf_opencode
+        models:
+          judge: ${judge}
+        gym:
+          model_endpoint_readiness_timeout_seconds: 1800
+          gdp_pdf_sandbox_image: ${sandbox_image}
+          gdp_pdf_sandbox:
+            resources_servers:
+              gdp_pdf:
+                allow_unisolated_sandbox: ${allow_unisolated_sandbox}
+                judge_chat_create_params:
+                  messages: []
+                  reasoning_effort: medium
+                  max_tokens: null
+                  max_completion_tokens: 16384
+                judge_endpoint_max_concurrency: 128
+          gdp_pdf_opencode:
+            responses_api_agents:
+              opencode_agent:
+                context_window: ${context_tokens}
+                max_output_tokens: ${sampling.max_output_tokens}
+                opencode_config:
+                  agent:
+                    build:
+                      steps: ${agent_steps}
+          # The sandbox of a session: an Apptainer container without the host's files or environment.
+          sandbox:
+            apptainer:
+              bin_path: ${apptainer}
+              create:
+                mount_point: /workspace
+                apply_resource_limits: false
+                extra_start_args:
+                  - --userns
+                  - --containall
+                  - --cleanenv
+                  - --no-mount
+                  - hostfs,bind-paths,cwd,tmp
+                  - --writable-tmpfs
+              exec:
+                fakeroot_for_root: false
+                extra_exec_args:
+                  - --cleanenv
+    rollout:
+      max_num_samples: ${max_tasks}
+      num_repeats: ${answers_per_task}
+      num_chunks: 4
+      dependent_jobs: 0
+      num_samples_in_parallel: 32
+      responses_create_params: ${sampling}
+      models:
+        policy: ${policy}
+    extensions:
+      report:
+        contract_version: 1
+        module: nvgdp_pdf.eval_report

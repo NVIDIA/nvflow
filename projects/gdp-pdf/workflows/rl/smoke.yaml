@@ -1,0 +1,55 @@
+# Short check of the one-turn RL run: 2 updates of 16 tasks x 2 answers on 40 GPUs, a save after each, in
+# one job. It exercises the training file, the rollout servers with full-length documents, the judge, two
+# optimizer steps and a save; its rewards mean nothing. See docs/rl.md for what it must prove before a full
+# run.
+#
+#   uv run nvflow run --all --workflow gdp-pdf:rl/smoke --cluster my_cluster
+#
+# Name your tasks as `task_file` (default: the selection of `sdg/full`).
+#
+# Any number of tasks will do: with fewer than 16, an update holds some of them more than once. Include
+# tasks on documents that fill the context: only they show that a full-length prompt fits on the training
+# GPUs (docs/smokes.md).
+_base_: grpo.yaml
+
+workflow:
+  name: gdp-pdf-rl-smoke
+  type: training
+  description: "Smoke test of GRPO on generated tasks: 2 updates, 16 tasks x 2 answers"
+
+run_dir: /workspace/outputs/gdp-pdf/smoke/rl
+
+# 2 updates x 16 tasks, plus the 48 that may be out for answers.
+task_draws: 80
+
+# 32 GPUs train (one copy of the model, the layout of the full run) and 8 serve the rollouts.
+total_gpus: 40
+rollout_gpus: 8
+dependent_jobs: 0
+
+stages:
+  train:
+    overrides:
+      grpo:
+        max_num_steps: 2
+        num_prompts_per_step: 16
+        num_generations_per_prompt: 2
+      # 3 updates' worth of tasks may be out for answers or waiting, as in the full run (3 x 16).
+      async_rl:
+        max_inflight_prompts: 48
+        max_buffered_rollouts: 48
+      data_plane:
+        simple:
+          num_storage_units: 48
+      policy:
+        train_global_batch_size: 32
+        megatron_cfg:
+          train_iters: 2
+        generation:
+          # Shorter answers than the full run's 32,768 tokens, to keep the check short.
+          max_new_tokens: 8192
+      checkpointing:
+        save_period: 1
+        keep_top_k: 1
+        ft_save_period: 1
+        ft_keep_latest_k: 1

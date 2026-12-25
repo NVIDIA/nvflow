@@ -161,7 +161,11 @@ def _submit(
         # Pipeline jobs get scheduler handles from 2000 on, apart from add_task jobs.
         exp.jobs.append(types.SimpleNamespace(id="nemo-run", handle="", first_handle=2000))
         # The fake experiments_jobs below hands back experiment names as their jobs.
-        record("add_slurm_job", groups[0].name, {**kwargs, "run_after": after_jobs or []})
+        record(
+            "add_slurm_job",
+            groups[0].name,
+            {**kwargs, "groups": groups, "run_after": after_jobs or []},
+        )
         return str(groups[0].name)
 
     @contextlib.contextmanager
@@ -225,6 +229,24 @@ def _submit(
         ),
     )
     return calls
+
+
+def test_colocated_author_preserves_worker_options_and_spans_only_the_server(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _submit("projects/gdp-pdf/workflows/sdg/full.yaml", tmp_path, monkeypatch)
+    assert not any(call["via"] in {"run_cmd", "generate"} for call in calls)
+    [group] = [
+        call["kwargs"]["groups"][0]
+        for call in calls
+        if call["via"] == "add_slurm_job" and "sweeps" in call["name"]
+    ]
+    assert group.sbatch_kwargs == {"cpus_per_task": 8, "exclusive": True}
+    assert (group.nodes, group.gpus_per_node) == (2, 8)
+    service, worker = group.steps
+    assert service.spans_group and not worker.spans_group
+    assert "--distributed-executor-backend mp" in service.command
+    assert "ray start" not in service.command
 
 
 @pytest.mark.parametrize(

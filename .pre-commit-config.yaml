@@ -6,6 +6,8 @@ repos:
     rev: v4.5.0
     hooks:
       - id: trailing-whitespace
+        # Context lines of a patch end in a space; stripping it breaks the patch.
+        exclude: '\.patch$'
       - id: end-of-file-fixer
       - id: check-yaml
       - id: check-added-large-files

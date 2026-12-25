@@ -20,6 +20,7 @@ import json
 import shlex
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -221,6 +222,46 @@ def test_judge_binding_is_noop_for_resource_without_judge_model(
 
     assert not binding.has_judge_model_server
     assert yaml.safe_load(overlay.read_text()) == {}
+
+
+def test_ungraded_discovery_resolves_provider_judge_before_policy_overlay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from omegaconf import OmegaConf
+
+    class ParserConfig(SimpleNamespace):
+        NO_MODEL_GLOBAL_CONFIG_DICT: dict = {
+            "policy_model": {"responses_api_models": {"dummy_model": {}}}
+        }
+
+    class Parser:
+        def parse(self, config):
+            initial = config.initial_global_config_dict
+            provider = _resolved_config()
+            resources = provider["finance_sec_search_resources_server"]["resources_servers"]
+            judge = resources["finance_sec_search"]["judge_model_server"]
+            judge["name"] = "judge_model"
+            assert "dummy_model" in initial[judge["name"]].responses_api_models
+            return OmegaConf.merge(initial, provider)
+
+    gym_config = SimpleNamespace(
+        GlobalConfigDictParser=Parser, GlobalConfigDictParserConfig=ParserConfig
+    )
+    monkeypatch.setitem(sys.modules, "nemo_gym.global_config", gym_config)
+    overlay = tmp_path / "overlay.yaml"
+    materialize_runtime_binding(
+        {
+            "config_paths": ["provider.yaml"],
+            "agent_name": "finance_agent",
+            "output_config": str(overlay),
+            "output_binding": str(tmp_path / "binding.json"),
+            "judge_model_name": "policy_model",
+        }
+    )
+    generated = yaml.safe_load(overlay.read_text())
+    assert "judge_model" not in generated
+    resources = generated["finance_sec_search_resources_server"]["resources_servers"]
+    assert resources["finance_sec_search"]["judge_model_server"]["name"] == "policy_model"
 
 
 def test_rendered_resolver_is_worker_only_and_shell_safe(tmp_path: Path) -> None:

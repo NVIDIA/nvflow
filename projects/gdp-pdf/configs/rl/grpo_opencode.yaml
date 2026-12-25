@@ -1,0 +1,102 @@
+# NeMo-RL configuration of rl/grpo_opencode.yaml: GRPO on generated tasks with the model working as an
+# OpenCode agent in a sandbox that holds the task's PDF. It is grpo.yaml with the environment replaced
+# and the lengths of an agent session; the trainer, optimizer, reward and judge are unchanged. It is read by
+# NeMo-RL's examples/nemo_gym/run_grpo_nemo_gym.py inside the trainer image (docs/rl.md).
+#
+# The workflow replaces the values marked [workflow] on the command line.
+defaults: grpo.yaml
+
+grpo:
+  # This entry point has its own rollout loop: rollouts and updates overlap, and the rollout servers take
+  # new weights without a restart. The `async_rl` section of grpo.yaml is not read.
+  async_grpo:
+    enabled: true
+    in_flight_weight_updates: true
+
+data_plane: null
+
+policy:
+  # A session's longest model call is what the trainer sees: at most 131,072 tokens, of which the model may
+  # write 32,768.
+  max_total_sequence_length: 131072
+  generation:
+    max_new_tokens: 32768
+    vllm_cfg:
+      http_server_serving_chat_kwargs:
+        reasoning_parser: nemotron_v3
+        tool_parser: qwen3_coder
+    vllm_kwargs:
+      # Pages the agent renders with its tools come back as images.
+      limit_mm_per_prompt:
+        image: 1024
+
+data:
+  max_input_seq_length: 98304
+
+env:
+  nemo_gym:
+    # The one-turn agent of grpo.yaml is not started.
+    gdp_pdf_simple_agent: null
+    gdp_pdf_simple_environment_server: null
+    config_paths:
+      - responses_api_models/vllm_model/configs/vllm_model_for_training.yaml
+      - resources_servers/gdp_pdf/configs/opencode.yaml
+    policy_max_input_tokens: 98304
+    # OpenCode returns text, not token ids. NeMo Gym records the tokens of every model call of a session
+    # and gives them to the trainer with the session's result. [workflow] sets `dir`.
+    token_id_capture:
+      enabled: true
+      delta_records: true
+    policy_model:
+      responses_api_models:
+        vllm_model:
+          # The model's reasoning stays in the conversation between tool calls.
+          reasoning_field: reasoning
+          uses_interleaved_reasoning: true
+          # An image a tool returns (a rendered page) is shown to the model.
+          inline_tool_output_images: true
+          supply_prefix_token_ids: true
+          propagate_context_overflow_errors: false
+          # Every model call of a session is sampled like a one-turn answer.
+          sampling_overrides:
+            temperature: ${policy.generation.temperature}
+            top_p: ${policy.generation.top_p}
+            max_tokens: ${policy.generation.max_new_tokens}
+    # [workflow] sets gdp_pdf_sandbox_image and the documents folder.
+    gdp_pdf_sandbox:
+      # The reward and judge settings of `gdp_pdf` in grpo.yaml apply to the sandbox server as well.
+      _delete_key: _inherit_from
+      _copy: gdp_pdf
+      resources_servers:
+        gdp_pdf:
+          judge_endpoint_max_concurrency: 128
+    gdp_pdf_opencode:
+      responses_api_agents:
+        opencode_agent:
+          system_prompt: null
+          token_id_capture: true
+          context_window: ${policy.max_total_sequence_length}
+          max_output_tokens: ${policy.generation.max_new_tokens}
+          # The agent is asked for its answer after 40 steps. [workflow] sets how many sessions run at once.
+          opencode_config:
+            agent:
+              build:
+                steps: 40
+    # The sandbox of a session: an Apptainer container without the host's files or environment.
+    sandbox:
+      apptainer:
+        bin_path: apptainer # [workflow]
+        create:
+          mount_point: /workspace
+          apply_resource_limits: false
+          extra_start_args:
+            - --userns
+            - --containall
+            - --cleanenv
+            - --no-mount
+            - hostfs,bind-paths,cwd,tmp
+            - --writable-tmpfs
+        exec:
+          fakeroot_for_root: false
+          extra_exec_args:
+            - --cleanenv
