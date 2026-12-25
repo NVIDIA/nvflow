@@ -35,11 +35,18 @@ from typing import TYPE_CHECKING, Any
 
 from omegaconf import OmegaConf
 
+from nvflow.core.vllm_multi_node import MP_NODE_ARGS, VLLM_LAUNCHER, backend_in_args
 from nvflow.execution import ArtifactDeclaration, PlannedExecutionStage, declare_task_outputs
 from nvflow.execution.commands import build_python_cmd
+from nvflow.integrations.model_servers.health import (
+    HEALTH_CHECK_CURL,
+    HEALTH_CHECK_STARTUP_POLL_SECONDS,
+    JUDGE_STARTUP_LIMIT_SECONDS,
+)
+from nvflow.integrations.model_servers.spec import ModelServer
 
 if TYPE_CHECKING:
-    from nvflow.execution import PlanningContext, StagePlan
+    from nvflow.execution import PlanningContext, StagePlan, TaskPlan
 
 REQUIRED = ("worker", "output_dir")
 SERVER_KEYS = {"model", "gpus", "nodes", "args", "container", "partition"}
@@ -60,7 +67,7 @@ class WorkerStage(PlannedExecutionStage):
     Options: `worker` (module), `arguments` (a mapping passed as `--name value`; a mapping or list value is
     passed as JSON), `output_dir`, `shards` (when set, that many jobs: each gets `--shard <i> --shards <n>`
     and its own folder `<output_dir>/shard-<i>`), `setup` (a shell command run first, such as an export),
-    `container` (default nemo-skills), `cpus_per_task`, `memory`, `time`.
+    `container` (default nemo-gym), `cpus_per_task`, `memory`, `time`, `qos`.
 
     A job that is submitted again must find its finished work: the worker skips what it has already written.
     """
@@ -85,6 +92,10 @@ class WorkerStage(PlannedExecutionStage):
         }
         command = build_python_cmd(str(config["worker"]), **flags)
         setup = str(config.get("setup") or "").strip()
+        if config.get("container", "nemo-gym") == "nemo-gym":
+            # Enroot need not preserve the image's PATH. A stage's own setup can
+            # still select a more specific environment (e.g. the PDF renderer).
+            setup = " && ".join(filter(None, ["export PATH=/opt/nemo_gym_venv/bin:$PATH", setup]))
         return f"{setup} && {command}" if setup else command
 
     def parameters(self, context: PlanningContext) -> dict[str, Any]:
@@ -96,12 +107,13 @@ class WorkerStage(PlannedExecutionStage):
                 ("cpus_per_task", "cpus_per_task"),
                 ("mem", "memory"),
                 ("time", "time"),
+                ("qos", "qos"),
             )
             if config.get(name)
         }
         return {
             "cluster": context.target.cluster,
-            "container": str(config.get("container") or "nemo-skills"),
+            "container": str(config.get("container") or "nemo-gym"),
             "log_dir": f"{output_dir}/logs",
             "output_dir": output_dir,
             "expname": context.expname,
@@ -149,23 +161,72 @@ class ServedWorkerStage(WorkerStage):
         if unknown:
             raise ValueError(f"Unknown 'server' options: {', '.join(unknown)}")
 
-    def parameters(self, context: PlanningContext) -> dict[str, Any]:
-        parameters = super().parameters(context)
-        server = dict(context.config["server"])
-        parameters.update(
-            model=str(server["model"]),
-            server_type="vllm",
-            server_gpus=int(server["gpus"]),
-            server_nodes=int(server.get("nodes") or 1),
-            server_args=str(server.get("args") or ""),
-            get_random_port=False,
-            exclusive=True,
+    def plan(self, context: PlanningContext) -> StagePlan:
+        workers = super().plan(context)
+        server = plain(context.config["server"])
+        nodes = int(server.get("nodes") or 1)
+        args = str(server.get("args") or "")
+        mp = nodes > 1 and backend_in_args(args) == "mp"
+        # As in Gym, the MP launcher runs once per node, not under a Ray head.
+        model = ModelServer(
+            server_type="generic" if mp else "vllm",
+            server_entrypoint=VLLM_LAUNCHER if mp else None,
+            model_path=shlex.quote(str(server["model"])),
+            num_gpus=int(server["gpus"]),
+            num_nodes=nodes,
+            server_args=f"{args} {MP_NODE_ARGS}" if mp else args,
+            port=5000,
         )
-        if server.get("container"):
-            parameters["server_container"] = str(server["container"])
-        if server.get("partition"):
-            parameters["partition"] = str(server["partition"])
-        return parameters
+        return replace(
+            workers,
+            tasks=tuple(self._with_server(task, server, model) for task in workers.tasks),
+        )
+
+    @staticmethod
+    def _with_server(task: TaskPlan, server: dict[str, Any], model: ModelServer) -> TaskPlan:
+        from nvflow.execution import CommandPlan, ResourceRequest
+
+        [worker] = task.commands
+        image = str(server.get("container") or "vllm")
+        health = f"http://{model.hostname_ref()}:{model.port}/health"
+        wait = (
+            f"deadline=$((SECONDS + {JUDGE_STARTUP_LIMIT_SECONDS}))\n"
+            f'until {HEALTH_CHECK_CURL} "{health}" >/dev/null; do\n'
+            '  if (( SECONDS >= deadline )); then echo "vLLM startup timed out" >&2; exit 1; fi\n'
+            f"  sleep {HEALTH_CHECK_STARTUP_POLL_SECONDS}\n"
+            "done"
+        )
+        # The service spans the allocation; only the first node runs the worker.
+        return replace(
+            task,
+            operation="command_groups",
+            commands=(
+                CommandPlan(
+                    command=model.inline,
+                    container=image,
+                    runtime_role=image,
+                    role="vllm",
+                    group=task.name,
+                    kind="service",
+                    readiness=health,
+                ),
+                replace(worker, group=task.name, command=f"{wait}\n{worker.command}"),
+            ),
+            resources=(
+                ResourceRequest(
+                    role=task.name,
+                    nodes=model.num_nodes,
+                    gpus_per_node=model.num_gpus,
+                    partition=server.get("partition"),
+                    exclusive=True,
+                ),
+            ),
+            parameters={
+                "experiment_name": task.name,
+                "group_log_dirs": {task.name: task.parameters["log_dir"]},
+                "sbatch_kwargs": task.parameters["sbatch_kwargs"],
+            },
+        )
 
 
 ENTRYPOINT = "examples/run_grpo_single_controller.py"

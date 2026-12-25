@@ -70,8 +70,8 @@ author_tensor_parallel: 8
 author_pipeline_parallel: 2
 author_context: 524288
 # The image that serves the author model, when it is not your cluster config's `vllm`: an image path.
-# Kimi K3.1 Pro needs vLLM's build for it (vllm/vllm-openai:kimi-k31). A server on more than one node is
-# started through Ray, so the image must also have Ray installed (docs/sdg.md, "Images").
+# Kimi K3.1 Pro needs vLLM's build for it (vllm/vllm-openai:kimi-k31). Use native multi-node
+# multiprocessing so the image does not need Ray (docs/sdg.md, "Images").
 author_image: null
 # Jobs per author-model stage (sweeps, author, mine); each serves the author model on its own nodes. A run
 # folder keeps the number it was started with.
@@ -104,6 +104,7 @@ author_server:
   container: ${author_image}
   args: >-
     --served-model-name author
+    --distributed-executor-backend mp
     --trust-remote-code
     --tensor-parallel-size ${author_tensor_parallel}
     --pipeline-parallel-size ${author_pipeline_parallel}

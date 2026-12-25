@@ -62,7 +62,7 @@ of task generation writes the answers such a step trains on.
 | PDFs | none are shipped; list yours for `documents/prepare` |
 | Model weights | `nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16` (student) and `moonshotai/Kimi-K3.1-Pro` (author and teacher), from Hugging Face |
 | Endpoint key | the checker and the judge are hosted models; set `NVIDIA_API_KEY` in your cluster config, or point the roles at another OpenAI-compatible endpoint |
-| Images | NVFlow's worker images under their standard names (`nemo-skills`, `nemo-gym`, `vllm`, `nemo-rl`); the student needs vLLM 0.32.0 or newer. For RL, `nemo-rl` must be the trainer image built from `dockerfiles/Dockerfile.nemo-rl` (public NeMo-RL 0.8.0 plus two patches of this project). Each guide names its images. |
+| Images | NVFlow's worker images under their standard names (`nemo-gym`, `vllm`, `nemo-rl`); the student needs vLLM 0.32.0 or newer. For RL, `nemo-rl` must be the trainer image built from `dockerfiles/Dockerfile.nemo-rl` (public NeMo-RL 0.8.0 plus two patches of this project). Each guide names its images. |
 
 ## Layout
 

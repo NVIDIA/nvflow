@@ -44,8 +44,7 @@ COLLECTIONS = {
     "profile": ("verify", "tasks.jsonl", "grade", "student"),
     "probe": ("confirm", "rows.jsonl", "score", "probe"),
 }
-# Planning a collection stage imports NeMo-Skills, so the plans of the workflows that have one are tested
-# where it is installed. The smoke has none: its plan is tested everywhere.
+# Exercise the native collection plans in the NeMo-Run lane, including the lean launcher.
 FULL = [pytest.param(name, marks=pytest.mark.requires_nemo) for name in ("full", "simple")]
 
 
@@ -122,7 +121,15 @@ def test_planned_jobs_end_with_the_completion_file_their_worker_writes(
                 assert sorted(upstream) == sorted(job for job in stage_of if stage_of[job] == stage)
         if not is_worker(options):
             continue
-        [command] = task.commands
+        [command] = [cmd for cmd in task.commands if cmd.kind == "command"]
+        if options["uses"] == WORKER_STAGES[1]:
+            assert task.operation == "command_groups"
+            [service] = [cmd for cmd in task.commands if cmd.kind == "service"]
+            assert "--distributed-executor-backend mp" in service.command
+            assert "ray start" not in service.command
+            assert service.readiness in command.command
+        else:
+            assert task.operation == "command"
         words = shlex.split(command.command.rsplit(" && ", 1)[-1])
         assert words[:3] == ["python3", "-m", "nvgdp_pdf.sdg.worker"]
         arguments = words[3:]
@@ -136,7 +143,8 @@ def test_planned_jobs_end_with_the_completion_file_their_worker_writes(
         assert [(output.name, output.path) for output in task.outputs] == [
             ("completion", f"{folder}/completion.json")
         ], task.task_id
-        assert task.parameters["log_dir"] == f"{folder}/logs"
+        logs = task.parameters.get("log_dir") or task.parameters["group_log_dirs"][task.name]
+        assert logs == f"{folder}/logs"
         told.append((task.stage, seen[-1].get("shard")))
     # Each shard's worker is told its own share of the stage's work; the other stages run as one job.
     expected = []

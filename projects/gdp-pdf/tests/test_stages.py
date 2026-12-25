@@ -60,11 +60,12 @@ def test_worker_stage_plans_one_cpu_job_that_ends_with_its_completion_file():
     [task] = WorkerStage().plan(context(WORKER)).tasks
     [command] = task.commands
     # A mapping-valued argument reaches the worker as one JSON word, whatever it holds.
-    words = shlex.split(command.command)
+    words = shlex.split(command.command.rsplit(" && ", 1)[-1])
     assert words[:6] == ["python3", "-m", "nvgdp_pdf.sdg.worker", "--operation", "verify", "--run"]
     assert words[6] == json.dumps(RUN, sort_keys=True) and len(words) == 7
     assert json.loads(words[6]) == RUN
-    assert command.container == "nemo-skills" and task.name == "sdg-full-verify"
+    assert command.container == "nemo-gym" and task.name == "sdg-full-verify"
+    assert "export PATH=/opt/nemo_gym_venv/bin:" in command.command
     assert task.task_id == "work.0"
     assert [(output.name, output.path) for output in task.outputs] == [
         ("completion", "/r/run/verify/completion.json")
@@ -77,8 +78,9 @@ def test_worker_stage_plans_one_cpu_job_that_ends_with_its_completion_file():
     }
     assert task.resources[0].gpus_per_node == 0 and "model" not in task.parameters
     # Another image is an option of the stage.
-    [task] = WorkerStage().plan(context({**WORKER, "container": "nemo-gym"})).tasks
-    assert task.commands[0].container == "nemo-gym"
+    [task] = WorkerStage().plan(context({**WORKER, "container": "custom"})).tasks
+    assert task.commands[0].container == "custom"
+    assert "nemo_gym_venv" not in task.commands[0].command
     for missing in ("worker", "output_dir"):
         with pytest.raises(ValueError, match=missing):
             WorkerStage().validate_config({k: v for k, v in WORKER.items() if k != missing})
@@ -101,16 +103,23 @@ def test_worker_stage_needs_the_worker_s_arguments_as_a_mapping():
 
 def test_served_worker_stage_starts_a_model_server_on_the_jobs_own_gpus():
     [task] = ServedWorkerStage().plan(context({**WORKER, "server": SERVER})).tasks
-    parameters = task.parameters
-    assert parameters["model"] == "/hf_models/author" and parameters["server_type"] == "vllm"
-    assert (parameters["server_gpus"], parameters["server_nodes"]) == (8, 2)
-    assert parameters["server_args"] == "--served-model-name author --tensor-parallel-size 8"
-    # The worker's runtimes call port 5000 of the job's first node.
-    assert parameters["get_random_port"] is False and task.resources[0].exclusive is True
-    assert "server_container" not in parameters and "partition" not in parameters
+    assert task.operation == "command_groups"
+    service, worker = task.commands
+    [resource] = task.resources
+    assert service.kind == "service" and service.container == "vllm"
+    assert worker.kind == "command" and worker.container == "nemo-gym"
+    assert service.group == worker.group == resource.role == task.name
+    assert (resource.gpus_per_node, resource.nodes) == (8, 2)
+    assert resource.exclusive and resource.partition is None
+    assert "--model /hf_models/author" in service.command
+    assert SERVER["args"] in service.command and "ray start" in service.command
+    assert "--port 5000" in service.command
+    assert service.readiness.endswith(":5000/health")
+    assert worker.command.index(service.readiness) < worker.command.index("nvgdp_pdf.sdg.worker")
+    assert task.parameters["sbatch_kwargs"]["time"] == WORKER["time"]
     placed = {**SERVER, "container": "/images/vllm.sqsh", "partition": "gpu"}
     [task] = ServedWorkerStage().plan(context({**WORKER, "server": placed})).tasks
-    assert task.parameters["server_container"] == "/images/vllm.sqsh"
+    assert task.commands[0].container == "/images/vllm.sqsh"
     assert task.resources[0].partition == "gpu"
     with pytest.raises(ValueError, match="'model' and 'gpus'"):
         ServedWorkerStage().validate_config({**WORKER, "server": {"model": "/m"}})
@@ -122,6 +131,17 @@ def test_served_worker_stage_starts_a_model_server_on_the_jobs_own_gpus():
         )
 
 
+@pytest.mark.parametrize("nodes", [1, 2])
+def test_mp_uses_the_native_launcher_without_ray(nodes):
+    server = {**SERVER, "nodes": nodes, "args": "--distributed-executor-backend mp"}
+    [task] = ServedWorkerStage().plan(context({**WORKER, "server": server})).tasks
+    service, _ = task.commands
+    assert "nvflow.integrations.model_servers.serve" in service.command
+    assert "ray start" not in service.command
+    assert ("--node_rank ${SLURM_PROCID:-0}" in service.command) == (nodes > 1)
+    assert ("--dist_init_addr ${SLURM_MASTER_NODE:-localhost}" in service.command) == (nodes > 1)
+
+
 def test_worker_stage_can_pass_named_arguments_after_a_setup_command():
     config = {
         **WORKER,
@@ -131,13 +151,14 @@ def test_worker_stage_can_pass_named_arguments_after_a_setup_command():
     }
     [task] = WorkerStage().plan(context(config)).tasks
     assert task.commands[0].command == (
+        "export PATH=/opt/nemo_gym_venv/bin:$PATH && "
         "export PYTHONPATH=/opt/nemo-gym:$PYTHONPATH && "
         "python3 -m nvgdp_pdf.documents --input /data/pdfs.jsonl --output_dir /r/documents --workers 8"
     )
     # A list is passed as JSON too, and a value with quotes or spaces stays one word.
     config["arguments"] = {"pages": [1, 2], "note": "the user's own words"}
     [task] = WorkerStage().plan(context(config)).tasks
-    assert shlex.split(task.commands[0].command.split(" && ")[1])[3:] == [
+    assert shlex.split(task.commands[0].command.rsplit(" && ", 1)[-1])[3:] == [
         "--pages",
         "[1, 2]",
         "--note",
@@ -170,7 +191,7 @@ def test_shards_plan_one_job_each_with_its_own_folder_and_shard_arguments():
     assert [task.name for task in tasks] == [f"sdg-full-verify-shard-{n}" for n in range(3)]
     for index, task in enumerate(tasks):
         [command] = task.commands
-        assert shlex.split(command.command)[3:] == [
+        assert shlex.split(command.command.rsplit(" && ", 1)[-1])[3:] == [
             "--operation",
             "author",
             "--run",
@@ -199,8 +220,8 @@ def test_shards_plan_one_job_each_with_its_own_folder_and_shard_arguments():
     # A served stage starts one server per shard.
     served = {**author, "shards": 2, "server": SERVER}
     tasks = ServedWorkerStage().plan(context(served)).tasks
-    assert [task.parameters["model"] for task in tasks] == ["/hf_models/author"] * 2
-    assert [task.parameters["server_gpus"] for task in tasks] == [8, 8]
+    assert all("--model /hf_models/author" in task.commands[0].command for task in tasks)
+    assert [task.resources[0].gpus_per_node for task in tasks] == [8, 8]
     assert [task.outputs[0].path for task in tasks] == [
         "/r/run/author/shard-0/completion.json",
         "/r/run/author/shard-1/completion.json",

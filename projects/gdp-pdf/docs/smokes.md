@@ -25,9 +25,9 @@ uv run nvflow validate --workflow gdp-pdf:eval/smoke
 uv run nvflow plan --workflow gdp-pdf:eval/smoke --cluster my_cluster
 ```
 
-`plan` prints the jobs, GPUs and output paths a run would use and submits nothing. A stage that serves the
-author model beside its worker (`sweeps`, `author`, `mine`, `teacher`) is listed without its GPUs: each
-of its jobs takes `author_nodes` whole nodes with `author_gpus` GPUs each.
+`plan` prints the jobs, GPUs and output paths a run would use and submits nothing. Each job that serves
+the author beside its worker (`sweeps`, `author`, `mine`, `teacher`) requests `author_nodes` whole nodes
+with `author_gpus` GPUs each. The worker runs only on the first node.
 
 ## What a passing run looks like
 

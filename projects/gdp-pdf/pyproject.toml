@@ -20,7 +20,32 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["nvgdp_pdf"]
 
-# Project-owned NVFlow version pin. Platform execution policy remains bundled
-# in NVFlow and is not copied into this project.
+# uv only applies the top-level project's overrides and constraints. Match
+# NVFlow's launcher floors, without the legacy generation dependencies.
+[tool.uv]
+override-dependencies = [
+    "httpx[http2]>=0.28.1",
+    "cryptography>=50.0.0",
+    "anyio>=4.14.2",
+    "Pygments>=2.20.0",
+    "ray[default]==2.58.0",
+    "urllib3>=2.8.0",
+    "starlette>=1.3.1",
+]
+constraint-dependencies = [
+    "python-multipart>=0.0.27",
+    "aiohttp>=3.14.4",
+    "pyarrow>=23.0.1",
+    "fsspec>=2026.6.0",
+    "certifi>=2026.10.18",
+    "filelock>=4.2.1",
+    "grpcio>=1.85.3",
+    "msgpack>=1.2.3",
+    "pillow>=13.0.0",
+    "pyasn1>=0.6.5",
+    "soupsieve>=4.0",
+    "virtualenv>=21.14.13",
+]
+
 [tool.uv.sources]
-nvflow = { git = "https://github.com/NVIDIA/nvflow.git", rev = "v1.2.0" }
+nvflow = { path = "../..", editable = true }

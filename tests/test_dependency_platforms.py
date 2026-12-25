@@ -75,12 +75,15 @@ def test_projects_are_not_root_workspace_members() -> None:
     for path in project_files:
         project = tomllib.loads(path.read_text())
         assert project["project"]["requires-python"] == ">=3.13.14,<3.14"
-        assert set(project["tool"]["uv"]) == {
-            "override-dependencies",
-            "constraint-dependencies",
-            "index",
-            "sources",
-        }
+        settings = {"override-dependencies", "constraint-dependencies", "sources"}
+        if "torch" in launcher_dependencies[path.parent.name]:
+            settings.add("index")
+        else:
+            for key in ("override-dependencies", "constraint-dependencies"):
+                assert project["tool"]["uv"][key] == root["tool"]["uv"][key]
+            lock = tomllib.loads((path.parent / "uv.lock").read_text())
+            assert {"nemo-skills", "torch"}.isdisjoint(pkg["name"] for pkg in lock["package"])
+        assert set(project["tool"]["uv"]) == settings
         # This checkout's NVFlow, from the project's own committed lock.
         assert project["tool"]["uv"]["sources"]["nvflow"] == {"path": "../..", "editable": True}
         assert (path.parent / "uv.lock").is_file()
@@ -570,9 +573,7 @@ def test_root_lock_excludes_project_packages() -> None:
     lock = tomllib.loads((repo_root / "uv.lock").read_text())
     locked = {package["name"] for package in lock["package"]}
 
-    assert not {"nvflow-project-finance", "nvflow-project-hopchain", "nvflow-project-starter"} & (
-        locked
-    )
+    assert not any(name.startswith("nvflow-project-") for name in locked)
 
     subprocess.run(["uv", "lock", "--check"], cwd=repo_root, check=True)
     subprocess.run(

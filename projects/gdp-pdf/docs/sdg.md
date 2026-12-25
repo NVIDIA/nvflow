@@ -234,8 +234,7 @@ serves the author model beside the worker.
 
 | Role in the cluster config | Used by | Needs |
 |---|---|---|
-| `nemo-skills` | the CPU stages | NVFlow's worker image |
-| `nemo-gym` | `profile`, `probe`, `teacher`, `documents/prepare` | NVFlow's NeMo Gym image, which installs the GDP.pdf environment; rebuild an image built before this project was added |
+| `nemo-gym` | CPU workers, workers beside the author, `profile`, `probe`, `teacher`, `documents/prepare` | NVFlow's NeMo Gym image, which installs the GDP.pdf environment; rebuild an image built before this project was added |
 | `vllm` | the author and student servers | vLLM 0.32.0 or newer: older releases, NVFlow's standard `vllm` image (0.29.0) among them, drop the student checkpoint's final vision LayerNorm without an error |
 
 Kimi K3.1 Pro needs vLLM's build for it (`vllm/vllm-openai:kimi-k31`). When that is not the image your
@@ -243,8 +242,11 @@ cluster config names `vllm`, set `author_image` in your workflow file to its ima
 
 The author is about 1.5 TB of weights and is served on 16 GPUs with a 524,288-token context: two 8-GPU nodes
 by default (tensor parallel 8 x pipeline parallel 2), or four 4-GPU nodes (`author_gpus: 4`,
-`author_nodes: 4`, `author_tensor_parallel: 16`, `author_pipeline_parallel: 1`). A server on more than one
-node is started through Ray, so the author image must have Ray installed; the public `kimi-k31` image does
-not, so add it (`pip install ray`) when you build yours. The reported runs also set these variables for the
+`author_nodes: 4`, `author_tensor_parallel: 16`, `author_pipeline_parallel: 1`). The workflow sets
+`--distributed-executor-backend mp` in `author_server.args`. NVFlow launches one vLLM process per node
+with its Slurm rank and the first node's address. The author image does not need Ray. Keep this flag
+when replacing the argument string: without it, multi-node vLLM defaults to the Ray launcher.
+The worker on the first node waits for the server's health endpoint on port 5000 before starting.
+The reported runs also set these variables for the
 server, through `env_vars` of the cluster config: `VLLM_USE_V2_MODEL_RUNNER=1`, `VLLM_USE_RUST_FRONTEND=0`,
 `VLLM_ALLREDUCE_USE_FLASHINFER=1`, `VLLM_ENGINE_READY_TIMEOUT_S=3600`, `NCCL_CUMEM_ENABLE=1`.
