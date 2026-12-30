@@ -36,7 +36,7 @@ class MapQuestionsToContextStage(CapturedExecutionStage):
         run_after: list[str] | None = None,
     ) -> None:
         """Map questions to filing contexts."""
-        from nvflow.integrations.nemo_skills.commands import run_cmd, wrap_arguments
+        from nvflow.execution.commands import run_cmd, wrap_arguments
 
         input_file = config["input_file"]
         output_file = config["output_file"]

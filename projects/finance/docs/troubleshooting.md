@@ -242,12 +242,14 @@ stages:
 ```
 
 **For Inference (SDG workflows):** lower the generation length or the number of
-requests in flight in the failing stage's `inline_args`. The value replaces the
-whole string, so keep the stage's other arguments:
+requests in flight in the failing stage's `rollout` block:
 ```yaml
 stages:
   <stage>:
-    inline_args: "++inference.tokens_to_generate=8192 ++max_concurrent_requests=64"
+    rollout:
+      num_samples_in_parallel: 64
+      responses_create_params:
+        max_output_tokens: 8192
 ```
 
 **Advanced solutions:**
@@ -485,9 +487,9 @@ uv run nvflow run --all --workflow finance:download/demo --cluster my_cluster
 - Slow generation: Check GPU utilization
 
 **Tips:**
-- Use `skip_filled: true` to resume interrupted runs
-- Reduce `num_random_seeds` if too slow
-- Check `server_gpus` and `server_nodes` in config
+- Rerun an interrupted stage: it keeps the Gym chunks that finished with the same input and settings
+- Reduce `rollout.num_repeats` if too slow
+- Check `rollout.models.policy.num_gpus` and `server_nodes` in config
 
 ### Document-Grounded SDG
 
@@ -536,13 +538,8 @@ uv run nvflow run --all --workflow finance:download/sp500 --cluster my_cluster
 ```
 
 ### SDG Workflows
-```yaml
-# Enable skip_filled in config
-stages:
-  your_stage:
-    stage_kwargs:
-      skip_filled: true  # Skip already processed files
-```
+Rerun the stage: its generation keeps the Gym chunks that finished with the same
+input and settings, and generates only the rest.
 
 ### Training (SFT)
 ```yaml

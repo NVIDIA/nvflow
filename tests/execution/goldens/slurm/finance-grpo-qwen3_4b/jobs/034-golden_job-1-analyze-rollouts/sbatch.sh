@@ -6,14 +6,14 @@
 
 # Parameters
 #SBATCH --account=acct
-#SBATCH --comment=nvflow,workflow=finance:grpo/qwen3_4b,stage=collect_rollouts,experiment=grpo-collect_rollouts-finance_sec_search
+#SBATCH --comment=nvflow,workflow=finance:grpo/qwen3_4b,stage=collect_rollouts,experiment=grpo-collect_rollouts-equivalence_llm_judge
 #SBATCH --exclusive
 #SBATCH --gpus-per-node=0
 #SBATCH --job-name=golden_job-1-analyze-rollouts
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=1
 #SBATCH --open-mode=append
-#SBATCH --output=/workspace/outputs/finance/demo/workflow-5-grpo/qwen3_4b/step-5-collect-rollouts/finance_sec_search/jobs/job-1-analyze-rollouts/logs/job-1-analyze-rollouts_%j_sbatch.log
+#SBATCH --output=/workspace/outputs/finance/demo/workflow-5-grpo/qwen3_4b/step-5-collect-rollouts/equivalence_llm_judge/jobs/job-1-analyze-rollouts/logs/job-1-analyze-rollouts_%j_sbatch.log
 #SBATCH --partition=cpu
 #SBATCH --qos=normal
 #SBATCH --time=0-04:00:00
@@ -47,7 +47,7 @@ export WANDB_API_KEY=golden-wandb_api_key
 
 # Command 1
 
-srun --output /workspace/outputs/finance/demo/workflow-5-grpo/qwen3_4b/step-5-collect-rollouts/finance_sec_search/jobs/job-1-analyze-rollouts/logs/main_job-1-analyze-rollouts_%j_srun.log --container-image gym-image --container-mounts /workspace:/workspace,/hf:/hf,/remote/jobs:/remote/jobs,/remote/jobs/grpo-collect_rollouts-finance_sec_search/grpo-collect_rollouts-finance_sec_search_<TS>/nemo-run:/nemo_run --container-workdir /nemo_run/code --wait=60 --kill-on-bad-exit=1 --no-container-mount-home --mpi=pmix --wait=10 --kill-on-bad-exit=1 --ntasks-per-node=1 --nodes=1 --container-env=AZURE_OPENAI_API_KEY,GEMINI_API_KEY,HF_HOME,HF_TOKEN,NGC_API_KEY,NVIDIA_API_KEY,OPENAI_API_KEY,PYTHONPATH,SLURM_MASTER_NODE,WANDB_API_KEY --gpus-per-node=0 bash /nemo_run/scripts/nemo-run_2.sh
+srun --output /workspace/outputs/finance/demo/workflow-5-grpo/qwen3_4b/step-5-collect-rollouts/equivalence_llm_judge/jobs/job-1-analyze-rollouts/logs/main_job-1-analyze-rollouts_%j_srun.log --container-image gym-image --container-mounts /workspace:/workspace,/hf:/hf,/remote/jobs:/remote/jobs,/remote/jobs/grpo-collect_rollouts-equivalence_llm_judge/grpo-collect_rollouts-equivalence_llm_judge_<TS>/nemo-run:/nemo_run --container-workdir /nemo_run/code --wait=60 --kill-on-bad-exit=1 --no-container-mount-home --mpi=pmix --wait=10 --kill-on-bad-exit=1 --ntasks-per-node=1 --nodes=1 --container-env=AZURE_OPENAI_API_KEY,GEMINI_API_KEY,HF_HOME,HF_TOKEN,NGC_API_KEY,NVIDIA_API_KEY,OPENAI_API_KEY,PYTHONPATH,SLURM_MASTER_NODE,WANDB_API_KEY --gpus-per-node=0 bash /nemo_run/scripts/nemo-run_2.sh
 
 exitcode=$?
 

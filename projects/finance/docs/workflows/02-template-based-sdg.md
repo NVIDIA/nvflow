@@ -8,9 +8,7 @@ Generate financial Q&A pairs by adapting seed questions to different companies a
 
 Before running this workflow, ensure you have:
 
-- ✅ **The finance project's environment**: this workflow still generates through
-  NeMo-Skills, so from the NVFlow checkout root run its commands as
-  `uv run --project projects/finance nvflow ...`
+- ✅ **NVFlow installed** (`uv sync` in the checkout)
 
 - ✅ **SEC filings downloaded** ([Download SEC Filings](01-download-sec.md))
   - Required: `sec_metadata.parquet` and filing HTML files in `outputs/finance/demo/workflow-2-download-sec/step-0-download`
@@ -110,8 +108,9 @@ The production config uses three models:
   `--load-format sharded_state`. That copy is not on Hugging Face. Without one,
   serve the standard `Qwen/Qwen3-235B-A22B-Instruct-2507` checkpoint: in a
   [custom config](#use-custom-config), set
-  `stages.genselect_answers.stage_kwargs.model` to
-  `/hf_models/Qwen/Qwen3-235B-A22B-Instruct-2507` and `server_args` to `""`.
+  `stages.genselect_answers.rollout.models.policy.model` to
+  `/hf_models/Qwen/Qwen3-235B-A22B-Instruct-2507` and its
+  `gym_model.vllm_serve_kwargs.load_format` to `null`.
 - **Qwen3-30B-A3B-Instruct-2507** runs `filter_answers` on 2 GPUs per chunk.
 
 ## Configuration Setup
@@ -279,9 +278,11 @@ base_output_dir: /workspace/outputs/finance/sp500/my_custom_run
 stages:
   # Override model for answers
   generate_answers:
-    stage_kwargs:
-      model: /path/to/my/model
-      server_gpus: 4
+    rollout:
+      models:
+        policy:
+          model: /path/to/my/model
+          num_gpus: 4
 ```
 
 Run with:
@@ -322,7 +323,8 @@ ls $WORKSPACE/outputs/finance/demo/workflow-2-download-sec/step-0-download/data/
 
 **Solution:**
 - Use smaller model
-- Reduce the number of max_concurrent_requests and/or tokens_to_generate
+- Reduce the step's `rollout.num_samples_in_parallel` and/or
+  `rollout.responses_create_params.max_output_tokens`
 
 ### No outputs after filter_answers
 
@@ -593,7 +595,7 @@ JSONL file with questions and context:
 
 #### Purpose
 
-Generate multiple candidate answers for each question using an LLM. Uses multiple random seeds to create diverse candidates.
+Generate multiple candidate answers for each question using an LLM: `rollout.num_repeats` sampled answers per question, one `output-rs{i}.jsonl` file per repeat.
 
 #### Inputs
 
@@ -602,7 +604,8 @@ Generate multiple candidate answers for each question using an LLM. Uses multipl
 | `input_file` | path | Questions + context from map_questions_to_context |
 | `output_dir` | path | Directory for generated answers |
 | `prompt_config` | path | Answer generation prompt |
-| `num_random_seeds` | int | Number of answer candidates per question (default: 5) |
+| `rollout.num_repeats` | int | Answer candidates per question (5 in production) |
+| `rollout.num_chunks` | int | Parallel jobs; each runs every repeat of its share of the questions (5 in production) |
 
 #### Outputs
 

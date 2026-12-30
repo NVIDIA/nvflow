@@ -96,7 +96,7 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--llm_output",
         required=True,
-        help="Input JSONL with nemo-skills 'generation' field (raw LLM output).",
+        help="Input JSONL with a 'generation' field (raw LLM output).",
     )
     parser.add_argument(
         "--parsed_jsonl",

@@ -15,14 +15,14 @@
 #
 """Phase 2 response parser for the ``validate_questions`` GRPO stage.
 
-Reads the LLM generation output (the ``generation`` field in
-nemo-skills' ``output.jsonl``), extracts the final
+Reads the LLM generation output (the ``generation`` field in the
+generation step's ``output.jsonl``), extracts the final
 ``Answer: VALID`` / ``Answer: INVALID`` tag, and attaches it as
 ``validate_tag``.  Mirrors the SDG ``parse_filter_responses.py`` pattern.
 
 The ``validate_tag`` field is an **internal tag** used by the downstream
 ``apply_validate_filter.py`` to split VALID from INVALID rows.  It and
-other classifier/nemo-skills leftovers (``generation``, timing fields,
+other classifier/generation leftovers (``generation``, timing fields,
 ``serialized_output``, etc.) are stripped by ``apply_validate_filter.py``
 before writing ``final_result.jsonl`` / ``llm_dropped.jsonl``.
 ``reasoning_content`` is restored from the raw SDG file there (not
@@ -85,11 +85,11 @@ def parse_validate_tag(generation_text: str) -> tuple[str | None, str | None, st
 
 
 def parse_validate_responses(input_file: str, output_file: str) -> None:
-    """Parse nemo-skills generation output and attach validate_tag.
+    """Parse the generation output and attach validate_tag.
 
     Args:
-        input_file: JSONL produced by nemo-skills ``generate()`` with a
-            ``generation`` field on each row.
+        input_file: The generation step's JSONL, with a ``generation`` field
+            on each row.
         output_file: JSONL with ``validate_tag`` (and optional
             ``validate_explanation``) attached to every row.
     """
@@ -177,7 +177,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--input_file",
         required=True,
-        help="Input JSONL with nemo-skills 'generation' field.",
+        help="Input JSONL with a 'generation' field.",
     )
     parser.add_argument(
         "--output_file",

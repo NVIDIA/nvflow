@@ -34,7 +34,7 @@ class ConvertValsDataStage(CapturedExecutionStage):
         expname: str,
         run_after: list[str] | None = None,
     ) -> None:
-        from nvflow.integrations.nemo_skills.commands import run_cmd, wrap_arguments
+        from nvflow.execution.commands import run_cmd, wrap_arguments
 
         input_file = str(config["input_file"])
         output_file = str(config["output_file"])

@@ -133,17 +133,14 @@ stages:
   # Always invoke with `-e finance_sec_search` — the SEC-filings rubric doesn't
   # apply to equivalence_llm_judge / mcqa question distributions.
   #
-  # stage_kwargs goes straight to NVFlow's NeMo-Skills generate adapter, so keys
-  # must match its signature (model / server_gpus / server_args / ...).  Do NOT
-  # spread the _judge_model anchor here — its keys (model_path / num_gpus /
-  # max_model_len / ...) are rejected by generate().
+  # The rollout block takes nemo_gym.collect's model settings. Do NOT spread
+  # the _judge_model anchor here: it describes the rollout judge.
   validate_questions:
     source_data: *dg_sdg_data
-    stage_kwargs:
-      model: /hf_models/openai/gpt-oss-120b
-      server_type: vllm
-      server_gpus: 4
-      server_nodes: 1
+    # Inherits base.yaml's sampling (reasoning_effort=high,
+    # max_output_tokens=8192, 2048 requests at once), with no sample cap, so
+    # the LLM processes every prefiltered record.
+    rollout:
       # Single chunk: 10K dryrun extrapolates to ~42-90 min for the full
       # ~379K prefiltered records on one 4-GPU server, well under the
       # 4h Slurm timeout.  Runs 1 job instead of 8 = 1/8 the cluster
@@ -151,16 +148,21 @@ stages:
       # If resilience against a single-job timeout becomes a concern,
       # bump num_chunks to 2-4 as a middle ground.
       num_chunks: 1
-      # Concurrency lever is --max-num-seqs (vLLM's 1024 default was the
-      # binding cap in dryrun measurements); --max-num-batched-tokens
-      # is slack for prefill bursts.  Both are scheduler-only, no
-      # quality impact.
-      server_args: >-
-        --max-model-len 65536 --async-scheduling --reasoning-parser openai_gptoss --max-num-batched-tokens 32768 --max-num-seqs 4096
-      # No stage-level inline_args override here -- we inherit base.yaml's
-      # default (reasoning_effort=high, tokens_to_generate=8192,
-      # max_concurrent_requests=2048) which has no max_samples cap, so the
-      # LLM processes every prefiltered record.
+      models:
+        policy:
+          model: /hf_models/openai/gpt-oss-120b
+          num_gpus: 4
+          gym_model:
+            # Concurrency lever is max_num_seqs (vLLM's 1024 default was the
+            # binding cap in dryrun measurements); max_num_batched_tokens
+            # is slack for prefill bursts.  Both are scheduler-only, no
+            # quality impact.
+            vllm_serve_kwargs:
+              max_model_len: 65536
+              async_scheduling: true
+              reasoning_parser: openai_gptoss
+              max_num_batched_tokens: 32768
+              max_num_seqs: 4096
   # --------------------------------------------------------------------------
   # Rollout Collection: Nemotron-Nano-30B-A3B configuration
   # --------------------------------------------------------------------------

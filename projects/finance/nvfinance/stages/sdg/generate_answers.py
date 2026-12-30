@@ -12,55 +12,41 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-"""Generate questions for financial reasoning."""
+"""Generate answers for financial reasoning."""
 
-from typing import Any
+from __future__ import annotations
 
-from nvflow.core import console
-from nvflow.execution import CapturedExecutionStage
+from typing import TYPE_CHECKING, Any
+
+from nvfinance.stages.shared.gym_generation import check_rollout_config, plan_generation
+from nvflow.execution import PlannedExecutionStage
+
+if TYPE_CHECKING:
+    from nvflow.execution import PlanningContext, StagePlan
 
 # Run with uv run nvflow run generate_answers --config=projects/finance/workflows/sdg/template-based-sdg.yaml --cluster my_cluster
 
 
-class GenerateAnswersStage(CapturedExecutionStage):
-    """Generate answers for financial reasoning."""
+class GenerateAnswersStage(PlannedExecutionStage):
+    """Generate the rollout's ``num_repeats`` answers per question into ``output-rs{i}.jsonl``."""
 
-    capture_strategy = "run_cmd"
+    def plan(self, context: PlanningContext) -> StagePlan:
+        from nvflow.execution import StagePlan, internalize_dependencies
 
-    def build_tasks(
-        self,
-        config: dict[str, Any],
-        cluster: str,
-        expname: str,
-        run_after: list[str] | None = None,
-    ) -> None:
-        """Execute answer generation."""
-        from nvflow.integrations.nemo_skills.commands import generate, wrap_arguments
-
-        input_file = config["input_file"]
-        output_dir = config["output_dir"]
-        prompt_config = config.get("prompt_config")
-        inline_args = config.get("inline_args", "")
-
-        console.status("Generating SDG answers")
-        console.detail("Input file", input_file)
-        console.detail("Output dir", output_dir)
-
-        console.detail("Prompt config", str(prompt_config))
-        console.detail("Inline args", str(inline_args))
-        console.blank()
-
-        stage_kwargs = config.get("stage_kwargs", {})
-        ctx = wrap_arguments(f"++prompt_config={prompt_config} {inline_args}")
-        generate(
-            ctx=ctx,
-            cluster=cluster,
-            input_file=input_file,
-            output_dir=output_dir,
-            expname=expname,
-            run_after=run_after,
-            **stage_kwargs,
-            rerun_done=True,
+        config = context.config
+        tasks = plan_generation(
+            context,
+            expname=context.expname,
+            label="answers",
+            input_file=config["input_file"],
+            output_dir=config["output_dir"],
+            prompt_config=config["prompt_config"],
+            rollout=config["rollout"],
+            run_after=list(context.run_after) or None,
+            # Answer selection reads output-rs*.jsonl, so one answer is numbered too.
+            numbered_files=True,
         )
+        return StagePlan(stage=context.stage, tasks=internalize_dependencies(tasks))
 
-        console.success(f"Completed Answer Generation for: {input_file}")
+    def validate_config(self, config: dict[str, Any]) -> None:
+        check_rollout_config(config, "generate_answers")

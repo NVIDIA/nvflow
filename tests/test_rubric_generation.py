@@ -1226,8 +1226,8 @@ def test_a_model_steps_render_fails_on_rows_that_render_the_same_prompt(tmp_path
 def test_finance_smoke_workflow_uses_only_shared_rubric_stages(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(nvflow, "__version__", "1.1.3.dev0")
-    monkeypatch.setattr(resolver_module, "__version__", "1.1.3.dev0")
+    monkeypatch.setattr(nvflow, "__version__", "1.2.1.dev0")
+    monkeypatch.setattr(resolver_module, "__version__", "1.2.1.dev0")
     workflow_path = (
         Path(__file__).parents[1]
         / "projects"
@@ -1251,8 +1251,8 @@ def test_finance_smoke_workflow_uses_only_shared_rubric_stages(
 def test_rubric_grpo_smoke_base_is_non_runnable_and_uses_binary_judge(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(nvflow, "__version__", "1.1.3.dev0")
-    monkeypatch.setattr(resolver_module, "__version__", "1.1.3.dev0")
+    monkeypatch.setattr(nvflow, "__version__", "1.2.1.dev0")
+    monkeypatch.setattr(resolver_module, "__version__", "1.2.1.dev0")
     workflow_path = (
         Path(__file__).parents[1]
         / "projects"
@@ -1276,8 +1276,8 @@ def test_rubric_grpo_smoke_base_is_non_runnable_and_uses_binary_judge(
 def test_controlled_rubric_smoke_arms_use_the_same_records(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(nvflow, "__version__", "1.1.3.dev0")
-    monkeypatch.setattr(resolver_module, "__version__", "1.1.3.dev0")
+    monkeypatch.setattr(nvflow, "__version__", "1.2.1.dev0")
+    monkeypatch.setattr(resolver_module, "__version__", "1.2.1.dev0")
     workflows = Path(__file__).parents[1] / "projects" / "finance" / "workflows"
 
     simple = load_workflow(workflows / "sdg" / "rubric-smoke-simple.yaml")

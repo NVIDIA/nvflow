@@ -173,10 +173,15 @@ stages:
     source_data: /workspace/outputs/finance/demo/workflow-3-template-based-sdg/step-5-filter-answers
     environments:
       finance_sec_search: ${environments.finance_sec_search}
-    stage_kwargs:
-      model: /hf_models/openai/gpt-oss-120b
-      server_gpus: 1
-      server_args: "--max-model-len 65536 --async-scheduling --tensor-parallel-size 1"
+    rollout:
+      models:
+        policy:
+          model: /hf_models/openai/gpt-oss-120b
+          num_gpus: 1
+          gym_model:
+            vllm_serve_kwargs:
+              max_model_len: 65536
+              async_scheduling: true
   # --------------------------------------------------------------------------
   # Rollout Collection: Qwen3-4B configuration
   # --------------------------------------------------------------------------

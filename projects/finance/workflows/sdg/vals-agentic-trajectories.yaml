@@ -174,30 +174,43 @@ stages:
     output_file: ${directories.step-7-genselect}/selected_answers.jsonl
     prompt_config: project://prompts/genselect_answers_no_context.yaml
     preprocess_args: "--strip_context --shuffle_solutions --shuffle_seed 42"
-    inline_args: "++inference.tokens_to_generate=16384 ++max_concurrent_requests=180"
     dependencies: [collect_rollouts_deepseek, collect_rollouts_qwen]
-    stage_kwargs:
-      model: /hf_models/Qwen/Qwen3-235B-A22B-Instruct-2507-tp16-sglang
-      server_type: sglang
-      server_gpus: 8
-      server_nodes: 2
+    rollout:
       num_chunks: 10
-      server_args: "--load-format sharded_state"
+      num_samples_in_parallel: 180
+      responses_create_params:
+        max_output_tokens: 16384
+      models:
+        policy:
+          deployment: nvflow
+          model: /hf_models/Qwen/Qwen3-235B-A22B-Instruct-2507-tp16-sglang
+          server_type: sglang
+          num_gpus: 8
+          server_nodes: 2
+          gym_model:
+            vllm_serve_kwargs:
+              load_format: sharded_state
 
   filter_answers:
     uses: project:nvfinance.stages.sdg.filter_answers:FilterAnswersStage
     input_file: ${directories.step-7-genselect}/selected_answers.jsonl
     output_file: ${directories.step-8-filter}/final_result.jsonl
     prompt_config: project://prompts/filter_answers.yaml
-    inline_args: "++generation_key=filter_generation ++inference.tokens_to_generate=4192"
     dependencies: [genselect_answers]
-    stage_kwargs:
-      model: /hf_models/Qwen/Qwen3-235B-A22B-Instruct-2507-tp16-sglang
-      server_type: sglang
-      server_gpus: 8
-      server_nodes: 2
+    rollout:
       num_chunks: 10
-      server_args: "--load-format sharded_state"
+      responses_create_params:
+        max_output_tokens: 4192
+      models:
+        policy:
+          deployment: nvflow
+          model: /hf_models/Qwen/Qwen3-235B-A22B-Instruct-2507-tp16-sglang
+          server_type: sglang
+          num_gpus: 8
+          server_nodes: 2
+          gym_model:
+            vllm_serve_kwargs:
+              load_format: sharded_state
 
   extract_selected_trajectories:
     uses: project:nvfinance.stages.sft.extract_selected_trajectories:ExtractSelectedTrajectoriesStage

@@ -41,7 +41,7 @@ class BuildSecIndexStage(CapturedExecutionStage):
         expname: str,
         run_after: list[str] | None = None,
     ) -> None:
-        from nvflow.integrations.nemo_skills.commands import run_cmd, wrap_arguments
+        from nvflow.execution.commands import run_cmd, wrap_arguments
 
         artifact_root = config["artifact_root"]
         index_path = config["index_path"]

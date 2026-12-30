@@ -156,7 +156,7 @@ class DataTransformationStage(CapturedExecutionStage):
         expname: str,
         run_after: list[str] | None,
     ) -> None:
-        from nvflow.integrations.nemo_skills.commands import run_cmd, wrap_arguments
+        from nvflow.execution.commands import run_cmd, wrap_arguments
 
         # ``dataset_transformer`` takes one or more positional input file
         # paths followed by ``--output_file`` and other flag options.

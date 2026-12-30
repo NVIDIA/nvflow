@@ -76,10 +76,9 @@ Experiments this release submits name NVFlow's own classes, which an older
 NVFlow cannot read; upgrade every launcher that shares a NeMo-Run home
 (`~/.nemo_run`).
 
-In the maintained projects these stages still need NeMo-Skills: finance
-question validation in GRPO workflows, template-based SDG generation, VALS
-agentic trajectories and SFT data preparation; and HopChain image filtering and
-SDG. `nvflow plan` warns about each such stage.
+In the maintained projects these stages still need NeMo-Skills: finance SFT
+data preparation, and HopChain image filtering and SDG. `nvflow plan` warns
+about each such stage.
 
 ## Moving to NeMo Gym
 
@@ -93,7 +92,12 @@ checks each reply's format. A captured stage sets
 `capture_strategy = "gym_generation"` and calls `submit_gym_generation` instead.
 The rollout's `models.policy` replaces `stage_kwargs` such as `model`,
 `server_type` and `server_gpus`. See [Rubric generation](rubric-generation.md)
-for a complete example. Once your stages no longer use the deprecated API or
+for a complete example. Finance's generation steps keep their NeMo-Skills
+output files and parse scripts:
+`projects/finance/nvfinance/stages/shared/gym_generation.py` plans each step
+with the sampling defaults NeMo-Skills sent, and
+`projects/finance/nvfinance/utils/shared/gym_replies.py` writes each reply beside
+its row. Once your stages no longer use the deprecated API or
 `nemo_skills` on workers, drop NeMo-Skills and the settings it needs from your
 project's `pyproject.toml`, and keep NVFlow's.
 

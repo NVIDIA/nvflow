@@ -100,8 +100,8 @@ class EvaluateGroundingStage(CapturedExecutionStage):
         run_after: list[str] | None = None,
     ) -> None:
         """Submit one GroundingVerifier evaluation job per environment."""
+        from nvflow.execution.commands import run_cmd, wrap_arguments
         from nvflow.integrations.nemo_gym.environments import resolve_environments
-        from nvflow.integrations.nemo_skills.commands import run_cmd, wrap_arguments
 
         environments = resolve_environments(config)
         container = config.get("container", "nemo-skills")

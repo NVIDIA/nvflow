@@ -3,9 +3,10 @@ name = "nvflow-project-finance"
 version = "0.1.0"
 requires-python = ">=3.13.14,<3.14"
 dependencies = [
-    "nvflow>=1.1.3.dev0,<2",
-    # SDG, SFT, GRPO and VALS workflows still use NeMo-Skills, which NVFlow no longer
-    # installs; drop it, and its settings below, once they move to NeMo Gym.
+    # Finance's NeMo Gym generation needs NVFlow from after v1.2.0, including main's builds.
+    "nvflow>=1.2.1.dev0,<2",
+    # SFT data preparation still uses NeMo-Skills, which NVFlow no longer installs;
+    # drop it, and its settings below, once that moves to NVFlow.
     # Pinned because nemo-skills has no version tags; keep it at
     # NEMO_SKILLS_COMMIT in dockerfiles/Dockerfile.nemo-skills.
     "nemo-skills @ git+https://github.com/NVIDIA/NeMo-Skills.git@bcf059af55c20a89f797724598f9908d126153e6",

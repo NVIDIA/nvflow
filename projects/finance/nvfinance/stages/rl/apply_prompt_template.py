@@ -135,7 +135,7 @@ class ApplyPromptTemplateStage(CapturedExecutionStage):
         expname: str,
         run_after: list[str] | None,
     ) -> None:
-        from nvflow.integrations.nemo_skills.commands import run_cmd, wrap_arguments
+        from nvflow.execution.commands import run_cmd, wrap_arguments
 
         # ``prompt_template_applier`` takes ``input_dir`` and
         # ``output_dir`` positionally, then optional flags.

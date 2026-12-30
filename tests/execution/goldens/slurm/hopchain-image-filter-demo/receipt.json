@@ -1,0 +1,42 @@
+{
+  "controller_handle": null,
+  "engine": "slurm",
+  "execution_digest": "sha256:<DIGEST>",
+  "experiments": [
+    {
+      "discovery_complete": true,
+      "name": "hopchain_image_filter-image_filter",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700001",
+        "slurm_tunnel://nemo_run/700002"
+      ]
+    }
+  ],
+  "opaque_stages": [],
+  "plan_complete": true,
+  "plan_digest": "sha256:<DIGEST>",
+  "provenance": {
+    "clean": true,
+    "commit": "<COMMIT>",
+    "content_digest": "sha256:<DIGEST>",
+    "dirty_paths": [],
+    "packaged_destination": "/nemo_run/code/projects/hopchain",
+    "reason": null,
+    "source_subpath": "projects/hopchain",
+    "submittable": true
+  },
+  "target": "golden-slurm",
+  "target_fingerprint": "sha256:<DIGEST>",
+  "tasks": [
+    {
+      "experiment": "hopchain_image_filter-image_filter",
+      "name": "hopchain_image_filter-image_filter-chunk0",
+      "task_id": "image_filter.generate0.0"
+    },
+    {
+      "experiment": "hopchain_image_filter-image_filter",
+      "name": "hopchain_image_filter-image_filter-merge",
+      "task_id": "image_filter.generate0.1"
+    }
+  ]
+}

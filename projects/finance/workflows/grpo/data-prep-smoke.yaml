@@ -33,5 +33,5 @@ environments:
 stages:
   validate_questions:
     source_data: ${_sdg_output}
-    stage_kwargs:
+    rollout:
       num_chunks: 1

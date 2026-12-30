@@ -52,92 +52,81 @@ Key config options:
                       preprocess_args: "--strip_context --shuffle_solutions"
 """
 
-from typing import Any
+from __future__ import annotations
 
-from nvflow.core import console
-from nvflow.execution import CapturedExecutionStage, declare_task_outputs
+from typing import TYPE_CHECKING, Any
+
+from nvfinance.stages.shared.gym_generation import check_rollout_config, plan_generation
+from nvflow.execution import PlannedExecutionStage
+
+if TYPE_CHECKING:
+    from nvflow.execution import PlanningContext, StagePlan
 
 # Run with uv run nvflow run genselect_answers --config=projects/finance/workflows/sdg/template-based-sdg.yaml --cluster my_cluster
 
 
-class GenselectAnswersStage(CapturedExecutionStage):
+class GenselectAnswersStage(PlannedExecutionStage):
     """Generate and select best answers using parallel thinking."""
 
-    capture_strategy = "run_cmd"
+    def plan(self, context: PlanningContext) -> StagePlan:
+        from nvflow.execution import (
+            StagePlan,
+            declare_task_outputs,
+            internalize_dependencies,
+            plan_run_cmd,
+            rekey_tasks,
+        )
 
-    def build_tasks(
-        self,
-        config: dict[str, Any],
-        cluster: str,
-        expname: str,
-        run_after: list[str] | None = None,
-    ) -> None:
-        """Execute genselect answer generation."""
-        from nvflow.integrations.nemo_skills.commands import generate, run_cmd, wrap_arguments
-
-        # Rollout inputs — two mutually-exclusive ways:
+        config = context.config
+        # Rollout inputs, two mutually exclusive ways:
         #   input_files: explicit ordered list of rollout JSONLs (multi-model:
         #                4 DeepSeek + 4 Qwen, etc.; order = seed index).
         #   input_dir:   single directory globbed for output-rs*.jsonl (baseline
         #                single-run behaviour).
         input_files = config.get("input_files")
-        input_dir = config.get("input_dir")
-        output_file = config["output_file"]
-        prompt_config = config.get("prompt_config")
-        inline_args = config.get("inline_args", "")
-        preprocess_args = config.get("preprocess_args", "")
-
         if input_files:
             input_arg = "--input_files " + " ".join(input_files)
-            input_desc = f"{len(input_files)} file(s)"
-        elif input_dir:
-            input_arg = f"--input_dir={input_dir}"
-            input_desc = input_dir
         else:
-            raise ValueError("genselect_answers requires either 'input_files' or 'input_dir'")
+            input_arg = f"--input_dir={config['input_dir']}"
+        output_file = str(config["output_file"])
+        preprocess_args = config.get("preprocess_args", "")
 
-        # Calculate intermediate file paths
-        output_dir = output_file.replace(".jsonl", "")
+        output_dir = output_file.removesuffix(".jsonl")
         prepped_file = output_dir + "_prepped.jsonl"
-
-        console.status("Generating and selecting best answers")
-        console.detail("Input", input_desc)
-        console.detail("Output file", output_file)
-        console.detail("Prepped file", prepped_file)
-        console.detail("Output dir", output_dir)
-        console.detail("Prompt config", str(prompt_config))
-        console.detail("Inline args", str(inline_args))
-        console.blank()
-
-        console.status("Step 1: Preparing genselect data")
+        prep_expname = f"{context.expname}-prep"
         with declare_task_outputs(output_file=prepped_file):
-            run_cmd(
-                ctx=wrap_arguments(
-                    f"python3 -m nvfinance.utils.sdg.prepare_genselect_data {input_arg} --output_file={prepped_file} {preprocess_args}"
-                ),
-                cluster=cluster,
-                expname=f"{expname}-prep",
+            prep = plan_run_cmd(
+                context,
+                f"python3 -m nvfinance.utils.sdg.prepare_genselect_data {input_arg} "
+                f"--output_file={prepped_file} {preprocess_args}",
+                cluster=context.target.cluster,
                 log_dir=f"{output_dir}/prep-data-logs",
-                run_after=run_after,
+                expname=prep_expname,
+                run_after=list(context.run_after) or None,
             )
 
-        postprocess_cmd = f"python3 -m nvfinance.utils.sdg.postprocess_genselect --input_dir={output_dir} --output_file={output_file}"
+        generation = plan_generation(
+            context,
+            expname=context.expname,
+            label="genselect",
+            input_file=prepped_file,
+            output_dir=output_dir,
+            prompt_config=config["prompt_config"],
+            rollout=config["rollout"],
+            run_after=[prep_expname],
+            postprocess_cmd=(
+                f"python3 -m nvfinance.utils.sdg.postprocess_genselect "
+                f"--input_dir={output_dir} --output_file={output_file}"
+            ),
+            output_file=output_file,
+        )
+        tasks = (
+            *rekey_tasks(prep.tasks, stage=context.stage, prefix=f"{context.stage}.prep"),
+            *generation,
+        )
+        return StagePlan(stage=context.stage, tasks=internalize_dependencies(tasks))
 
-        console.status("Generating answers with genselect")
-
-        stage_kwargs = config.get("stage_kwargs", {})
-        ctx = wrap_arguments(f"++prompt_config={prompt_config} {inline_args}")
-        with declare_task_outputs(output_dir=output_dir, output_file=output_file):
-            generate(
-                ctx=ctx,
-                cluster=cluster,
-                input_file=prepped_file,
-                output_dir=output_dir,
-                expname=expname,
-                run_after=[f"{expname}-prep"],
-                **stage_kwargs,
-                rerun_done=True,
-                postprocess_cmd=postprocess_cmd,
-            )
-
-        console.success(f"Genselect answer generation submitted → {output_file}")
+    def validate_config(self, config: dict[str, Any]) -> None:
+        check_rollout_config(config, "genselect_answers")
+        if not config.get("input_files") and not config.get("input_dir"):
+            raise ValueError("genselect_answers requires either 'input_files' or 'input_dir'")

@@ -34,14 +34,13 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 # Workflow -> NeMo-Skills generate invocations it submits on direct Slurm.
 WORKFLOWS = {
     "projects/finance/workflows/sft/qwen3_4b.yaml": 0,
-    "projects/finance/workflows/grpo/qwen3_4b.yaml": 2,
+    "projects/finance/workflows/grpo/qwen3_4b.yaml": 0,
     "projects/finance/workflows/sdg/document-grounded-sdg.yaml": 0,
     "projects/hopchain/workflows/sdg/full.yaml": 5,
 }
 # Workflows that still generate through NeMo-Skills or run it in their jobs.
 NEEDS_NEMO_SKILLS = {
     "projects/finance/workflows/sft/qwen3_4b.yaml",
-    "projects/finance/workflows/grpo/qwen3_4b.yaml",
     "projects/hopchain/workflows/sdg/full.yaml",
 }
 
@@ -285,7 +284,7 @@ def test_chunked_generation_steps_end_with_their_own_merge_job(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls = _submit("projects/finance/workflows/grpo/qwen3_4b.yaml", tmp_path, monkeypatch)
+    calls = _submit("projects/hopchain/workflows/sdg/full.yaml", tmp_path, monkeypatch)
 
     generations = [call["name"] for call in calls if call["via"] == "generate"]
     assert generations
@@ -294,7 +293,12 @@ def test_chunked_generation_steps_end_with_their_own_merge_job(
             call["name"] for call in calls if name in (call["kwargs"].get("run_after") or ())
         ]
         assert waiting == [f"{name}-merge"]
-        assert any(f"{name}-merge" in (call["kwargs"].get("run_after") or ()) for call in calls)
+    # Later steps wait on a generation's merge job; the last step's merge has none.
+    assert any(
+        f"{name}-merge" in (call["kwargs"].get("run_after") or ())
+        for name in generations
+        for call in calls
+    )
 
 
 _HET_HOST = re.compile(
@@ -363,7 +367,6 @@ def test_chunks_sharing_a_judge_reach_their_own_policy_and_the_shared_judge(
             assert roles[-1].endswith("-judge-0")
 
 
-@pytest.mark.requires_nemo_skills
 def test_grpo_managed_judge_lifecycle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import nvflow.integrations.nemo_run.policy as policy
 
@@ -387,13 +390,9 @@ def test_grpo_managed_judge_lifecycle(tmp_path: Path, monkeypatch: pytest.Monkey
         "JobId=1001",
     ]
     assert "SERVER_HOST=$(hostname)" in judge["cmd"]
-    # The judge, and each collection's chunks and analysis, which its dataset job follows.
-    assert excluded_jobs == {
-        "slurm:///1001/master/0",
-        "slurm:///2000/master/0",
-        "slurm:///2001/master/0",
-        "slurm:///2002/master/0",
-    }
+    # The judge, every Gym collection's chunks, which its analysis follows, and each
+    # rollout collection's analysis, which its dataset job follows.
+    assert excluded_jobs == {f"slurm:///{job}/master/0" for job in (1001, *range(2000, 2008))}
     assert len(cleanup) == 1
     assert "--dependency=afterany:1000" in cleanup[0]
     assert "scancel 1001" in cleanup[0]

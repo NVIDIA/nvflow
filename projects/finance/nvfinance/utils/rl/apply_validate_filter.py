@@ -24,7 +24,7 @@ splits it into two streams by the ``validate_tag`` field:
   ``data_transformation`` reads next.  validate_questions is a pure
   row-filter: kept output bytes match the SDG input bytes for those rows.
 - Records with other tags go to the dropped output for audit, with the
-  nemo-skills "pollution" fields stripped.
+  generation "pollution" fields stripped.
 
 A stats JSON is also written with total / kept / dropped counts, the
 drop rate, and a non-fatal ``high_drop_warning`` flag.  Mirrors the SDG
@@ -51,10 +51,10 @@ from nvflow.utils.jsonl import iter_jsonl, write_jsonl, write_stats_json
 
 logger = setup_logger(__name__)
 
-# Non-SDG fields injected by nemo-skills generate() + the LLM provider +
-# our parse step.  Stripped from the dropped audit stream so it stays
-# readable; the kept stream emits original SDG bytes verbatim and so
-# never sees pollution at all.
+# Non-SDG fields injected by the generation step (NeMo-Skills' in older SDG
+# data) + the LLM provider + our parse step.  Stripped from the dropped audit
+# stream so it stays readable; the kept stream emits original SDG bytes
+# verbatim and so never sees pollution at all.
 _STRIP_FIELDS = frozenset(
     {
         "generation",  # LLM classifier "Reason: ... Answer: VALID" text

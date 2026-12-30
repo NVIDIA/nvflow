@@ -39,13 +39,18 @@ stages:
     company_info_file: ${directories.step-0-create-seed-data}/company_info_demo.tsv
     start_year: 2020
     end_year: 2024
-    inline_args: "++inference.tokens_to_generate=8192 ++chat_template_kwargs.reasoning_effort=low"
-    stage_kwargs:
-      model: /hf_models/openai/gpt-oss-20b
-      server_type: vllm
-      server_gpus: 4
-      server_nodes: 1
-      server_args: "--max-model-len 16384 --tensor-parallel-size 4"
+    rollout:
+      responses_create_params:
+        max_output_tokens: 8192
+      models:
+        policy:
+          model: /hf_models/openai/gpt-oss-20b
+          num_gpus: 4
+          gym_model:
+            chat_template_kwargs:
+              reasoning_effort: low
+            vllm_serve_kwargs:
+              max_model_len: 16384
 
 
   # --------------------------------------------------------------------------
@@ -58,42 +63,62 @@ stages:
   # Stage 3: Generate Answers - gpt-oss-20b with TP=4
   # --------------------------------------------------------------------------
   generate_answers:
-    inline_args: "++inference.tokens_to_generate=8192 ++chat_template_kwargs.reasoning_effort=medium"
-    stage_kwargs:
-      model: /hf_models/openai/gpt-oss-20b
-      server_type: vllm
-      server_gpus: 4
-      server_nodes: 1
-      num_chunks: 2
-      num_random_seeds: 3
-      server_args: "--max-model-len 16384 --tensor-parallel-size 4"
+    rollout:
+      num_chunks: 6
+      num_repeats: 3
+      responses_create_params:
+        max_output_tokens: 8192
+      models:
+        policy:
+          model: /hf_models/openai/gpt-oss-20b
+          server_type: vllm
+          num_gpus: 4
+          gym_model:
+            chat_template_kwargs:
+              reasoning_effort: medium
+            vllm_serve_kwargs:
+              reasoning_parser: null
+              max_model_len: 16384
 
 
   # --------------------------------------------------------------------------
   # Stage 4: GenSelect Answers - gpt-oss-20b with TP=4
   # --------------------------------------------------------------------------
   genselect_answers:
-    inline_args: "++inference.tokens_to_generate=8192"
-    stage_kwargs:
-      model: /hf_models/openai/gpt-oss-20b
-      server_type: vllm
-      server_gpus: 4
-      server_nodes: 1
+    rollout:
       num_chunks: 4
-      # A prompt holds the question's filing excerpt (up to 10K tokens) and all three
-      # candidate answers, so 16K overflows when one answer runs long.
-      server_args: "--max-model-len 32768 --tensor-parallel-size 4"
+      num_samples_in_parallel: null
+      responses_create_params:
+        max_output_tokens: 8192
+      models:
+        policy:
+          model: /hf_models/openai/gpt-oss-20b
+          server_type: vllm
+          num_gpus: 4
+          server_nodes: 1
+          gym_model:
+            uses_reasoning_parser: true
+            vllm_serve_kwargs:
+              load_format: null
+              # A prompt holds the question's filing excerpt (up to 10K tokens) and all three
+              # candidate answers, so 16K overflows when one answer runs long.
+              max_model_len: 32768
 
 
   # --------------------------------------------------------------------------
   # Stage 5: Filter Answers - gpt-oss-20b with TP=4
   # --------------------------------------------------------------------------
   filter_answers:
-    inline_args: "++generation_key=filter_generation ++inference.tokens_to_generate=4192"
-    stage_kwargs:
-      model: /hf_models/openai/gpt-oss-20b
-      server_type: vllm
-      server_gpus: 4
-      server_nodes: 1
+    rollout:
       num_chunks: 4
-      server_args: "--max-model-len 8192 --tensor-parallel-size 4"
+      responses_create_params:
+        max_output_tokens: 4192
+      models:
+        policy:
+          model: /hf_models/openai/gpt-oss-20b
+          server_type: vllm
+          num_gpus: 4
+          gym_model:
+            uses_reasoning_parser: true
+            vllm_serve_kwargs:
+              max_model_len: 8192
