@@ -74,11 +74,11 @@ def test_the_lanes_split_the_suite_by_both_dependency_markers() -> None:
         'uv run --no-sync pytest -v --tb=short --no-cov -m "requires_nemo and not requires_nemo_skills"'
         in nemo
     )
-    # The finance project, which still installs NeMo-Skills, runs them again from its
+    # The HopChain project, which still installs NeMo-Skills, runs them again from its
     # lock, with the NeMo-Skills tests.
-    assert "finance=(uv run --project projects/finance --locked --group ci)" in nemo
+    assert "hopchain=(uv run --project projects/hopchain --locked --group ci)" in nemo
     assert (
-        'exec "${finance[@]}" pytest -v --tb=short --no-cov -m "requires_nemo or requires_nemo_skills"'
+        'exec "${hopchain[@]}" pytest -v --tb=short --no-cov -m "requires_nemo or requires_nemo_skills"'
         in nemo
     )
 

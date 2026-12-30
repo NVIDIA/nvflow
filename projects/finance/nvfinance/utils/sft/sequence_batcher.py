@@ -12,14 +12,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-"""Bucket training data by total sequence length (input + output).
+"""Bucket training data by total sequence length.
 
-If total_token_length is pre-computed (from prepare_for_sft), bucketing is fast.
-Otherwise, computes token lengths using tokenizer.
+Counts each record's tokens with the tokenizer, over its messages as
+nemo_rl.render_sft_data writes them.
 
 Usage:
     python -m nvfinance.utils.sft.sequence_batcher \
-        input.jsonl --output_dir /path/to/output --bucket_sizes 16000 32000 64000
+        input.jsonl --output_dir /path/to/output --bucket_sizes 16000 32000 64000 \
+        --tokenizer_path /path/to/tokenizer
 """
 
 import argparse
@@ -36,26 +37,18 @@ from nvflow.utils import setup_logger
 logger = setup_logger(__name__)
 
 
-def process_line(line: str, tokenizer: Any = None) -> tuple[dict, int] | None:
-    """Process a JSONL line. Uses pre-computed length if available."""
+def process_line(line: str, tokenizer: Any) -> tuple[dict, int] | None:
+    """Return a JSONL line's record and the token count of its rendered turns."""
     line = line.strip()
     if not line:
         return None
 
     obj = orjson.loads(line)
-
-    # Fast path: use pre-computed length
-    if "total_token_length" in obj:
-        return obj, obj["total_token_length"]
-
-    # Slow path: compute with tokenizer
-    if tokenizer is None:
-        raise ValueError("Record missing total_token_length and no tokenizer provided")
-
-    in_text, out_text = obj.get("input", ""), obj.get("output", "")
-    in_len = len(tokenizer(in_text, add_special_tokens=False)["input_ids"]) if in_text else 0
-    out_len = len(tokenizer(out_text, add_special_tokens=False)["input_ids"]) if out_text else 0
-    obj["total_token_length"] = in_len + out_len
+    # Rendered turns carry every special token, so their text is the record's.
+    texts = [message.get("content") or "" for message in obj["messages"]]
+    obj["total_token_length"] = sum(
+        len(tokenizer(text, add_special_tokens=False)["input_ids"]) for text in texts if text
+    )
 
     return obj, obj["total_token_length"]
 
@@ -72,7 +65,7 @@ def process_file(
     input_path: Path,
     output_dir: Path,
     bucket_sizes: list[int],
-    tokenizer: Any = None,
+    tokenizer: Any,
 ) -> dict[int | str, int]:
     """Process JSONL and write to bucket files."""
     # Setup buckets
@@ -117,7 +110,7 @@ def main():
     parser.add_argument("--output_dir", required=True, help="Output directory")
     parser.add_argument("--bucket_sizes", nargs="+", type=int, default=[16000, 32000, 64000])
     parser.add_argument(
-        "--tokenizer_path", help="Optional tokenizer (if data lacks total_token_length)"
+        "--tokenizer_path", required=True, help="Tokenizer that counts each record's tokens"
     )
     # Keep for backward compat but ignore
     parser.add_argument("--to_bucket", action="store_true", help=argparse.SUPPRESS)
@@ -131,13 +124,10 @@ def main():
 
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    # Load tokenizer only if needed
-    tokenizer = None
-    if args.tokenizer_path:
-        from transformers import AutoTokenizer
+    from transformers import AutoTokenizer
 
-        logger.info(f"Loading tokenizer: {args.tokenizer_path}")
-        tokenizer = AutoTokenizer.from_pretrained(args.tokenizer_path, trust_remote_code=True)
+    logger.info(f"Loading tokenizer: {args.tokenizer_path}")
+    tokenizer = AutoTokenizer.from_pretrained(args.tokenizer_path, trust_remote_code=True)
 
     logger.info(f"Input: {input_path}")
     logger.info(f"Output: {output_dir}")

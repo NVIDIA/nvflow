@@ -101,14 +101,6 @@ WORKFLOWS = _runnable_workflows()
 EXPECTED_RUNNABLE_WORKFLOW_COUNT = 61
 # Maintained workflows that still generate through NeMo-Skills or run it in their jobs.
 NEEDS_NEMO_SKILLS = {
-    "projects/finance/workflows/sft/gemma3_1b_it.yaml",
-    "projects/finance/workflows/sft/gemma3_27b_it.yaml",
-    "projects/finance/workflows/sft/gemma3_4b_it.yaml",
-    "projects/finance/workflows/sft/nemotron-3-nano.yaml",
-    "projects/finance/workflows/sft/qwen3_14b.yaml",
-    "projects/finance/workflows/sft/qwen3_4b.yaml",
-    "projects/finance/workflows/sft/qwen3_4b_production.yaml",
-    "projects/finance/workflows/sft/qwen3_4b_smoke.yaml",
     "projects/hopchain/workflows/image_filter/demo.yaml",
     "projects/hopchain/workflows/image_filter/full.yaml",
     "projects/hopchain/workflows/sdg/demo.yaml",

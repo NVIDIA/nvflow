@@ -91,8 +91,8 @@ the configured stages in any definition.
 itself. A project's launcher dependencies come from its own `pyproject.toml` and
 `uv.lock`, so run its workflows in its environment; from an NVFlow checkout:
 `uv run --project projects/<name> nvflow ...`, which creates that environment on
-first use. The maintained projects still install NeMo-Skills there for
-workflows that need it; see
+first use. Of the maintained projects, only HopChain still installs NeMo-Skills
+there, for its image filtering and SDG; see
 [Moving generation from NeMo-Skills to NeMo Gym](../guides/moving-generation-to-gym.md).
 
 NVFlow no longer builds project environments itself: `nvflow sync-project` and

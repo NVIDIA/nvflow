@@ -53,7 +53,7 @@ Five steps, top to bottom. Each step below opens with a **Goal** and ends with a
 
 > **Note:** This guide assumes you've already installed the client (see the [README](README.md#get-started): install `uv`, clone the repo, run `uv sync`).
 >
-> **Air-gapped / no internet on the install host?** Skip the local install and drive `nvflow` from the `nvflow-client` container, which you build on a connected host with `scripts/build_images.sh nvflow-client` (the CLI and every project baked in, with the environments finance and HopChain run in; no `uv sync`, no client internet) — see the **[remote launch guide](docs/operations/remote-launch.md)**. You still stage the worker images and models (Steps 2–3 below); only the install differs.
+> **Air-gapped / no internet on the install host?** Skip the local install and drive `nvflow` from the `nvflow-client` container, which you build on a connected host with `scripts/build_images.sh nvflow-client` (the CLI and every project baked in, with the environment HopChain runs in; no `uv sync`, no client internet) — see the **[remote launch guide](docs/operations/remote-launch.md)**. You still stage the worker images and models (Steps 2–3 below); only the install differs.
 
 **✅ Done when:** `uv run nvflow --help` prints the CLI usage, or you drive `nvflow` from the `nvflow-client` container.
 
@@ -259,8 +259,8 @@ uv sync
 
 ### NeMo-Run or NeMo-Skills not found
 ```bash
-uv sync                                          # NVFlow, with NeMo-Run
-uv run --project projects/<name> nvflow plan ... # a project's workflows, in its environment
+uv sync                                           # NVFlow, with NeMo-Run
+uv run --project projects/hopchain nvflow plan ... # HopChain's workflows, in its environment
 ```
 
 NVFlow itself never needs NeMo-Skills. Only workflows that still use its

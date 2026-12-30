@@ -15,7 +15,7 @@
 #SBATCH --partition=batch
 #SBATCH --qos=normal
 #SBATCH --time=0-04:00:00
-#SBATCH --dependency=afterok:700003:700004
+#SBATCH --dependency=afterok:700004:700005
 
 set -eoux pipefail
 

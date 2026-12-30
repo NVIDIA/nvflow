@@ -21,10 +21,8 @@ project.
 See [`INSTALL.md`](../../INSTALL.md) for shared setup, then
 [Slurm execution](../../docs/slurm/README.md) or
 [Ray execution](../../docs/ray/README.md) for your target.
-Run finance workflows in this project's environment: from the NVFlow checkout
-root, `uv run --project projects/finance nvflow ...`, which creates it from
-`uv.lock` on first use. Its SFT workflows still prepare data with NeMo-Skills,
-which the environment installs.
+Finance's workflows need nothing beyond NVFlow: from the NVFlow checkout root,
+`uv run nvflow ...` runs them.
 `pyproject.toml` keeps launcher dependencies minimal; its `worker` extra records
 finance utility dependencies that belong in compatible worker images.
 

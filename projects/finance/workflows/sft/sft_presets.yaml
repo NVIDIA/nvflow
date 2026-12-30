@@ -86,9 +86,9 @@ presets:
       model_name: null
       tokenizer:
         name: ${policy.model_name} ## specify if you'd like to use a tokenizer different from the model's default
-        # [FINANCE] Passthrough: our data is already rendered, with <|im_start|>
-        # tags or as nemo_rl.render_sft_data turns, which also need data.add_bos
-        # and data.add_eos false. The example's template is for SQuAD.
+        # [FINANCE] Passthrough: nemo_rl.render_sft_data already rendered our
+        # turns, which also need data.add_bos and data.add_eos false. The
+        # example's template is for SQuAD.
         chat_template: "{% for message in messages %}{{ message['content'] }}{% endfor %}"
         chat_template_kwargs: null # can be used to pass kwargs to the chat template, e.g., enable_thinking=true
       # [FINANCE] The example's batch and length are for its 1B demo.
@@ -328,7 +328,7 @@ presets:
       train: {}
       validation: {}
       default:
-        # [FINANCE] prepare_for_sft writes input and output fields.
+        # [FINANCE] Finance's workflows set their own dataset, openai_format.
         dataset_name: ResponseDataset
         input_key: input
         output_key: output

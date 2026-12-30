@@ -39,8 +39,9 @@ base_output_dir: /workspace/outputs/finance/sp500/workflow-4-sft
 # Stages run in sequence. Each stage depends on the previous one's output.
 pipeline_stages:
   - data_transformation           # Step 0: Transform raw dataset to training format
-  - prepare_for_sft               # Step 1: Format data for SFT (applies prompt template)
+  - prepare_for_sft               # Step 1: Build SFT conversations (applies prompt template)
   - train_validation_split        # Step 2: Split into train/val sets
+  - render_sft_data               # Step 2: Render both sets with the model's chat template
   - sequence_length_grouping      # Step 3: Group train data by sequence length
   - training                      # Step 4: Run SFT training
   - eval                          # Step 5: Evaluate checkpoints on finance benchmarks
@@ -54,6 +55,7 @@ directories:
   step-0-data-transformation: ${base_output_dir}/step-0-data-transformation               # Transformed input data (chunked)
   step-1-prepare-for-sft: ${base_output_dir}/step-1-prepare-for-sft                       # Prepared training data
   step-2-train-validation-split: ${base_output_dir}/step-2-train-validation-split         # Train/val split
+  step-2-rendered-sft-data: ${base_output_dir}/step-2-train-validation-split/rendered     # Chat-template-rendered train/val sets
   step-3-sequence-length-grouping: ${base_output_dir}/step-3-sequence-length-grouping     # Grouped train data by sequence length
   step-4-training: ${base_output_dir}/step-4-training                                               # Model checkpoints
   step-5-eval: ${base_output_dir}/step-5-eval                                                         # Evaluation results
@@ -107,20 +109,14 @@ stages:
   # --------------------------------------------------------------------------
   # Stage 1: Prepare Data for SFT
   # --------------------------------------------------------------------------
-  # Formats training data using nemo_skills.training.prepare_data
-  # Applies prompt template, tokenizer chat formatting, and filters
+  # Builds one OpenAI-format conversation per distinct (problem, generation)
+  # pair: the prompt template filled with the row as the user turn, and the
+  # row's reply as the assistant turn
   prepare_for_sft:
     uses: project:nvfinance.stages.sft.prepare_for_sft:PrepareForSFTStage
     input_dir: ${directories.step-0-data-transformation}/chunks  # Chunked data from data_transformation
     output_dir: ${directories.step-1-prepare-for-sft}            # Where to save prepared data
-
-    # Data preparation arguments - MODEL-SPECIFIC (override in model configs)
-    # prepare_data_kwargs:
-    #   ctx_args: >-
-    #     ++tokenizer=/path/to/tokenizer
-    #     ++prompt_config=project://prompts/secque_template.yaml
-    #     ++chat_template_kwargs.enable_thinking=true  # or ++system_message="/think"
-
+    prompt_config: project://prompts/secque_template.yaml
     dependencies:
       - data_transformation
 
@@ -129,7 +125,6 @@ stages:
   # --------------------------------------------------------------------------
   # Split prepared data into training and validation sets
   # Uses stratified sampling to maintain question_type distribution
-  # Filters out samples exceeding max_token_length
   train_validation_split:
     uses: data.train_validation_split
     contract_version: 1
@@ -140,12 +135,27 @@ stages:
     val_ratio: 0.1              # 10% validation, 90% training
     stratify_by: question_type  # Maintain question_type distribution
     random_seed: 42             # For reproducibility
-    fields: [input, output, uuid, total_token_length]  # SFT record projection
-    max_token_length: 49152     # Filter samples > 48K tokens (48 × 1024)
-    token_length_field: total_token_length
+    fields: [messages, metadata]  # SFT record projection
 
     dependencies:
       - prepare_for_sft
+
+  # --------------------------------------------------------------------------
+  # Stage 2: Render Both Sets with the Model's Chat Template
+  # --------------------------------------------------------------------------
+  # Drops records of max_tokens or more, as the split's 48K token limit did
+  render_sft_data:
+    uses: nemo_rl.render_sft_data
+    contract_version: 1
+    train: ${directories.step-2-train-validation-split}/train.jsonl
+    validation: ${directories.step-2-train-validation-split}/val.jsonl
+    output_dir: ${directories.step-2-rendered-sft-data}
+    tokenizer: ???              # MODEL-SPECIFIC (override in model configs)
+    chat_template_kwargs:
+      enable_thinking: true
+    max_tokens: 49152           # 48 × 1024
+    dependencies:
+      - train_validation_split
 
   # --------------------------------------------------------------------------
   # Stage 3: Group Train Data by Sequence Length
@@ -154,11 +164,11 @@ stages:
   # Validation set remains ungrouped (generic) for realistic evaluation
   sequence_length_grouping:
     uses: project:nvfinance.stages.sft.sequence_length_grouping:SequenceLengthGroupingStage
-    input_file: ${directories.step-2-train-validation-split}/train.jsonl  # Only group train data
+    input_file: ${directories.step-2-rendered-sft-data}/train.jsonl  # Only group train data
     output_dir: ${directories.step-3-sequence-length-grouping}
     # tokenizer_path - MODEL-SPECIFIC (override in model configs)
 
-    # Group boundaries (total sequence length: input + output tokens)
+    # Group boundaries (total sequence length: the rendered turns' tokens)
     # Based on data stats: median ~23K tokens, P95 ~31K tokens
     bucket_sizes:
       - 16000   # ≤16K tokens (~12% of data)
@@ -168,7 +178,7 @@ stages:
       # overflow: >48K tokens (~2% of data)
 
     dependencies:
-      - train_validation_split
+      - render_sft_data
 
   # --------------------------------------------------------------------------
   # Stage 4: Training (Supervised Fine-Tuning)
@@ -178,15 +188,15 @@ stages:
     contract_version: 1
     presets_file: project://workflows/sft/sft_presets.yaml
     # Data paths (shared across all models)
-    training_data: ${directories.step-2-train-validation-split}/train.jsonl
-    validation_data: ${directories.step-2-train-validation-split}/val.jsonl
+    training_data: ${directories.step-2-rendered-sft-data}/train.jsonl
+    validation_data: ${directories.step-2-rendered-sft-data}/validation.jsonl
     output_dir: ${directories.step-4-training}
 
     # MODEL-SPECIFIC - Override in model configs:
     # model_name, hf_checkpoint_path, total_gpus, preset, overrides
 
     dependencies:
-      - train_validation_split
+      - render_sft_data
       - sequence_length_grouping
 
     # Cluster configuration (shared defaults)
@@ -203,6 +213,17 @@ stages:
     # All training deps are in the nemo-rl container
     stage_kwargs:
       installation_command: "true"
+
+    # The rendered turns already hold every special token.
+    overrides:
+      data:
+        add_bos: false
+        add_eos: false
+        default:
+          dataset_name: openai_format
+          use_preserving_dataset: true
+          input_key: null
+          output_key: null
 
   # --------------------------------------------------------------------------
   # Stage 5: Evaluate Checkpoints on Finance Benchmarks

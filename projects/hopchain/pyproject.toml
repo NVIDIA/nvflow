@@ -35,6 +35,17 @@ packages = ["nvhopchain"]
 # nemo-skills is a git reference.
 allow-direct-references = true
 
+[dependency-groups]
+# NVFlow's CI runs its NeMo-Skills tests in this environment; it collects every
+# project's tests, which import these.
+ci = [
+    "markdownify>=1.2,<2",
+    "pytest>=9,<10",
+    "pytest-cov>=7,<8",
+    "pytest-timeout>=2.4,<3",
+    "tenacity>=9.1,<10",
+]
+
 # uv applies overrides and constraints only from the project it installs, so a
 # project repeats NVFlow's own, then adds those NeMo-Skills needs.
 [tool.uv]

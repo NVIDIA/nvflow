@@ -580,9 +580,9 @@ def _golden_files(directory: Path) -> dict[str, str]:
 @pytest.mark.parametrize(
     "case",
     [
-        # SFT prepares its data, and HopChain filters images, through NeMo-Skills.
+        # HopChain filters images through NeMo-Skills.
         pytest.param(case, marks=pytest.mark.requires_nemo_skills)
-        if case in {"finance-sft-qwen3_4b", "hopchain-image-filter-demo"}
+        if case == "hopchain-image-filter-demo"
         else case
         for case in sorted(CASES)
     ],

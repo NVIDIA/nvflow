@@ -6,17 +6,18 @@
 
 # Parameters
 #SBATCH --account=acct
-#SBATCH --comment=nvflow,workflow=finance:sft/qwen3_4b,stage=eval,experiment=sft-eval-step10-convert
-#SBATCH --gpus-per-node=1
-#SBATCH --job-name=golden_sft-eval-step10-convert
+#SBATCH --comment=nvflow,workflow=finance:sft/qwen3_4b,stage=sequence_length_grouping,experiment=sft-sequence_length_grouping
+#SBATCH --exclusive
+#SBATCH --gpus-per-node=0
+#SBATCH --job-name=golden_sft-sequence_length_grouping
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=1
 #SBATCH --open-mode=append
-#SBATCH --output=/workspace/outputs/finance/demo/workflow-4-sft/qwen3_4b/step-4-training/model-qwen3-4b-8g-tp2-pp1-cp2-seq32k/hf_models/convert-logs/step_10/sft-eval-step10-convert_%j_sbatch.log
-#SBATCH --partition=batch
+#SBATCH --output=/workspace/outputs/finance/demo/workflow-4-sft/qwen3_4b/step-3-sequence-length-grouping/logs/sft-sequence_length_grouping_%j_sbatch.log
+#SBATCH --partition=cpu
 #SBATCH --qos=normal
 #SBATCH --time=0-04:00:00
-#SBATCH --dependency=afterok:700005
+#SBATCH --dependency=afterok:700004
 
 set -evx
 
@@ -48,7 +49,7 @@ export WANDB_API_KEY=golden-wandb_api_key
 
 # Command 1
 
-srun --output /workspace/outputs/finance/demo/workflow-4-sft/qwen3_4b/step-4-training/model-qwen3-4b-8g-tp2-pp1-cp2-seq32k/hf_models/convert-logs/step_10/main_sft-eval-step10-convert_%j_srun.log --container-image rl-image --container-mounts /workspace:/workspace,/hf:/hf,/remote/jobs:/remote/jobs,/remote/jobs/sft-eval-step10-convert/sft-eval-step10-convert_<TS>/nemo-run:/nemo_run --container-workdir /nemo_run/code --wait=60 --kill-on-bad-exit=1 --no-container-mount-home --mpi=pmix --wait=10 --kill-on-bad-exit=1 --ntasks-per-node=1 --nodes=1 --container-env=AZURE_OPENAI_API_KEY,GEMINI_API_KEY,HF_HOME,HF_TOKEN,NEMO_SKILLS_SANDBOX_PORT,NGC_API_KEY,NVIDIA_API_KEY,OPENAI_API_KEY,PYTHONPATH,SLURM_MASTER_NODE,WANDB_API_KEY --gpus-per-node=1 bash /nemo_run/scripts/nemo-run.sh
+srun --output /workspace/outputs/finance/demo/workflow-4-sft/qwen3_4b/step-3-sequence-length-grouping/logs/main_sft-sequence_length_grouping_%j_srun.log --container-image ns-image --container-mounts /workspace:/workspace,/hf:/hf,/remote/jobs:/remote/jobs,/remote/jobs/sft-sequence_length_grouping/sft-sequence_length_grouping_<TS>/nemo-run:/nemo_run --container-workdir /nemo_run/code --wait=60 --kill-on-bad-exit=1 --no-container-mount-home --mpi=pmix --wait=10 --kill-on-bad-exit=1 --ntasks-per-node=1 --nodes=1 --container-env=AZURE_OPENAI_API_KEY,GEMINI_API_KEY,HF_HOME,HF_TOKEN,NEMO_SKILLS_SANDBOX_PORT,NGC_API_KEY,NVIDIA_API_KEY,OPENAI_API_KEY,PYTHONPATH,SLURM_MASTER_NODE,WANDB_API_KEY --overlap --gpus-per-node=0 bash /nemo_run/scripts/nemo-run.sh
 
 exitcode=$?
 

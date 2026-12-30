@@ -268,12 +268,16 @@ def test_remaining_capture_stages_declare_actual_outputs(fake_nemo_cli: None) ->
     sft_plan = _capture(
         PrepareForSFTStage(),
         "prepare_for_sft",
-        {"input_dir": "/input", "output_dir": "/sft", "add_token_counts": False},
+        {"input_dir": "/input", "output_dir": "/sft", "prompt_config": "/prompts/sft.yaml"},
     )
     grouping_plan = _capture(
         SequenceLengthGroupingStage(),
         "sequence_length_grouping",
-        {"input_file": "/sft/final_result.jsonl", "output_dir": "/grouped"},
+        {
+            "input_file": "/sft/final_result.jsonl",
+            "output_dir": "/grouped",
+            "tokenizer_path": "/models/tokenizer",
+        },
     )
     split_plan = TrainValidationSplitStage().plan(
         _context(

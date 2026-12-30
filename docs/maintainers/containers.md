@@ -75,7 +75,7 @@ following the final stage of vLLM's own image, because vLLM's Dockerfile
 installs Python from the deadsnakes PPA, which no longer publishes 3.13.14.
 Do not replace that build with a published Python 3.12 image.
 
-> **Tip:** The projects' `pyproject.toml` files are the NeMo-Skills version source of truth; keep the `NEMO_SKILLS_COMMIT` pin in `Dockerfile.nemo-skills` equal to theirs, as `tests/test_dependency_platforms.py` checks. For optional containers (`megatron`, `sandbox`, `verl`), build them from the matching upstream [NeMo-Skills Dockerfiles](https://github.com/NVIDIA-NeMo/Skills/tree/bcf059af55c20a89f797724598f9908d126153e6/dockerfiles).
+> **Tip:** HopChain's `pyproject.toml` is the NeMo-Skills version source of truth; keep the `NEMO_SKILLS_COMMIT` pin in `Dockerfile.nemo-skills` equal to its pin, as `tests/test_dependency_platforms.py` checks. For optional containers (`megatron`, `sandbox`, `verl`), build them from the matching upstream [NeMo-Skills Dockerfiles](https://github.com/NVIDIA-NeMo/Skills/tree/bcf059af55c20a89f797724598f9908d126153e6/dockerfiles).
 
 ### Audit pins against sibling clones
 

@@ -40,7 +40,6 @@ WORKFLOWS = {
 }
 # Workflows that still generate through NeMo-Skills or run it in their jobs.
 NEEDS_NEMO_SKILLS = {
-    "projects/finance/workflows/sft/qwen3_4b.yaml",
     "projects/hopchain/workflows/sdg/full.yaml",
 }
 
