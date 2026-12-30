@@ -2,8 +2,11 @@
 # Finance SDG Pipeline - Smoke Test Configuration
 # ============================================================================
 # Minimal configuration for full pipeline smoke testing.
-# 2 companies, 5 seed questions, 1 random seed, 1 year.
+# 2 companies, 5 seed questions, 2 answers per question, 1 year.
 # Inherits demo config (which inherits production config).
+#
+# Answers think, so they carry the reasoning SFT trains on, and the filter runs
+# on SGLang, as production's answer, selection and filter steps do.
 #
 # Usage:
 #   uv run nvflow run --all --config projects/finance/workflows/sdg/template-based-sdg-smoke.yaml --cluster my_cluster
@@ -21,6 +24,7 @@ pipeline_stages:
   - map_questions_to_context
   - generate_answers
   - genselect_answers
+  - filter_answers
 
 # ============================================================================
 # Smoke Test Overrides - Minimize data at every stage
@@ -48,15 +52,16 @@ stages:
       server_args: "--max-model-len 16384"
 
   generate_answers:
-    inline_args: "++chat_template_kwargs.enable_thinking=false"
+    inline_args: "++chat_template_kwargs.enable_thinking=true ++inference.tokens_to_generate=8192"
     stage_kwargs:
       model: /hf_models/Qwen/Qwen3-4B
       server_type: vllm
       server_gpus: 1
       server_nodes: 1
       num_chunks: 1
-      num_random_seeds: 1
-      server_args: "--max-model-len 16384"
+      num_random_seeds: 2
+      # A prompt holds up to 10K tokens of filing context, plus 8K generated.
+      server_args: "--max-model-len 32768 --reasoning-parser qwen3"
 
   genselect_answers:
     inline_args: "++chat_template_kwargs.enable_thinking=false"
@@ -66,4 +71,14 @@ stages:
       server_gpus: 1
       server_nodes: 1
       num_chunks: 1
-      server_args: "--max-model-len 16384"
+      server_args: "--max-model-len 32768"
+
+  filter_answers:
+    inline_args: "++generation_key=filter_generation ++inference.tokens_to_generate=4192 ++chat_template_kwargs.enable_thinking=false"
+    stage_kwargs:
+      model: /hf_models/Qwen/Qwen3-4B
+      server_type: sglang
+      server_gpus: 1
+      server_nodes: 1
+      num_chunks: 1
+      server_args: "--context-length 32768"

@@ -1,0 +1,37 @@
+# ============================================================================
+# GRPO Data Preparation - Smoke Test Configuration
+# ============================================================================
+# Validates the template-based SDG smoke's questions with GPT-OSS-120B, as
+# production does, then runs the CPU steps through prepare_data. No rollouts
+# or training.
+#
+# Usage (after sdg/template-based-sdg-smoke):
+#   uv run nvflow run --all --config projects/finance/workflows/grpo/data-prep-smoke.yaml --cluster my_cluster
+# ============================================================================
+
+_base_: qwen3_4b.yaml
+
+workflow:
+  description: "GRPO data preparation smoke: question validation and the CPU steps"
+  runnable: true
+
+scope: smoke
+
+_sdg_output: /workspace/outputs/finance/smoke/workflow-3-template-based-sdg/step-5-filter-answers
+
+pipeline_stages:
+  - validate_questions
+  - data_transformation
+  - apply_prompt_template
+  - convert_to_responses_api
+  - prepare_data
+
+environments:
+  equivalence_llm_judge:
+    raw_train_data: ${_sdg_output}
+
+stages:
+  validate_questions:
+    source_data: ${_sdg_output}
+    stage_kwargs:
+      num_chunks: 1
