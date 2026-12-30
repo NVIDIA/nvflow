@@ -744,7 +744,9 @@ def test_launch_plan_to_dict_normalizes_path_parameters() -> None:
     assert payload["stages"][0]["tasks"][0]["parameters"]["path"] == "/workspace/output"
 
 
+@pytest.mark.parametrize("render_left_behind", [False, True])
 def test_starter_stage_plans_nemo_gym_generation_without_capture(
+    render_left_behind: bool,
     tmp_path: Path,
     monkeypatch,
 ) -> None:
@@ -764,6 +766,13 @@ def test_starter_stage_plans_nemo_gym_generation_without_capture(
             "num_chunks": 1,
         },
     }
+    # Live planning sees the render a run whose GPU job failed left behind; the
+    # retry must render again, so it reads the input and prompt as they are now.
+    filesystem = types.SimpleNamespace(
+        batch_exists=lambda paths: dict.fromkeys(paths, False),
+        batch_completion_matches=lambda probes: [False] * len(probes),
+        is_nonempty_file=lambda _path: True,
+    )
     context = PlanningContext(
         stage="generate_answer",
         config=config,
@@ -771,6 +780,8 @@ def test_starter_stage_plans_nemo_gym_generation_without_capture(
         target=TargetBinding.resolve("cluster-a"),
         expname="sdg-simple-generate",
         run_after=(),
+        live=render_left_behind,
+        filesystem=filesystem if render_left_behind else None,
     )
 
     stage_plan = plan_stage(GenerateAnswerStage(), context)

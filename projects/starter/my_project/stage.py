@@ -69,6 +69,9 @@ class GenerateAnswerStage(BaseStage):
                 # Gym joins each reply to its row by the prompt, so rows that render
                 # the same prompt would lose replies; stop the render instead.
                 fail_on_duplicate_prompts=True,
+                # Render on every run: a render left by a run whose GPU job failed
+                # would otherwise be reused after the input or prompt changed.
+                force_render=True,
                 rollout=config["rollout"],
             )
         )

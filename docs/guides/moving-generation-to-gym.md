@@ -100,7 +100,9 @@ project's `pyproject.toml`, and keep NVFlow's.
 A project copied from the v1.2.0 starter generates through NeMo-Skills, which
 NVFlow 1.2.0 provided, so it keeps working only while it stays on v1.2.0. Before
 moving it to a later NVFlow, take this starter's stage, the `rollout` block of
-its `workflows/generate.yaml` and its `pyproject.toml` settings, then run
-`uv lock --upgrade-package nvflow`; its jobs then need the `nemo-gym` image
+its `workflows/generate.yaml` and its `pyproject.toml` settings, point its
+`[tool.uv.sources].nvflow` at `main` (or, once it exists, the first release
+after v1.2.0), then run `uv lock --upgrade-package nvflow`; its jobs then need
+the `nemo-gym` image
 instead of `nemo-skills`. To keep generating through NeMo-Skills instead,
 declare it with the settings it needs, as `projects/finance/pyproject.toml` does.

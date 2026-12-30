@@ -139,7 +139,10 @@ ray:
 ```
 
 `gpus_per_node` declares the size of each node in the cluster, 8 GPUs here;
-Starter's vLLM server uses one of them.
+Starter's vLLM server uses one of them. No Starter job uses the `nemo-skills`
+role: its route names the controller's cluster, so the
+[Ray-on-Slurm harness](../../scripts/ray-test/README.md) knows which image to
+start it with.
 
 When the controller reaches a cluster through a different address or secret
 than the launcher, add `controller_jobs_url` or `controller_credential_env` as
