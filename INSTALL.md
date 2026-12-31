@@ -65,21 +65,22 @@ Five steps, top to bottom. Each step below opens with a **Goal** and ends with a
 
 Slurm and Ray run the same worker images, and targets refer to each by its
 role. The Starter workflow needs only `nemo-gym` and `vllm`; on Ray, NVFlow's
-controller also runs on a cluster with the `nemo-skills` image. NVFlow
+controller also runs on a cluster with the `nvflow-worker` image. NVFlow
 publishes no container images: you build them yourself and push them to a
 registry your targets can pull from.
 
 **Build the NVFlow images.** Every worker image builds from this repository's
 Dockerfiles: `nemo-rl` (SFT and GRPO training), `nemo-gym` (evaluation, rollout
-collection, and Gym data preparation), `nemo-skills` (SDG, evaluation, data
-preparation), `vllm` (model serving), and `sglang` (only for workflows that
-select SGLang). Their environments are built in, so jobs install nothing at
+collection, and Gym data preparation), `nvflow` (`nvflow-worker`: finance's CPU
+jobs, and NVFlow's Ray controller), `nemo-skills` (HopChain, and CPU jobs of
+projects that name no image), `vllm` (model serving), and `sglang` (only for
+workflows that select SGLang). Their environments are built in, so jobs install nothing at
 runtime. On a connected Linux host with Docker and Buildx 0.28 or newer, from a
 clean clone:
 
 ```bash
 export REGISTRY=<registry-host>/<namespace>  # a registry your target can pull from
-scripts/build_images.sh nemo-skills nemo-rl nemo-gym vllm-0-32-0  # add sglang-0-5-17 for SGLang workflows
+scripts/build_images.sh nemo-skills nemo-rl nemo-gym vllm-0-32-0 nvflow-worker  # add sglang-0-5-17 for SGLang workflows
 ```
 
 The builds take hours. Each image builds for both amd64 and arm64, so an amd64

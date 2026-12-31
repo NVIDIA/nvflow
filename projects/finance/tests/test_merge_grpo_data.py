@@ -27,6 +27,7 @@ from nvfinance.utils.rl.merge_grpo_data import main, merge
 
 from nvflow.core.workflow_definition import load_workflow
 from nvflow.execution import PlanningContext, TargetBinding
+from nvflow.project import ProjectResolver
 from nvflow.stages.data.split_contract import publish_split_marker, validate_split_marker
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / "workflows"
@@ -127,6 +128,7 @@ def _context(config: dict[str, Any]) -> PlanningContext:
         target=TargetBinding.resolve("test"),
         expname="rl_data",
         run_after=(),
+        project_context=ProjectResolver().resolve_reference("finance"),
     )
 
 
@@ -138,7 +140,7 @@ def test_the_stage_merges_in_one_job() -> None:
     assert "nvfinance.utils.rl.merge_grpo_data" in command
     assert '{"web_on": "/teacher/web_on/grpo", "web_off": "/teacher/web_off/grpo"}' in command
     assert "--seed 7" in command
-    assert task.commands[0].container == "nemo-skills"
+    assert task.commands[0].container == "nvflow"
     assert {output.path for output in task.outputs} == {
         f"/out/rl-data/{ENV}/{name}"
         for name in ("train.jsonl", "val.jsonl", "report.json", "split.done")

@@ -10,7 +10,7 @@
 # baselines are scored.
 #
 # Stage              What runs                                  Container, Slurm jobs
-# sft_data           merge the sets, drop repeated questions    nemo-skills: 1 CPU job
+# sft_data           merge the sets, drop repeated questions    nvflow: 1 CPU job
 #                    and flagged traces, rename the teacher,
 #                    shuffle
 # rendered_sft_data  render each conversation once with         nemo-rl: 1 CPU job
@@ -65,7 +65,6 @@ stages:
   sft_data:
     description: "Merge the SFT trace sets into one shuffled training file, and the held-out traces into the validation file"
     uses: project:nvfinance.stages.sft.merge_sft_traces:MergeSFTTracesStage
-    container: nemo-skills
     output_dir: ${directories.step-0-sft-data}
     # A question two sets share keeps the first set's trace.
     traces:

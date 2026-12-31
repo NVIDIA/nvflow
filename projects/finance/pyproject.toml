@@ -12,6 +12,7 @@ dependencies = [
 worker = [
     "beautifulsoup4",
     "datasets",
+    "datasketch",
     "edgartools",
     "httpx",
     "jsonlines",

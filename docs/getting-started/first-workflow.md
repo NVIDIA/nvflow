@@ -8,7 +8,7 @@ workflow on a direct Slurm or supplied Ray target.
 - Complete [INSTALL.md](../../INSTALL.md), then set up a
   [Slurm](../slurm/README.md) or [Ray](../ray/README.md#set-up-a-ray-target)
   target. The starter needs only the `nemo-gym` and `vllm` images; on Ray,
-  NVFlow's controller also runs on a cluster with the `nemo-skills` image.
+  NVFlow's controller also runs on a cluster with the `nvflow-worker` image.
 - Configure a target such as `my_cluster`; pass it explicitly to planning and
   execution commands.
 - Mount `/hf_models/Qwen/Qwen3-4B` in the selected worker target.

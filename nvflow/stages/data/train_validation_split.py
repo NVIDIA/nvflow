@@ -166,7 +166,7 @@ class TrainValidationSplitStage(PlannedExecutionStage):
     """
 
     def plan(self, context: PlanningContext) -> StagePlan:
-        from nvflow.execution import plan_run_cmd
+        from nvflow.execution import default_cpu_container, plan_run_cmd
 
         config = context.config
         input_file = config["input_file"]
@@ -184,7 +184,7 @@ class TrainValidationSplitStage(PlannedExecutionStage):
                 context,
                 split_command(input_file=input_file, output_dir=output_dir, config=config),
                 cluster=context.target.cluster,
-                container=str(config.get("container") or "nemo-skills"),
+                container=str(config.get("container") or default_cpu_container(context)),
                 installation_command=config.get("installation_command"),
                 log_dir=f"{output_dir}/logs",
                 output_dir=output_dir,

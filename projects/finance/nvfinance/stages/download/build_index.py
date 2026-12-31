@@ -72,7 +72,7 @@ class BuildSecIndexStage(CapturedExecutionStage):
             run_cmd(
                 ctx=wrap_arguments(cmd),
                 cluster=cluster,
-                container=config.get("container", "nemo-skills"),
+                container=config.get("container"),
                 num_gpus=config.get("num_gpus", 0),
                 **config.get("stage_kwargs", {}),
                 expname=expname,

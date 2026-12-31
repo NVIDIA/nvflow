@@ -184,7 +184,7 @@ def test_only_the_rl_expert_check_runs_in_chunks(question_set: str, chunk_jobs: 
     assert [
         (job.stage, job.commands[0].container, job.resources[0].gpus_per_node) for job in jobs
     ] == [
-        ("merge_questions", "nemo-skills", 0),
+        ("merge_questions", "nvflow", 0),
         ("merge_questions", "vllm", 1),
         ("verify_questions", "nemo-gym", 0),
         *[("verify_questions", "nemo-gym", 0)] * chunk_jobs,

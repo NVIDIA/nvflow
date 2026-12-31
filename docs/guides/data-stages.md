@@ -15,9 +15,10 @@ uv run nvflow stage-type-info data.decontaminate
 uv run nvflow stage-type-info data.filter
 ```
 
-They run in the `nemo-skills` container by default (set `container` to change
-it). Dedup's near-duplicate layer needs `datasketch`, which NVFlow's
-`nemo-skills` image includes.
+They run in the project's `cpu_container` role, or in `nemo-skills` when the
+project names none (set `container` to change it). Dedup's near-duplicate layer
+needs `datasketch`, which NVFlow's `nemo-skills` and `nvflow-worker` images
+include.
 
 ## Remove duplicates
 

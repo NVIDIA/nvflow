@@ -21,7 +21,7 @@ import shlex
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from nvflow.execution import ArtifactDeclaration, PlannedExecutionStage
+from nvflow.execution import ArtifactDeclaration, PlannedExecutionStage, default_cpu_container
 from nvflow.stages.data.decontaminate_worker import (
     COMPLETION_NAME,
     OUTPUT_NAMES,
@@ -95,7 +95,7 @@ class DecontaminateStage(PlannedExecutionStage):
         settings = json.dumps(
             {key: config[key] for key in SETTINGS_KEYS if key in config}, sort_keys=True
         )
-        container = str(config.get("container") or "nemo-skills")
+        container = str(config.get("container") or default_cpu_container(context))
         embedding = _embedding_placement(config, container)
 
         def command(step: str, *extra: str) -> str:

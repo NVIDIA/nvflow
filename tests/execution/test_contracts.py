@@ -1813,6 +1813,7 @@ def test_embedded_eval_composes_checkpoint_plans(monkeypatch) -> None:
             "nemo-gym": "nemo-gym-image",
             "nemo-rl": "nemo-rl-image",
             "nemo-skills": "nemo-skills-image",
+            "nvflow": "nvflow-image",
             "vllm": "vllm-image",
         },
     }

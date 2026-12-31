@@ -242,6 +242,7 @@ def portable_cluster_config(*, gpus_per_node: int = 8) -> dict[str, Any]:
         "nemo-gym",
         "nemo-rl",
         "nemo-skills",
+        "nvflow",
         "sglang",
         "vllm",
     )

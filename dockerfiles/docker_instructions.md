@@ -1,7 +1,7 @@
 # Build and Stage NVFlow's Container Images
 
-NVFlow builds images for NeMo-RL, NeMo-Gym, NeMo-Skills, vLLM, SGLang, and the
-optional `nvflow-client` launcher. Slurm and Ray targets use the same images,
+NVFlow builds images for NeMo-RL, NeMo-Gym, NeMo-Skills, vLLM, SGLang, its CPU
+worker (`nvflow-worker`), and the optional `nvflow-client` launcher. Slurm and Ray targets use the same images,
 and each ships its environments built in, so jobs install nothing at runtime.
 Each image's contents and version pins are in [`README.md`](README.md).
 
@@ -61,8 +61,9 @@ rerun.
 
 ### Build and push
 
-Build from a clean, normal clone: `nvflow-client` records the commit, so the
-script refuses a dirty tree or a linked worktree. Run it inside `tmux` or
+Build from a clean, normal clone: `nvflow-client` records the commit and
+`nvflow-worker` reads NVFlow's version from `.git`, so the script refuses a
+dirty tree or a linked worktree. Run it inside `tmux` or
 `screen`, because the builds take hours:
 
 ```bash
@@ -70,8 +71,8 @@ scripts/build_images.sh
 ```
 
 The script builds `nemo-skills`, `nemo-rl`, `nemo-gym`, `vllm-0-32-0`,
-`sglang-0-5-17`, and `nvflow-client` one at a time, each for `linux/amd64` and
-`linux/arm64`. It
+`sglang-0-5-17`, `nvflow-worker`, and `nvflow-client` one at a time, each for
+`linux/amd64` and `linux/arm64`. It
 pushes each with `--provenance=false --sbom=false`, so registries that do not
 understand attestation manifests can read it, checks that every pushed
 manifest lists both platforms, and stops at the first failure with the end of
@@ -83,6 +84,7 @@ that target's log. Full logs and pushed digests go to
 - `nvflow-nemo-gym:12dc756`
 - `nvflow-vllm:v0.32.0`
 - `nvflow-sglang:v0.5.17-ray2.58.0`
+- `nvflow-worker:v1.2.0`
 - `nvflow-client:v1.2.0`
 
 Options:
@@ -101,7 +103,7 @@ Options:
 
 Run one copy of the script per builder at a time. If an image fails, rerun it
 and the images after it, for example
-`scripts/build_images.sh vllm-0-32-0 sglang-0-5-17 nvflow-client`; completed steps come from
+`scripts/build_images.sh vllm-0-32-0 sglang-0-5-17 nvflow-worker nvflow-client`; completed steps come from
 the build cache, except in `nemo-skills`, which always rebuilds from scratch.
 Two arm64 failures come from emulation rather than from the image:
 
@@ -117,6 +119,7 @@ Two arm64 failures come from emulation rather than from the image:
 The `nemo-skills`, `vllm`, and `sglang` builds fail unless Python, Ray, and the
 serving engine match their pins, `pip check` passes, and the tokenizer files
 load. The `nemo-rl` and `nemo-gym` builds check the Gym environments they add,
+the worker build checks Python, Ray, and the packages finance's jobs import,
 and the client build checks Python and Ray in every environment it bakes. The
 script also checks that every pushed manifest lists both platforms. Two checks
 remain. On a host of the other architecture they run under QEMU.
@@ -124,9 +127,10 @@ remain. On a host of the other architecture they run under QEMU.
 The tokenizer files load without network access:
 
 ```bash
-docker run --rm --network=none --entrypoint python3 \
-  "$REGISTRY/nvflow-nemo-skills:v1.2.0" \
-  -c 'import tiktoken; tiktoken.get_encoding("cl100k_base"); print("OK")'
+for image in nvflow-nemo-skills:v1.2.0 nvflow-worker:v1.2.0; do
+  docker run --rm --network=none --entrypoint python3 "$REGISTRY/$image" \
+    -c 'import tiktoken; tiktoken.get_encoding("cl100k_base"); print("OK")'
+done
 for image in nvflow-vllm:v0.32.0 nvflow-sglang:v0.5.17-ray2.58.0; do
   docker run --rm --network=none --entrypoint python3 "$REGISTRY/$image" -c '
 from openai_harmony import load_harmony_encoding, HarmonyEncodingName

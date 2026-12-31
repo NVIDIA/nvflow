@@ -2,6 +2,8 @@ manifest_version: 1
 project: finance
 description: "End-to-end pipeline for financial model training and evaluation"
 requires_nvflow: ">=1.2.1.dev0,<2"
+# Finance's CPU jobs need its worker packages, which the nvflow-worker image holds.
+cpu_container: nvflow
 python_source_root: .
 
 recipes:

@@ -227,7 +227,7 @@ def plan_gym_generation(
     """Plan one Gym generation: a captured ``submit_gym_generation`` call, or a direct
     call with a whole ``rollout`` block, which may also set ``render_container`` and
     ``fail_on_duplicate_prompts``."""
-    from nvflow.execution.operations import with_installation_command
+    from nvflow.execution.operations import default_cpu_container, with_installation_command
     from nvflow.integrations.nemo_gym.job_groups import stage_plan_from_jobs
     from nvflow.integrations.nemo_gym.native_rollout import rollout
 
@@ -247,7 +247,7 @@ def plan_gym_generation(
     rollout_run_after = kwargs.get("run_after")
     # In the client's own container, the render can share a Slurm job with the
     # steps around it.
-    render_container = str(kwargs.get("render_container") or "nemo-skills")
+    render_container = str(kwargs.get("render_container") or default_cpu_container(context))
     if not render_exists or force_render:
         render_command = build_responses_render_cmd(
             input_file=str(kwargs["input_file"]),

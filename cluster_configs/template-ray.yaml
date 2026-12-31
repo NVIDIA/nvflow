@@ -70,7 +70,7 @@ executor: ray
 ray:
   # Durable NVFlow controller runs as a Ray Job here. This cluster must reach
   # every child Jobs endpoint and every cross-cluster service endpoint.
-  control_cluster: skills
+  control_cluster: nvflow
 
   # POSIX path mounted at the same absolute location on every participating
   # cluster and on the launcher, or on its ssh_tunnel host.
@@ -98,18 +98,27 @@ ray:
   # on every head and worker, with expected_image as an exact string. NVFlow
   # does not inspect the image itself. Release tags are shown.
   clusters:
-    skills:
-      jobs_url: ${oc.env:RAY_SKILLS_JOBS_URL}
+    nvflow:
+      jobs_url: ${oc.env:RAY_NVFLOW_JOBS_URL}
       # Internal URL used by the controller after launcher tunnels disconnect.
-      # controller_jobs_url: ${oc.env:RAY_SKILLS_CONTROLLER_JOBS_URL}
-      credential_env: RAY_SKILLS_TOKEN
+      # controller_jobs_url: ${oc.env:RAY_NVFLOW_CONTROLLER_JOBS_URL}
+      credential_env: RAY_NVFLOW_TOKEN
       # Optional control-cluster secret/trust references. They default to the
       # launcher fields, whose names and paths must then exist in the controller.
-      # controller_credential_env: RAY_SKILLS_INTERNAL_TOKEN
+      # controller_credential_env: RAY_NVFLOW_INTERNAL_TOKEN
       # controller_ca_file: /etc/ssl/certs/internal-ray-ca.pem
       # Optional TLS CA bundle. HTTPS is required for non-loopback endpoints
       # unless allow_insecure is explicitly set for development.
       # ca_file: /etc/ssl/certs/internal-ray-ca.pem
+      expected_image: nvflow-worker:v1.2.0
+      expected_python: "3.13.14"
+      expected_ray: "2.58.0"
+
+    # Only HopChain, which still runs NeMo-Skills in its jobs, and CPU jobs of
+    # projects without a cpu_container use this cluster.
+    skills:
+      jobs_url: ${oc.env:RAY_SKILLS_JOBS_URL}
+      credential_env: RAY_SKILLS_TOKEN
       expected_image: nvflow-nemo-skills:v1.2.0
       expected_python: "3.13.14"
       expected_ray: "2.58.0"
@@ -172,6 +181,7 @@ ray:
   # Workflow YAML is unchanged: each command's runtime role routes to one
   # cluster here. Several roles may share a cluster that provides them all.
   routes:
+    nvflow: nvflow
     nemo-skills: skills
     nemo-gym: gym
     nemo-rl: training

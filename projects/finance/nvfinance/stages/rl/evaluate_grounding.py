@@ -104,7 +104,7 @@ class EvaluateGroundingStage(CapturedExecutionStage):
         from nvflow.integrations.nemo_gym.environments import resolve_environments
 
         environments = resolve_environments(config)
-        container = config.get("container", "nemo-skills")
+        container = config.get("container")
         evaluator_options = {
             "routing_model": config.get("routing_model", DEFAULT_EMBEDDING_MODEL),
             "nli_model": config.get("nli_model", DEFAULT_NLI_MODEL),

@@ -42,6 +42,7 @@ _KNOWN_FIELDS = frozenset(
         "requires_nvflow",
         "python_source_root",
         "recipes",
+        "cpu_container",
     }
 )
 
@@ -88,6 +89,8 @@ class ProjectManifest:
     requires_nvflow: str | None = None
     python_source_root: str = "."
     recipes: tuple[RecipeDefinition, ...] = ()
+    # The container role of the commands that name none, such as CPU jobs.
+    cpu_container: str | None = None
 
     @classmethod
     def load(cls, path: Path) -> ProjectManifest:
@@ -127,6 +130,7 @@ class ProjectManifest:
 
         description = _optional_string(data, "description", path)
         requires_nvflow = _optional_string(data, "requires_nvflow", path)
+        cpu_container = _optional_string(data, "cpu_container", path)
         python_source_root = data.get("python_source_root", ".")
         if not isinstance(python_source_root, str) or not python_source_root:
             raise ProjectManifestError(
@@ -147,6 +151,7 @@ class ProjectManifest:
             requires_nvflow=requires_nvflow,
             python_source_root=python_source_root,
             recipes=recipes,
+            cpu_container=cpu_container,
         )
 
     def check_nvflow_version(self, current_version: str) -> None:

@@ -7,6 +7,7 @@
 #
 # Container versions tested with this release (shared with executor: ray):
 #   nemo-skills: nvflow-nemo-skills (NeMo-Skills @ bcf059af, Ray 2.58.0)
+#   nvflow:      nvflow-worker (NVFlow and finance's worker packages, Ray 2.58.0)
 #   vllm:        nvflow-vllm (vLLM 0.32.0, policy/judge serving)
 #   nemo-rl:     nvflow-nemo-rl (NeMo-RL main @ e96fe9e, SFT/GRPO training)
 #   nemo-gym:    nvflow-nemo-gym (NeMo-Gym main @ 12dc756, evaluation and rollouts)
@@ -82,7 +83,8 @@ extra_sandbox_args:
 containers:
   # Required containers. Slurm and supplied Ray use these same role images.
   # setup_containers.sh names each file <yaml-key>-<tag>.sqsh.
-  nemo-skills: <PATH_TO_CONTAINERS>/nemo-skills-v1.2.0.sqsh   # Orchestration client (eval, SDG, data prep)
+  nemo-skills: <PATH_TO_CONTAINERS>/nemo-skills-v1.2.0.sqsh   # HopChain, and CPU jobs of projects without a cpu_container
+  nvflow: <PATH_TO_CONTAINERS>/nvflow-v1.2.0.sqsh             # Finance's CPU jobs (cpu_container in its project.yaml)
   vllm: <PATH_TO_CONTAINERS>/vllm-v0.32.0.sqsh                # Shared vLLM policy/judge serving
   nemo-rl: <PATH_TO_CONTAINERS>/nemo-rl-e96fe9e.sqsh
   nemo-gym: <PATH_TO_CONTAINERS>/nemo-gym-12dc756.sqsh

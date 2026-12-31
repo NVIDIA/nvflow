@@ -60,8 +60,8 @@ grep -A8 '^containers:' "${NVFLOW_CONFIG_DIR:-cluster_configs}/my_cluster.yaml"
 ls -l <PATH_TO_CONTAINERS>/*.sqsh
 ```
 
-Each role needs the image built for this release: `nvflow-nemo-skills:v1.2.0`,
-`nvflow-vllm:v0.32.0`, `nvflow-nemo-rl:e96fe9e`, `nvflow-nemo-gym:12dc756`, and
+Each role needs the image built for this release: `nvflow-worker:v1.2.0` (role
+`nvflow`, finance's CPU jobs), `nvflow-vllm:v0.32.0`, `nvflow-nemo-rl:e96fe9e`, `nvflow-nemo-gym:12dc756`, and
 `nvflow-sglang:v0.5.17-ray2.58.0` for workflows that select SGLang. To build
 and stage them, see [`dockerfiles/docker_instructions.md`](../../../dockerfiles/docker_instructions.md).
 
@@ -180,7 +180,7 @@ GRPO endpoint settings do not use separate maintained overlay YAMLs.
 
 **Problem:** An SDG, eval, or GRPO stage crashes with `tiktoken` / `openai_harmony` trying to fetch encoding files from `openaipublic.blob.core.windows.net`.
 
-**Cause:** The variables that point at the pre-cached encodings are not set inside the container. The `vllm` and `sglang` images set all three in their image `ENV`; `nemo-skills` sets only `TIKTOKEN_CACHE_DIR`, so the cluster config supplies the other two.
+**Cause:** The variables that point at the pre-cached encodings are not set inside the container. The `vllm` and `sglang` images set all three in their image `ENV`; `nvflow-worker` sets only `TIKTOKEN_CACHE_DIR`, so the cluster config supplies the other two.
 
 **Solution:** Confirm `cluster_configs/my_cluster.yaml` has all three set:
 
@@ -197,7 +197,7 @@ docker run --rm --entrypoint ls nvflow-vllm:v0.32.0 /opt/tiktoken_cache
 # Expect: cl100k_base.tiktoken  o200k_base.tiktoken
 ```
 
-`nvflow-nemo-skills` caches only `cl100k_base`, under tiktoken's hashed file
+`nvflow-worker` caches only `cl100k_base`, under tiktoken's hashed file
 name (`9b5ad71b2ce5302211f9c61530b329a4922fc6a4`).
 
 ### `pyarrow` / `pandas` blow up with `ArrowInvalid: timezone "UTC" not found`
@@ -206,9 +206,9 @@ name (`9b5ad71b2ce5302211f9c61530b329a4922fc6a4`).
 
 **Cause:** `tzdata` is not populated in the image.
 
-**Solution:** Already fixed in `Dockerfile.nemo-skills` (apt `tzdata`). If you see this in a custom-built image, confirm `tzdata` is installed:
+**Solution:** Already fixed in the `nvflow-worker` target of `Dockerfile.nvflow` (apt `tzdata`). If you see this in a custom-built image, confirm `tzdata` is installed:
 ```bash
-docker run --rm nvflow-nemo-skills:v1.2.0 bash -c \
+docker run --rm nvflow-worker:v1.2.0 bash -c \
   'python3 -c "import pyarrow as pa; pa.array([], type=pa.timestamp(\"ns\", tz=\"UTC\")); print(\"OK\")"'
 ```
 

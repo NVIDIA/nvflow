@@ -339,7 +339,7 @@ stages:
     input_dir: ${directories.step-1-data-transformation}
     output_dir: ${directories.step-2-apply-prompt-template}
     environments: ${environments}
-    container: "nemo-skills" # Pure Python JSONL transform; runs on CPU nodes without nvidia-container-cli
+    container: "nvflow" # Pure Python JSONL transform; runs on CPU nodes without nvidia-container-cli
     # Dynamic current_date per record.  The rendered prompt's "as of X"
     # anchor becomes the record's SDG source filing_date + a deterministic
     # jitter of jitter_min_days..jitter_max_days (seeded by record.uuid).
@@ -368,7 +368,7 @@ stages:
     input_dir: ${directories.step-2-apply-prompt-template}
     output_dir: ${directories.step-3-convert-to-responses-api}
     environments: ${environments}
-    container: "nemo-skills" # Pure Python JSONL transform; runs on CPU nodes without nvidia-container-cli
+    container: "nvflow" # Pure Python JSONL transform; runs on CPU nodes without nvidia-container-cli
     dependencies:
       - apply_prompt_template
   # --------------------------------------------------------------------------
@@ -460,7 +460,7 @@ stages:
     contract_version: 1
     output_dir: ${directories.step-5-collect-rollouts}
     container: "nemo-gym" # native Gym CLI + environment lifecycle
-    dataset_selection_container: "nemo-skills" # shared dataset publication worker (CPU)
+    dataset_selection_container: "nvflow" # shared dataset publication worker (CPU)
     vllm_container: ${vllm_container} # NVFlow-managed policy/judge endpoints
     environments: ${environments}
     dependencies:
@@ -541,7 +541,6 @@ stages:
     output_dir: ${directories.grounding-verifier-eval}
     rollouts_dir: ${directories.step-5-collect-rollouts}
     environments: ${environments}
-    container: "nemo-skills"
     # Pinned GroundingVerifier models, pre-staged under the standard /hf_models mount.
     # See projects/finance/docs/grounding-verifier/README.md#air-gapped-setup.
     routing_model: "/hf_models/sentence-transformers/all-MiniLM-L6-v2"
@@ -581,7 +580,7 @@ stages:
     source_responses_create_params: ${stages.collect_rollouts.rollout.responses_create_params}
     # Native Gym data plane; endpoint ownership follows models.judge.
     container: "nemo-gym" # verify client + Gym env servers (CPU orchestration)
-    dataset_selection_container: "nemo-skills" # shared dataset publication worker (CPU)
+    dataset_selection_container: "nvflow" # shared dataset publication worker (CPU)
     vllm_container: ${vllm_container} # NVFlow-managed judge endpoint
     environments: ${environments}
     dependencies:

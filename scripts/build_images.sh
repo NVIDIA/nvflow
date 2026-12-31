@@ -26,7 +26,7 @@ target at a time. Logs each build, verifies each pushed manifest, and stops at
 the first failure.
 
   TARGET      Bake targets, in order (default: nemo-skills nemo-rl nemo-gym vllm-0-32-0
-              sglang-0-5-17 nvflow-client)
+              sglang-0-5-17 nvflow-worker nvflow-client)
   --serial    Also build one platform at a time, then join both into the target's
               tag. Use it on hosts with limited CPU or memory.
   --platform  Build only linux/amd64 or linux/arm64, for quick testing. Pushes
@@ -36,7 +36,7 @@ the first failure.
 Environment:
   REGISTRY    Registry and namespace to push to (required)
   BUILDER     Buildx builder name (default: nvflow-multiarch; created if missing)
-  NVFLOW_TAG  nvflow-client tag (default: v1.2.0)
+  NVFLOW_TAG  nvflow-worker and nvflow-client tag (default: v1.2.0)
 EOF
 }
 
@@ -63,14 +63,14 @@ while (($#)); do
     *) targets+=("$1"); shift ;;
   esac
 done
-((${#targets[@]})) || targets=(nemo-skills nemo-rl nemo-gym vllm-0-32-0 sglang-0-5-17 nvflow-client)
+((${#targets[@]})) || targets=(nemo-skills nemo-rl nemo-gym vllm-0-32-0 sglang-0-5-17 nvflow-worker nvflow-client)
 for platform in "${platforms[@]}"; do
   [[ $platform == linux/amd64 || $platform == linux/arm64 ]] || fail "--platform must be linux/amd64 or linux/arm64"
 done
 
 [[ -n "${REGISTRY:-}" ]] ||
   fail "set REGISTRY to your registry and namespace, for example REGISTRY=registry.example.com/team or REGISTRY=localhost:5000/nvflow"
-[[ -d .git ]] || fail "build from a normal git clone; nvflow-client does not support linked worktrees"
+[[ -d .git ]] || fail "build from a normal git clone; nvflow-worker and nvflow-client read .git, which linked worktrees do not have"
 [[ -z "$(git status --porcelain)" ]] || fail "commit or stash local changes first; nvflow-client records HEAD"
 buildx_version=$(docker buildx version)
 grep -qE 'v(0\.(2[89]|[3-9][0-9])|[1-9][0-9]*)\.' <<<"$buildx_version" ||

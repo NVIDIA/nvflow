@@ -130,6 +130,7 @@ SUPPORTED_RUNTIME_ROLES = {
     "nemo-gym",
     "nemo-rl",
     "nemo-skills",
+    "nvflow",
     "sglang",
     "vllm",
 }
@@ -175,6 +176,7 @@ def planning_cluster(monkeypatch) -> dict:
             "nemo-gym": "nemo-gym-image",
             "nemo-rl": "nemo-rl-image",
             "nemo-skills": "nemo-skills-image",
+            "nvflow": "nvflow-image",
             "sglang": "sglang-image",
             "vllm": "vllm-image",
         },

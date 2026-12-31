@@ -39,6 +39,7 @@ def test_project_manifests_use_version_one_contract(project: str, root: Path) ->
     assert manifest.project == project
     assert manifest.manifest_version == 1
     assert manifest.python_source_root == "."
+    assert manifest.cpu_container == {"finance": "nvflow"}.get(project)
 
 
 def test_default_discovery_finds_all_projects() -> None:
@@ -47,6 +48,27 @@ def test_default_discovery_finds_all_projects() -> None:
     )
     assert expected
     assert ProjectResolver().project_names() == expected
+
+
+def test_manifest_reads_an_optional_cpu_container(tmp_path: Path) -> None:
+    manifest_path = tmp_path / "project.yaml"
+    manifest_path.write_text(
+        "manifest_version: 1\nproject: example\ncpu_container: nvflow\n",
+        encoding="utf-8",
+    )
+
+    assert ProjectManifest.load(manifest_path).cpu_container == "nvflow"
+
+
+def test_manifest_rejects_an_empty_cpu_container(tmp_path: Path) -> None:
+    manifest_path = tmp_path / "project.yaml"
+    manifest_path.write_text(
+        "manifest_version: 1\nproject: example\ncpu_container: ''\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ProjectManifestError):
+        ProjectManifest.load(manifest_path)
 
 
 def test_manifest_rejects_unknown_fields(tmp_path: Path) -> None:

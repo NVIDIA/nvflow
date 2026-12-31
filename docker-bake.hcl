@@ -33,11 +33,11 @@ variable "CUPY_VERSION" {
 }
 
 group "v1_2" {
-  targets = ["nemo-skills", "nemo-rl", "nemo-gym", "sglang-0-5-17", "vllm-0-32-0", "nvflow-client"]
+  targets = ["nemo-skills", "nemo-rl", "nemo-gym", "sglang-0-5-17", "vllm-0-32-0", "nvflow-worker", "nvflow-client"]
 }
 
 group "workers" {
-  targets = ["nemo-skills", "nemo-rl", "nemo-gym", "sglang-0-5-17", "vllm-0-32-0"]
+  targets = ["nemo-skills", "nemo-rl", "nemo-gym", "sglang-0-5-17", "vllm-0-32-0", "nvflow-worker"]
 }
 
 group "vllm" {
@@ -149,4 +149,12 @@ target "nvflow-client" {
   context    = "."
   dockerfile = "dockerfiles/Dockerfile.nvflow"
   tags       = ["${REGISTRY}/nvflow-client:${NVFLOW_TAG}"]
+}
+
+target "nvflow-worker" {
+  inherits   = ["_multiarch"]
+  context    = "."
+  dockerfile = "dockerfiles/Dockerfile.nvflow"
+  target     = "nvflow-worker"
+  tags       = ["${REGISTRY}/nvflow-worker:${NVFLOW_TAG}"]
 }

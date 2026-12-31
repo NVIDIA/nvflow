@@ -13,6 +13,11 @@
 #   REGISTRY=<registry-host>/<namespace> scripts/build_images.sh nvflow-client
 #
 # Usage: see docs/operations/remote-launch.md.
+#
+# The nvflow-worker target is the CPU worker image, role `nvflow`: NVFlow and
+# finance's worker packages, which finance's CPU jobs run with, and a Ray node
+# for NVFlow's controller. It is not the default target:
+#   REGISTRY=<registry-host>/<namespace> scripts/build_images.sh nvflow-worker
 # =============================================================================
 
 ARG PYTHON_VERSION=3.13.14
@@ -132,6 +137,71 @@ RUN cd /opt/nvflow && \
     cp /tmp/nvflow-version.py nvflow/_version.py && \
     rm -rf /opt/uv-cache /tmp/nvflow-version.py && \
     test -z "$(git status --porcelain)"
+
+# --- worker-builder: NVFlow and finance's worker packages, from finance's lock ---
+FROM ${UBUNTU_IMAGE} AS worker-builder
+ARG PYTHON_VERSION
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONDONTWRITEBYTECODE=1 \
+    UV_INSTALL_DIR=/usr/local/bin \
+    UV_CACHE_DIR=/opt/uv-cache \
+    UV_PYTHON_INSTALL_DIR=/opt/python \
+    UV_PYTHON_PREFERENCE=only-managed \
+    UV_PROJECT_ENVIRONMENT=/opt/nvflow-worker
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        git curl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+RUN curl -LsSf https://astral.sh/uv/install.sh | sh
+RUN uv python install "${PYTHON_VERSION}"
+
+COPY . /src
+# /src stays in this stage, so NVFlow and finance install as packages rather
+# than as links to it. hatch-vcs reads NVFlow's version from .git.
+RUN cd /src && \
+    uv sync --project projects/finance --locked --no-dev --extra worker --no-editable && \
+    rm -rf /opt/uv-cache
+# uv performs every install, so the managed interpreter's own pip is unused; its
+# bundled msgpack, setuptools, and urllib3 are what image scans report.
+RUN rm -rf /opt/python/cpython-*/lib/python3.*/site-packages/pip \
+        /opt/python/cpython-*/lib/python3.*/site-packages/pip-*.dist-info \
+        /opt/python/cpython-*/bin/pip*
+# Ray nodes on this image run Python only, so Ray's Java jars are unused; their
+# bundled Java libraries are what image scans report.
+RUN find /opt/nvflow-worker -type d -path '*/site-packages/ray/jars' -prune -exec rm -rf {} +
+# Workers run offline, so cache the tiktoken encoding finance's token counts use.
+RUN TIKTOKEN_CACHE_DIR=/opt/tiktoken_cache \
+    /opt/nvflow-worker/bin/python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')"
+
+# --- nvflow-worker: CPU jobs and NVFlow's Ray controller -------------------------
+FROM ${UBUNTU_IMAGE} AS nvflow-worker
+ARG PYTHON_VERSION
+LABEL org.opencontainers.image.title="nvflow-worker" \
+      org.opencontainers.image.description="NVFlow CPU worker: NVFlow and finance's worker packages, and a Ray node"
+
+# tzdata populates /usr/share/zoneinfo for pyarrow/pandas libc tz lookups.
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        ca-certificates \
+        tzdata \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=worker-builder /opt/python /opt/python
+COPY --from=worker-builder /opt/nvflow-worker /opt/nvflow-worker
+COPY --from=worker-builder /opt/tiktoken_cache /opt/tiktoken_cache
+
+# enroot ignores ENV PATH, and Python started through a symlink to a virtual
+# environment's interpreter does not find that environment, so wrappers put the
+# environment's python, python3 and ray on the default PATH.
+RUN for tool in python python3 ray; do \
+        printf '#!/bin/sh\nexec /opt/nvflow-worker/bin/%s "$@"\n' "$tool" > "/usr/local/bin/$tool" && \
+        chmod +x "/usr/local/bin/$tool" || exit 1; \
+    done
+
+ENV PATH=/opt/nvflow-worker/bin:/usr/local/bin:$PATH \
+    TIKTOKEN_CACHE_DIR=/opt/tiktoken_cache \
+    RAY_USAGE_STATS_ENABLED=0
+
+RUN PYTHONDONTWRITEBYTECODE=1 python3 -c "import platform, bs4, datasketch, edgar, markdownify, pandas, pyarrow, ray, sec_parser, tiktoken, torch, transformers, tzdata; assert platform.python_version() == '3.13.14'; assert ray.__version__ == '2.58.0'; tiktoken.get_encoding('cl100k_base'); print('nvflow-worker OK')"
 
 # --- final: slim runtime = base + venv + source(.git snapshot) + launcher ------
 FROM ${UBUNTU_IMAGE}

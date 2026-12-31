@@ -42,7 +42,7 @@ class MergeSFTTracesStage(PlannedExecutionStage):
     """
 
     def plan(self, context: PlanningContext) -> StagePlan:
-        from nvflow.execution import plan_run_cmd
+        from nvflow.execution import default_cpu_container, plan_run_cmd
 
         config = dict(context.config)
         output_dir = str(config["output_dir"]).rstrip("/")
@@ -61,7 +61,7 @@ class MergeSFTTracesStage(PlannedExecutionStage):
                 context,
                 command,
                 cluster=context.target.cluster,
-                container=str(config.get("container") or "nemo-skills"),
+                container=str(config.get("container") or default_cpu_container(context)),
                 log_dir=f"{output_dir}/logs",
                 output_dir=output_dir,
                 expname=context.expname,

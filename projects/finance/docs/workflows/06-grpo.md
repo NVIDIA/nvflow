@@ -717,7 +717,7 @@ downstream stages. All original fields are preserved alongside the new
 |-----------|------|-------------|---------|
 | `input_path` | path | Input JSONL file or directory from apply_prompt_template | Required |
 | `output_dir` | path | Output directory | Required |
-| `container` | string | Container name (`nemo-skills` in `grpo/base.yaml`) | Required |
+| `container` | string | Container name (`nvflow` in `grpo/base.yaml`) | Required |
 
 #### Outputs
 

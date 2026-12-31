@@ -58,6 +58,7 @@ cpu_partition: cpu
 gpus_per_node: 8
 containers:
   nemo-skills: ns-image
+  nvflow: nvflow-image
   vllm: vllm-image
   sglang: sglang-image
   nemo-rl: rl-image

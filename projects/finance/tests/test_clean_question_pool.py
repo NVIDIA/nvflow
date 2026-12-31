@@ -27,6 +27,7 @@ from nvfinance.stages.sdg.clean_question_pool import CleanQuestionPoolStage
 from nvfinance.utils.sdg.clean_question_pool import clean_pool
 
 from nvflow.execution import PlanningContext, TargetBinding
+from nvflow.project import ProjectResolver
 
 ACCESSION = "0000320193-23-000106"
 GYM_ROW = {
@@ -289,6 +290,7 @@ def _context(config: dict[str, Any]) -> PlanningContext:
         target=TargetBinding.resolve("test"),
         expname="clean",
         run_after=(),
+        project_context=ProjectResolver().resolve_reference("finance"),
     )
 
 
@@ -306,7 +308,7 @@ def test_plan_runs_the_worker_on_one_cpu_task() -> None:
     command = task.commands[0].command
     assert "-m nvfinance.utils.sdg.clean_question_pool" in command
     assert "/sec/metadata.parquet" in command
-    assert task.commands[0].container == "nemo-skills"
+    assert task.commands[0].container == "nvflow"
     assert task.resources[0].gpus_per_node == 0
     assert {output.name: output.path for output in task.outputs} == {
         "clean": "/out/clean/clean.jsonl",

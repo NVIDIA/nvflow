@@ -66,6 +66,9 @@ recipes:
 - `requires_nvflow` declares compatible platform versions.
 - `python_source_root` is a project-relative import root.
 - `recipes` optionally defines project-scoped recipe DAGs inline.
+- `cpu_container` optionally names the container role for the project's
+  commands that name none, such as its CPU data jobs. Without it they run in
+  `nemo-skills`.
 
 A recipe contains an optional `description` and a non-empty `workflows`
 mapping, even when it references only one workflow. Each mapping key is an

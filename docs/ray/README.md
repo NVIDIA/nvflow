@@ -60,11 +60,11 @@ Starter requires two runtime roles and a cluster for NVFlow's controller:
 - `nemo-gym`: renders the prompt, runs the Gym client that collects the reply,
   and analyzes it.
 - `vllm`: one-GPU model service for `/hf_models/Qwen/Qwen3-4B`.
-- The controller runs on a cluster with the `nemo-skills` image.
+- The controller runs on a cluster with the `nvflow-worker` image (role `nvflow`).
 
 Each cluster runs one of the [worker images](../../INSTALL.md#worker-images).
 Roles may share one cluster only if its qualified image contains every runtime
-they need. The normal test topology uses a CPU Skills cluster for the
+they need. The normal test topology uses a CPU NVFlow cluster for the
 controller, a CPU Gym cluster, and a GPU vLLM cluster, whose model server uses
 one GPU.
 
@@ -75,7 +75,7 @@ Before NVFlow starts, the operator must ensure:
 - Required mounts and workload environment variables are provisioned on every
   participating head/worker before Ray starts. NVFlow does not mutate a
   supplied cluster's container mounts or inject Jobs `runtime_env.env_vars`.
-- The Skills/control cluster can reach every controller-facing Jobs endpoint,
+- The NVFlow/control cluster can reach every controller-facing Jobs endpoint,
   and it and the Gym cluster can reach the service address advertised by the
   vLLM cluster.
 - `/shared/nvflow` is mounted read/write at the same absolute path on every
@@ -106,14 +106,14 @@ workflows use. For Starter:
 executor: ray
 
 ray:
-  control_cluster: skills
+  control_cluster: nvflow
   artifact_root: /shared/nvflow
 
   clusters:
-    skills:
-      jobs_url: ${oc.env:RAY_SKILLS_JOBS_URL}
-      credential_env: RAY_SKILLS_TOKEN
-      expected_image: nvflow-nemo-skills:v1.2.0
+    nvflow:
+      jobs_url: ${oc.env:RAY_NVFLOW_JOBS_URL}
+      credential_env: RAY_NVFLOW_TOKEN
+      expected_image: nvflow-worker:v1.2.0
       expected_python: "3.13.14"
       expected_ray: "2.58.0"
 
@@ -133,13 +133,13 @@ ray:
       gpus_per_node: 8
 
   routes:
-    nemo-skills: skills
+    nvflow: nvflow
     nemo-gym: gym
     vllm: serving
 ```
 
 `gpus_per_node` declares the size of each node in the cluster, 8 GPUs here;
-Starter's vLLM server uses one of them. No Starter job uses the `nemo-skills`
+Starter's vLLM server uses one of them. No Starter job uses the `nvflow`
 role: its route names the controller's cluster, so the
 [Ray-on-Slurm harness](../../scripts/ray-test/README.md) knows which image to
 start it with.
@@ -162,12 +162,12 @@ use.
 Use HTTPS production endpoints:
 
 ```bash
-export RAY_SKILLS_JOBS_URL=https://skills-head.example
+export RAY_NVFLOW_JOBS_URL=https://nvflow-head.example
 export RAY_GYM_JOBS_URL=https://gym-head.example
 export RAY_VLLM_JOBS_URL=https://vllm-head.example
 
 # Every variable named by a credential_env; NVFlow refuses to connect without it:
-export RAY_SKILLS_TOKEN=...
+export RAY_NVFLOW_TOKEN=...
 export RAY_GYM_TOKEN=...
 export RAY_VLLM_TOKEN=...
 ```
@@ -178,7 +178,7 @@ Credential values stay in operator-managed environments or secret mounts.
 They never belong in target YAML.
 Launcher exports satisfy only launcher probes. Every
 `controller_credential_env` and `controller_ca_file` must independently exist
-inside the Skills/control cluster; NVFlow deliberately does not forward their
+inside the NVFlow/control cluster; NVFlow deliberately does not forward their
 values through Ray `runtime_env`.
 
 **✅ Done when:** every `jobs_url` and `credential_env` variable is exported on
@@ -235,10 +235,10 @@ For Job details and logs, use the Ray CLI from a host that reaches the Jobs
 endpoints:
 
 ```bash
-RAY_API_SERVER_ADDRESS="$RAY_SKILLS_JOBS_URL" \
+RAY_API_SERVER_ADDRESS="$RAY_NVFLOW_JOBS_URL" \
   uv run ray job list
 
-RAY_API_SERVER_ADDRESS="$RAY_SKILLS_JOBS_URL" \
+RAY_API_SERVER_ADDRESS="$RAY_NVFLOW_JOBS_URL" \
   uv run ray job logs <controller-submission-id>
 
 RAY_API_SERVER_ADDRESS="$RAY_VLLM_JOBS_URL" \
@@ -354,9 +354,9 @@ The target declares:
 - Optional controller-facing Jobs URLs when the launcher uses a tunnel or
   different DNS. `jobs_url` is launcher-facing; `controller_jobs_url` defaults
   to it and must remain reachable after the launcher exits.
-- Runtime-role routes for the project-wide v1.2 images: `nemo-skills`,
-  `nemo-gym`, `nemo-rl`, `vllm`, and, for workflows that select SGLang,
-  `sglang`.
+- Runtime-role routes for the project-wide images: `nvflow`, `nemo-skills`
+  (HopChain), `nemo-gym`, `nemo-rl`, `vllm`, and, for workflows that select
+  SGLang, `sglang`.
 - Cluster-provisioned mounts and environment. These are infrastructure
   properties, not fields that Ray Jobs can apply after the cluster is running.
 - One absolute POSIX artifact root mounted at the same path on all
