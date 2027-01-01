@@ -30,6 +30,8 @@ def _rollout(problem: str, rollout_index: int, answer: str) -> dict:
     return {
         "_ng_task_index": 0,
         "_ng_rollout_index": rollout_index,
+        "agent_ref": {"name": "finance_agent"},
+        "reward": 1.0,
         "problem": problem,
         "responses_create_params": {"input": [{"role": "user", "content": prompt}]},
         "response": {
@@ -209,6 +211,8 @@ def test_genselect_preserves_selected_model_and_repeat_after_shuffle(tmp_path):
         shuffle_seed=42,
     )
     prepared_record = json.loads(prepared.read_text())
+    # GenSelect's own Gym run must not take a source rollout's identity or agent.
+    assert not {"_ng_task_index", "_ng_rollout_index", "agent_ref", "reward"} & set(prepared_record)
     selected_position = prepared_record["generations_list"].index("qwen-selected")
     prepared_record["generation"] = f"Judgment: {selected_position}"
     judged.write_text(json.dumps(prepared_record) + "\n")

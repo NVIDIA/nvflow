@@ -95,6 +95,10 @@ def test_the_smoke_drops_settings_its_small_model_does_not_take() -> None:
         ({}, r"stages\.step\.rollout is required"),
         ({"rollout": {"models": {}}}, r"stages\.step\.rollout\.models\.policy is required"),
         ({"rollout": {"models": {"policy": {}}}, "stage_kwargs": {}}, "configured NeMo-Skills"),
+        (
+            {"rollout": {"max_num_samples": 10, "models": {"policy": {}}}},
+            "max_num_samples is unsupported: every row needs a reply",
+        ),
     ],
 )
 def test_a_step_without_its_model_says_what_is_missing(config: dict, message: str) -> None:
