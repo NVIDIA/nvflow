@@ -25,6 +25,7 @@
 #   nemo-rl     -> dockerfiles/Dockerfile.nemo-rl     (NeMo-RL main @ e96fe9e with NeMo-Gym @ 12dc756 + the Gym environments GRPO trains with)
 #   nemo-gym    -> dockerfiles/Dockerfile.nemo-gym    (NeMo-Gym main @ 12dc756 + the Gym environments NVFlow's workflows use)
 #   nemo-skills -> dockerfiles/Dockerfile.nemo-skills (base: ubuntu:22.04, NeMo-Skills @ bcf059af)
+#   nvflow      -> dockerfiles/Dockerfile.nvflow, target nvflow-worker (NVFlow + finance's worker packages)
 #   vllm        -> official vLLM v0.32.0 CUDA 13 wheel + dockerfiles/Dockerfile.vllm
 #   sglang      -> official SGLang 0.5.17 wheels + dockerfiles/Dockerfile.sglang
 #
@@ -46,6 +47,10 @@ containers:
   # Tested: nvflow-nemo-skills:v1.2.0 (NeMo-Skills at the commit the projects pin,
   # on Ray 2.58.0)
   nemo-skills: <YOUR_REGISTRY>/nvflow-nemo-skills:v1.2.0
+
+  # nvflow-worker:v1.2.0 (finance's CPU jobs and NVFlow's Ray controller;
+  # multi-arch amd64 + arm64).
+  nvflow: <YOUR_REGISTRY>/nvflow-worker:v1.2.0
 
   # nvflow-vllm:v0.32.0 (pre-cached tiktoken + openai_harmony; multi-arch
   # amd64 + arm64).

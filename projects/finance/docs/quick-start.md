@@ -67,10 +67,10 @@ and submitted independently.
 | Step | Models under `/hf_models` | Images (roles) | Largest job | Also needs |
 |---|---|---|---|---|
 | 1. Baseline eval (QA) | Qwen3-4B, gpt-oss-20b, gemma-3-4b-it; gpt-oss-120b judge | `nemo-gym`, `vllm` | 8 GPUs: 4 for the model, 4 for the judge | Network (Hugging Face and GitHub) for the first `eval_data` run; the optional agentic run also needs sec.gov and Step 2's SEC cache |
-| 2. Download SEC filings | None | `nemo-skills`, `nemo-gym` | CPU only | Network; `SEC_IDENTITY_EMAIL` and `SEC_IDENTITY_COMPANY` on the launcher |
-| 3. Synthetic Q&A | gpt-oss-20b | `nemo-skills`, `nemo-gym`, `vllm` | 4 GPUs | Network; the SEC identity |
-| 4. SFT + eval | Qwen3-4B; gpt-oss-120b judge | `nemo-rl`, `nemo-gym`, `vllm`, `nemo-skills` | 8 GPUs on 1 node | Step 1's `eval_data` output |
-| 5. GRPO + eval | Qwen3-4B; gpt-oss-120b judge | `nemo-rl`, `nemo-gym`, `vllm`, `nemo-skills` | 16 GPUs on 2 nodes (32 on 4 nodes for `finance_sec_search`), plus a 4-GPU judge alongside | Step 1's `eval_data` output |
+| 2. Download SEC filings | None | `nvflow`, `nemo-gym` | CPU only | Network; `SEC_IDENTITY_EMAIL` and `SEC_IDENTITY_COMPANY` on the launcher |
+| 3. Synthetic Q&A | gpt-oss-20b | `nvflow`, `nemo-gym`, `vllm` | 4 GPUs | Network; the SEC identity |
+| 4. SFT + eval | Qwen3-4B; gpt-oss-120b judge | `nemo-rl`, `nemo-gym`, `vllm`, `nvflow` | 8 GPUs on 1 node | Step 1's `eval_data` output |
+| 5. GRPO + eval | Qwen3-4B; gpt-oss-120b judge | `nemo-rl`, `nemo-gym`, `vllm`, `nvflow` | 16 GPUs on 2 nodes (32 on 4 nodes for `finance_sec_search`), plus a 4-GPU judge alongside | Step 1's `eval_data` output |
 
 Download the models with [INSTALL.md → Download Models](../../../INSTALL.md#download-models).
 On Ray, route every listed role to a cluster with that capacity, and keep the

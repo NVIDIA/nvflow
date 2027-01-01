@@ -29,6 +29,7 @@ from nvfinance.utils.sft.select_teacher_traces import (
 )
 
 from nvflow.execution import PlanningContext, TargetBinding
+from nvflow.project import ProjectResolver
 
 PROMPT = "Answer as the finance agent.\n\nQuestion:\nWhat was the company's revenue?"
 EARLIER = "https://www.sec.gov/Archives/edgar/data/320193/000032019323000106/a.htm"
@@ -419,6 +420,7 @@ def _context(config: dict[str, Any]) -> PlanningContext:
         target=TargetBinding.resolve("test"),
         expname="select_traces",
         run_after=(),
+        project_context=ProjectResolver().resolve_reference("finance"),
     )
 
 
@@ -433,7 +435,7 @@ def test_the_stage_opens_up_the_shared_cache_before_selecting() -> None:
         "-o -type f -exec chmod 664 {} + ')' || true"
     ) < command.index("nvfinance.utils.sft.select_teacher_traces")
     assert '{"web_off": "/teacher/finance_sec_search/outputs"}' in command
-    assert task.commands[0].container == "nemo-skills"
+    assert task.commands[0].container == "nvflow"
     assert {output.path for output in task.outputs} == {
         "/out/traces/traces.jsonl",
         "/out/traces/questions.jsonl",

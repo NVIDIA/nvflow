@@ -105,7 +105,28 @@ def test_projects_are_not_root_workspace_members() -> None:
         "optional-dependencies"
     ]["worker"]
 
-    client_dockerfile = (repo_root / "dockerfiles" / "Dockerfile.nvflow").read_text()
+    dockerfile = (repo_root / "dockerfiles" / "Dockerfile.nvflow").read_text()
+    worker_start = dockerfile.index("FROM ${UBUNTU_IMAGE} AS worker-builder")
+    client_final = dockerfile.index("FROM ${UBUNTU_IMAGE}\n")
+    assert worker_start < client_final, "the client must stay the default (last) target"
+    worker_dockerfile = dockerfile[worker_start:client_final]
+    client_dockerfile = dockerfile[:worker_start] + dockerfile[client_final:]
+    assert (
+        "uv sync --project projects/finance --locked --no-dev --extra worker --no-editable \\\n"
+        "        --no-install-project"
+    ) in worker_dockerfile
+    assert "FROM ${UBUNTU_IMAGE} AS nvflow-worker" in worker_dockerfile
+    assert "for tool in python python3 ray; do" in worker_dockerfile
+    assert "ray.__version__ == '2.58.0'" in worker_dockerfile
+    assert "RAY_USAGE_STATS_ENABLED=0" in worker_dockerfile
+    assert "DEBIAN_FRONTEND=noninteractive apt-get install" in worker_dockerfile
+    # enroot ignores ENV PATH, so the build checks the wrappers jobs run.
+    assert (
+        "env PATH=/usr/local/bin:/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 python3"
+        in worker_dockerfile
+    )
+    # Ray's runtime-env agent runs on every Ray node, the controller's included.
+    assert "thirdparty_files" not in worker_dockerfile
     dockerignore = (repo_root / ".dockerignore").read_text()
     assert "cluster_configs/*.yaml" in dockerignore
     for tracked_template in ("containers.yaml", "template-ray.yaml", "template-slurm.yaml"):
@@ -217,6 +238,7 @@ def test_projects_are_not_root_workspace_members() -> None:
     assert "nvcr.io/nvidia/nemo-rl" not in container_matrix
     assert "nvcr.io/nvidia/nemo-gym" not in container_matrix
     assert "nvflow-nemo-skills:v1.2.0" in container_matrix
+    assert "<YOUR_REGISTRY>/nvflow-worker:v1.2.0" in container_matrix
     assert "nvflow-vllm:v0.32.0" in container_matrix
     assert "nvflow-sglang:v0.5.17-ray2.58.0" in container_matrix
 
@@ -231,7 +253,9 @@ def test_projects_are_not_root_workspace_members() -> None:
         assert image_identity in slurm_template
         assert image_identity in ray_template
     assert "nemo-skills-v1.2.0.sqsh" in slurm_template
+    assert "nvflow-v1.2.0.sqsh" in slurm_template
     assert "nvflow-nemo-skills:v1.2.0" in ray_template
+    assert "expected_image: nvflow-worker:v1.2.0" in ray_template
     assert "nvflow-nemo-rl:e96fe9e" in ray_template
     assert "nvflow-nemo-gym:12dc756" in ray_template
     for template in (slurm_template, ray_template):
@@ -281,6 +305,7 @@ def test_projects_are_not_root_workspace_members() -> None:
         targets = groups.split(group, 1)[1].split("}", 1)[0]
         assert '"nemo-rl"' in targets
         assert '"nemo-gym"' in targets
+        assert '"nvflow-worker"' in targets
 
     for gemma_config in (
         "gemma3_1b_it.yaml",

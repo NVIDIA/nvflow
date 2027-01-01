@@ -28,7 +28,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from nvflow.execution import ArtifactDeclaration, DependencyPlan, StagePlan, declare_task_outputs
-from nvflow.execution.operations import task_from_invocation
+from nvflow.execution.operations import default_cpu_container, task_from_invocation
 
 if TYPE_CHECKING:
     from nvflow.execution import PlanningContext, TaskPlan
@@ -76,7 +76,7 @@ class Step:
     name: str
     command: str
     completion: str
-    container: str = "nemo-skills"
+    container: str
     num_gpus: int = 0
     portable: bool = False
     outputs: tuple[ArtifactDeclaration, ...] = ()
@@ -130,7 +130,7 @@ def _add_step_tasks(
         if num_gpus:
             keyword["num_gpus"] = num_gpus
         if context.config.get("installation_command") and container == str(
-            context.config.get("container") or "nemo-skills"
+            context.config.get("container") or default_cpu_container(context)
         ):
             keyword["installation_command"] = context.config["installation_command"]
         with declare_task_outputs(*outputs):

@@ -38,6 +38,7 @@ from nvflow.execution.filesystem import (
 from nvflow.execution.inspection import OutputPresence, StageOutputInspection
 from nvflow.execution.operations import (
     declare_task_outputs,
+    default_cpu_container,
     opaque_payload_marker,
     plan_generate,
     plan_run_cmd,
@@ -97,6 +98,7 @@ __all__ = [
     "WorkflowPlanner",
     "WorkflowRunner",
     "declare_task_outputs",
+    "default_cpu_container",
     "discover_submission_receipt",
     "internalize_dependencies",
     "load_target_document",

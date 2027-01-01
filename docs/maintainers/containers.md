@@ -24,6 +24,7 @@ image builds from public sources, so building needs no NGC account.
 | `nvflow-nemo-rl:e96fe9e` | [`dockerfiles/Dockerfile.nemo-rl`](../../dockerfiles/Dockerfile.nemo-rl) | NeMo-RL main @ `e96fe9e`, running NeMo-Gym @ `12dc756`, + the Gym environments GRPO trains with | **Build** |
 | `nvflow-nemo-gym:12dc756` | [`dockerfiles/Dockerfile.nemo-gym`](../../dockerfiles/Dockerfile.nemo-gym) | NeMo-Gym main @ `12dc756` + the Gym environments NVFlow's workflows use | **Build** |
 | `nvflow-nemo-skills:v1.2.0` | [`dockerfiles/Dockerfile.nemo-skills`](../../dockerfiles/Dockerfile.nemo-skills) | NeMo-Skills @ `bcf059af`, Python 3.13.14, Ray 2.58.0 | **Build** |
+| `nvflow-worker:v1.2.0` | [`dockerfiles/Dockerfile.nvflow`](../../dockerfiles/Dockerfile.nvflow), target `nvflow-worker` | NVFlow and finance's worker packages, Python 3.13.14, Ray 2.58.0 | **Build** (finance's CPU jobs, NVFlow's Ray controller) |
 | `nvflow-vllm:v0.32.0` | official CUDA 13 wheel + [`dockerfiles/Dockerfile.vllm`](../../dockerfiles/Dockerfile.vllm) | Python 3.13.14, Ray 2.58.0 | **Build** (policy/judge serving) |
 | `nvflow-sglang:v0.5.17-ray2.58.0` | official wheels + [`dockerfiles/Dockerfile.sglang`](../../dockerfiles/Dockerfile.sglang) | Python 3.13.14, Ray 2.58.0 | **Build** (only for workflows that select SGLang) |
 
@@ -227,6 +228,7 @@ Slurm and Ray:
 containers:
   nemo-rl:     your-registry/nvflow-nemo-rl:e96fe9e
   nemo-skills: your-registry/nvflow-nemo-skills:v1.2.0
+  nvflow:      your-registry/nvflow-worker:v1.2.0      # finance's CPU jobs, NVFlow's Ray controller
   nemo-gym:    your-registry/nvflow-nemo-gym:12dc756  # eval, DG-SDG, GRPO prepare_data, SEC metadata prefetch
   vllm:        your-registry/nvflow-vllm:v0.32.0      # shared policy/judge server
   sglang:      your-registry/nvflow-sglang:v0.5.17-ray2.58.0    # workflows that select SGLang

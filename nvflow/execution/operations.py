@@ -105,6 +105,15 @@ def plan_generate(
     )
 
 
+def default_cpu_container(context: PlanningContext) -> str:
+    """Return the role of the commands that name no container, such as CPU jobs.
+
+    A project sets it with ``cpu_container`` in ``project.yaml``.
+    """
+    project = context.project_context
+    return (project.manifest.cpu_container if project else None) or "nemo-skills"
+
+
 def plan_run_cmd(
     context: PlanningContext,
     arguments: str,
@@ -697,7 +706,7 @@ def task_from_invocation(
         keyword.get("container")
         or keyword.get("main_container")
         or stage_kwargs.get("container")
-        or "nemo-skills"
+        or default_cpu_container(context)
     )
     rendered_arguments = with_installation_command(
         rendered_arguments, keyword.get("installation_command")

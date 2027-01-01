@@ -19,7 +19,7 @@
 # Stage          What runs                                   Container, Slurm jobs
 # teacher        the teacher answers the dataset             nemo-gym: the teacher's GPU
 #                                                            nodes, then 1 CPU job
-# select_traces  keep one trace per question; report         nemo-skills: 1 CPU job
+# select_traces  keep one trace per question; report         nvflow: 1 CPU job
 # rubrics        RL only: each trace as rubric input; its    nemo-gym: 1 GPU node per
 #                rubric, built against a wrong answer; a     chunk for each of 3 steps,
 #                held-out wrong answer                       and CPU jobs
@@ -313,7 +313,6 @@ stages:
   select_traces:
     description: "Keep each question's most efficient passing answer as an SFT trace, and report solve rates and costs"
     uses: project:nvfinance.stages.sft.select_teacher_traces:SelectTeacherTracesStage
-    container: nemo-skills
     output_dir: ${directories.step-1-traces}
     dependencies: [teacher]
     dataset: ${dataset}

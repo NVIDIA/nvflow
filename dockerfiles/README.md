@@ -11,7 +11,7 @@ feel free to reach out to the code owners in
 
 NVFlow does not replace transitive packages solely to remediate an upstream
 image; vulnerability fixes belong in the owning upstream image. The NeMo-Skills,
-vLLM, and SGLang images turn off Ray's usage reporting with
+NVFlow worker, vLLM, and SGLang images turn off Ray's usage reporting with
 `RAY_USAGE_STATS_ENABLED=0`.
 
 ## Images
@@ -23,6 +23,7 @@ vLLM, and SGLang images turn off Ray's usage reporting with
 | `nvflow-nemo-skills:v1.2.0` | `ubuntu:22.04` + NeMo-Skills `bcf059af` + Python 3.13.14/Ray 2.58.0 | SDG, evaluation, data preparation, and supplied-Ray Jobs |
 | `nvflow-vllm:v0.32.0` | official vLLM `v0.32.0` CUDA 13 wheel on `nvidia/cuda:13.0.3-base-ubuntu24.04` + Python 3.13.14/Ray 2.58.0 | Standalone policy and judge inference |
 | `nvflow-sglang:v0.5.17-ray2.58.0` | official SGLang `0.5.17` wheels on `nvidia/cuda:13.0.1-cudnn-devel-ubuntu24.04` + Python 3.13.14/Ray 2.58.0 | SGLang serving for workflows that select it |
+| `nvflow-worker:v1.2.0` | pinned `ubuntu:24.04` + NVFlow and finance's worker packages, from finance's lock (target `nvflow-worker` of `Dockerfile.nvflow`) | Finance's CPU jobs (role `nvflow`) and NVFlow's Ray controller |
 | `nvflow-client:v1.2.0` | pinned `ubuntu:24.04` | Optional launcher for hosts that cannot clone or install NVFlow, built from your commit |
 
 ## vLLM

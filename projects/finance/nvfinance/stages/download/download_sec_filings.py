@@ -94,6 +94,7 @@ class DownloadSecFilingsStage(PlannedExecutionStage):
             ResourceRequest,
             StagePlan,
             TaskPlan,
+            default_cpu_container,
         )
 
         config = dict(context.config)
@@ -110,6 +111,7 @@ class DownloadSecFilingsStage(PlannedExecutionStage):
             account=stage_kwargs.get("account"),
             exclusive=stage_kwargs.get("exclusive"),
         )
+        container = str(stage_kwargs.get("container") or default_cpu_container(context))
         task = TaskPlan(
             task_id=f"{context.stage}.main",
             stage=context.stage,
@@ -118,8 +120,8 @@ class DownloadSecFilingsStage(PlannedExecutionStage):
             commands=(
                 CommandPlan(
                     command=command,
-                    container=str(stage_kwargs.get("container", "nemo-skills")),
-                    runtime_role=str(stage_kwargs.get("container", "nemo-skills")),
+                    container=container,
+                    runtime_role=container,
                 ),
             ),
             resources=(resources,),

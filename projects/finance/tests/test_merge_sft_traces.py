@@ -33,6 +33,7 @@ from nvfinance.utils.sft.merge_sft_traces import (
 )
 
 from nvflow.execution import PlanningContext, TargetBinding
+from nvflow.project import ProjectResolver
 
 PROMPT = "You should answer all questions as if the current date is April 07, 2025.\n\nQuestion: {}"
 SUBMIT_TOOL = {"type": "function", "name": "submit_final_result", "parameters": {"type": "object"}}
@@ -586,6 +587,7 @@ def _context(config: dict[str, Any]) -> PlanningContext:
         target=TargetBinding.resolve("test"),
         expname="sft_data",
         run_after=(),
+        project_context=ProjectResolver().resolve_reference("finance"),
     )
 
 
@@ -599,7 +601,7 @@ def test_the_stage_merges_in_one_job() -> None:
     assert '{"vals_noweb": "/vals_noweb/sft.jsonl"}' in command
     assert '["/rl/web_on.jsonl"]' in command
     assert "--seed 7" in command
-    assert task.commands[0].container == "nemo-skills"
+    assert task.commands[0].container == "nvflow"
     assert {output.path for output in task.outputs} == {
         "/out/sft/train.jsonl",
         "/out/sft/validation.jsonl",

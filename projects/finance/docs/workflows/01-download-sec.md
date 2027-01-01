@@ -391,8 +391,8 @@ The demo and sp500 scopes also warm the filing-metadata cache.
 
 | Stage | Container | Produces |
 |-------|-----------|----------|
-| `download` | nemo-skills | `step-0-download/` filings, `sec_metadata.parquet`, extracted sections |
-| `build_index` | nemo-skills | `step-1-index/<scope>_sec_fts.sqlite` and `….sqlite.metadata` |
+| `download` | nvflow | `step-0-download/` filings, `sec_metadata.parquet`, extracted sections |
+| `build_index` | nvflow | `step-1-index/<scope>_sec_fts.sqlite` and `….sqlite.metadata` |
 | `prefetch_cache` | nemo-gym | `cache/finance_sec_search/` filing metadata and `tickers.json` |
 
 ### Stage: download

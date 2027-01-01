@@ -12,7 +12,7 @@
 # trains on collect_rollouts' and vals11-rl-binary on rejudge's.
 #
 # Stage             What runs                               Container, Slurm jobs
-# rl_data           merge both datasets' splits, shuffle    nemo-skills: 1 CPU job
+# rl_data           merge both datasets' splits, shuffle    nvflow: 1 CPU job
 #                   each part
 # collect_rollouts  the policy answers, graded with the     nemo-gym: a GPU node per
 #                   rubrics; keep the questions with        chunk and 2 shared judge
@@ -216,7 +216,6 @@ stages:
   rl_data:
     description: "Merge the RL set's web_on and web_off GRPO splits into one shuffled training file and one validation file"
     uses: project:nvfinance.stages.rl.merge_grpo_data:MergeGRPODataStage
-    container: nemo-skills
     splits:
       web_on: ${data_root}/workflow-2-teacher/rl/web_on/${teacher}/${grpo_data}
       web_off: ${data_root}/workflow-2-teacher/rl/web_off/${teacher}/${grpo_data}

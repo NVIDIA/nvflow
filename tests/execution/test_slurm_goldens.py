@@ -90,6 +90,7 @@ timeouts:
   cpu: "04:00:00"
 containers:
   nemo-skills: ns-image
+  nvflow: nvflow-image
   vllm: vllm-image
   sglang: sglang-image
   nemo-rl: rl-image

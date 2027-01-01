@@ -8,7 +8,7 @@
 # Gym rows with its agent prompt and tools.
 #
 # Stage              Substages                                  Container, Slurm jobs
-# merge_questions    merge, dedup, decontaminate                nemo-skills: 1 CPU job, plus
+# merge_questions    merge, dedup, decontaminate                nvflow: 1 CPU job, plus
 #                                                               1 vllm GPU job for embeddings
 # verify_questions   judge_requests, judge, drop_contaminated,  nemo-gym: 1 CPU job (RL adds
 #                    expert_requests, expert_check              3 expert_check chunk jobs and
@@ -94,7 +94,7 @@ directories:
 stages:
   merge_questions:
     description: "Merge the set's files, drop duplicates, and drop questions that overlap the evaluation sets"
-    container: nemo-skills
+    container: nvflow
     dependencies: []
     substages:
       # Writes one record per usable question with problem and question (the

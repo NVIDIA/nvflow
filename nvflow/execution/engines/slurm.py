@@ -933,7 +933,9 @@ def _submit_command(
     parameters.pop("arguments", None)
     parameters.pop("command", None)
     parameters.setdefault("command", command_text)
-    parameters.setdefault("container", next(iter(containers)))
+    # A stage that names no container passes None; the plan resolved the role it runs in.
+    if not parameters.get("container"):
+        parameters["container"] = next(iter(containers))
     _apply_resources(parameters, task.resources)
     unknown = parameters.keys() - _COMMAND_OPTIONS - NEMO_SKILLS_COMMAND_DEFAULTS.keys()
     if unknown:

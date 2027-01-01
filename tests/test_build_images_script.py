@@ -28,6 +28,7 @@ DEFAULT_TARGETS = [
     "nemo-gym",
     "vllm-0-32-0",
     "sglang-0-5-17",
+    "nvflow-worker",
     "nvflow-client",
 ]
 FAKE_DOCKER = r"""#!/usr/bin/env bash

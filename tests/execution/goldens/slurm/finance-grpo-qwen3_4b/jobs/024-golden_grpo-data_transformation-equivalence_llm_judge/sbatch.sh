@@ -49,7 +49,7 @@ export WANDB_API_KEY=golden-wandb_api_key
 
 # Command 1
 
-srun --output /workspace/outputs/finance/demo/workflow-5-grpo/step-1-data-transformation/equivalence_llm_judge/logs/main_grpo-data_transformation-equivalence_llm_judge_%j_srun.log --container-image ns-image --container-mounts /workspace:/workspace,/hf:/hf,/remote/jobs:/remote/jobs,/remote/jobs/grpo-data_transformation-equivalence_llm_judge/grpo-data_transformation-equivalence_llm_judge_<TS>/nemo-run:/nemo_run --container-workdir /nemo_run/code --wait=60 --kill-on-bad-exit=1 --no-container-mount-home --mpi=pmix --wait=10 --kill-on-bad-exit=1 --ntasks-per-node=1 --nodes=1 --container-env=AZURE_OPENAI_API_KEY,GEMINI_API_KEY,HF_HOME,HF_TOKEN,NEMO_SKILLS_SANDBOX_PORT,NGC_API_KEY,NVIDIA_API_KEY,OPENAI_API_KEY,PYTHONPATH,SLURM_MASTER_NODE,WANDB_API_KEY --overlap --gpus-per-node=0 bash /nemo_run/scripts/nemo-run.sh
+srun --output /workspace/outputs/finance/demo/workflow-5-grpo/step-1-data-transformation/equivalence_llm_judge/logs/main_grpo-data_transformation-equivalence_llm_judge_%j_srun.log --container-image nvflow-image --container-mounts /workspace:/workspace,/hf:/hf,/remote/jobs:/remote/jobs,/remote/jobs/grpo-data_transformation-equivalence_llm_judge/grpo-data_transformation-equivalence_llm_judge_<TS>/nemo-run:/nemo_run --container-workdir /nemo_run/code --wait=60 --kill-on-bad-exit=1 --no-container-mount-home --mpi=pmix --wait=10 --kill-on-bad-exit=1 --ntasks-per-node=1 --nodes=1 --container-env=AZURE_OPENAI_API_KEY,GEMINI_API_KEY,HF_HOME,HF_TOKEN,NEMO_SKILLS_SANDBOX_PORT,NGC_API_KEY,NVIDIA_API_KEY,OPENAI_API_KEY,PYTHONPATH,SLURM_MASTER_NODE,WANDB_API_KEY --overlap --gpus-per-node=0 bash /nemo_run/scripts/nemo-run.sh
 
 exitcode=$?
 
