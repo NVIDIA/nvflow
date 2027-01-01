@@ -80,7 +80,7 @@ def test_conversations_fill_the_prompt_and_drop_repeated_pairs(tmp_path: Path) -
         {
             "messages": [
                 {"role": "user", "content": "Document: c1\nQuestion: q1"},
-                {"role": "assistant", "content": "<think>\nr</think>\n\nA1", "thinking": "r"},
+                {"role": "assistant", "content": "<think>\nr</think>\n\nA1"},
             ],
             "question_type": "ratio",
             "metadata": {"uuid": "u1"},

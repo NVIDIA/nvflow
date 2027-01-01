@@ -39,6 +39,9 @@ template would print ``None``. A record of ``max_tokens`` or more tokens is
 dropped: NeMo-RL would keep it but train on none of it. The tokenizer loads as
 NeMo-RL loads it, and a ``.jinja`` chat template replaces the tokenizer's own.
 
+Records render in batches across the CPUs the job may use, in forked processes
+that share the loaded tokenizer, and keep their order.
+
 Writes ``train.jsonl``, ``validation.jsonl``, ``dropped.jsonl`` (each dropped
 record's split, line, reason and metadata) and ``report.json``, then fails if a
 split keeps no record or drops more than ``max_dropped_share`` of its records,
@@ -51,8 +54,11 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import multiprocessing
+import os
 from collections import Counter
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from itertools import islice
 from pathlib import Path
 from typing import Any, Protocol
@@ -60,6 +66,8 @@ from typing import Any, Protocol
 from nvflow.stages.data.chunks import atomic_output, atomic_write_json
 
 SPLITS = ("train", "validation")
+# Records per process in one batch, which bounds the records held in memory.
+BATCH_PER_WORKER = 64
 
 
 class Template(Protocol):
@@ -90,6 +98,8 @@ class ChatTemplate:
     ) -> None:
         from transformers import AutoTokenizer
 
+        # Forked workers share this tokenizer; its own thread pool would not survive a fork.
+        os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
         self._tokenizer = AutoTokenizer.from_pretrained(tokenizer, trust_remote_code=True)
         if chat_template:
             self._tokenizer.chat_template = Path(chat_template).read_text(encoding="utf-8")
@@ -199,6 +209,53 @@ def rendered_record(
     return rendered, len(tokens), untrained
 
 
+def available_cpus() -> int:
+    """Return the number of CPUs this process may run on."""
+    if hasattr(os, "sched_getaffinity"):
+        return len(os.sched_getaffinity(0))
+    return os.cpu_count() or 1
+
+
+def _render(record: dict[str, Any], template: Template) -> dict[str, Any]:
+    """Return a record's rendered form and counts, or why it cannot render."""
+    try:
+        converted = template_input(record)
+        rendered, length, untrained = rendered_record(converted, template)
+    except UnrenderableRecordError as error:
+        return {"reason": error.reason}
+    except Exception as error:
+        return {"error": repr(error)}
+    turns = sum(message["role"] == "assistant" for message in converted["messages"])
+    return {"rendered": rendered, "length": length, "turns": turns, "untrained": untrained}
+
+
+_worker_template: Template | None = None
+
+
+def _adopt(template: Template) -> None:
+    global _worker_template
+    _worker_template = template
+
+
+def _render_in_worker(record: dict[str, Any]) -> dict[str, Any]:
+    assert _worker_template is not None
+    return _render(record, _worker_template)
+
+
+Renderer = Callable[[list[dict[str, Any]]], list[dict[str, Any]]]
+
+
+@contextmanager
+def _renderer(template: Template, workers: int) -> Iterator[Renderer]:
+    """Yield a function that renders a batch of records, in order, in ``workers`` processes."""
+    if workers == 1:
+        yield lambda records: [_render(record, template) for record in records]
+        return
+    # A forked worker inherits the loaded template instead of unpickling it.
+    with multiprocessing.get_context("fork").Pool(workers, _adopt, (template,)) as pool:
+        yield lambda records: pool.map(_render_in_worker, records, chunksize=8)
+
+
 def _records(path: Path) -> Iterator[tuple[int, dict[str, Any]]]:
     with path.open(encoding="utf-8") as lines:
         for number, line in enumerate(lines, 1):
@@ -225,6 +282,7 @@ def convert(
     template: Template,
     max_tokens: int,
     max_records: int | None = None,
+    workers: int = 1,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Write ``source``'s first ``max_records`` records, rendered, to ``destination``.
 
@@ -233,27 +291,26 @@ def convert(
     lengths: list[int] = []
     dropped: list[dict[str, Any]] = []
     written = turns = untrained = 0
-    with atomic_output(destination) as sink:
-        for number, record in islice(_records(source), max_records):
-            try:
-                converted = template_input(record)
-                rendered, length, skipped = rendered_record(converted, template)
-            except UnrenderableRecordError as error:
-                reason = error.reason
-            except Exception as error:
-                raise SystemExit(f"{source}: line {number}: {error!r}") from None
-            else:
-                lengths.append(length)
-                reason = "too_long" if length >= max_tokens else ""
-            if reason:
-                dropped.append(
-                    {"line": number, "reason": reason, "metadata": record.get("metadata")}
-                )
-                continue
-            sink.write(json.dumps(rendered, ensure_ascii=False) + "\n")
-            written += 1
-            turns += sum(message["role"] == "assistant" for message in converted["messages"])
-            untrained += skipped
+    records = islice(_records(source), max_records)
+    with atomic_output(destination) as sink, _renderer(template, workers) as render:
+        while batch := list(islice(records, BATCH_PER_WORKER * workers)):
+            outcomes = render([record for _, record in batch])
+            for (number, record), outcome in zip(batch, outcomes, strict=True):
+                if "error" in outcome:
+                    raise SystemExit(f"{source}: line {number}: {outcome['error']}")
+                reason = outcome.get("reason", "")
+                if not reason:
+                    lengths.append(outcome["length"])
+                    reason = "too_long" if outcome["length"] >= max_tokens else ""
+                if reason:
+                    dropped.append(
+                        {"line": number, "reason": reason, "metadata": record.get("metadata")}
+                    )
+                    continue
+                sink.write(json.dumps(outcome["rendered"], ensure_ascii=False) + "\n")
+                written += 1
+                turns += outcome["turns"]
+                untrained += outcome["untrained"]
     stats: dict[str, Any] = {
         "records": written + len(dropped),
         "written": written,
@@ -294,6 +351,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--max_records", type=int, help="render each split's first records only")
     parser.add_argument(
+        "--workers",
+        type=int,
+        default=available_cpus(),
+        help="processes that render records (default: the CPUs this job may use)",
+    )
+    parser.add_argument(
         "--max_dropped_share",
         type=float,
         default=0.05,
@@ -303,7 +366,7 @@ def main(argv: list[str] | None = None) -> int:
     kwargs = json.loads(args.chat_template_kwargs)
     if not isinstance(kwargs, dict):
         parser.error("--chat_template_kwargs must be a JSON object")
-    for flag in ("max_tokens", "max_records"):
+    for flag in ("max_tokens", "max_records", "workers"):
         value = getattr(args, flag)
         if value is not None and value < 1:
             parser.error(f"--{flag} must be positive")
@@ -317,6 +380,7 @@ def main(argv: list[str] | None = None) -> int:
         "max_tokens": args.max_tokens,
         "max_records": args.max_records,
         "max_dropped_share": args.max_dropped_share,
+        "workers": args.workers,
     }
     dropped: list[dict[str, Any]] = []
     for split in SPLITS:
@@ -326,6 +390,7 @@ def main(argv: list[str] | None = None) -> int:
             template=template,
             max_tokens=args.max_tokens,
             max_records=args.max_records,
+            workers=args.workers,
         )
         dropped += [{"split": split, **row} for row in split_dropped]
     with atomic_output(args.output_dir / "dropped.jsonl") as stream:

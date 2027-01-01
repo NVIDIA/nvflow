@@ -177,16 +177,50 @@ def test_arguments_become_objects_and_a_message_without_text_gets_empty_content(
     assert record["messages"][2]["tool_calls"][0]["function"]["arguments"] == '{"query": "10-K"}'
 
 
+@pytest.mark.parametrize("workers", [1, 2])
 @pytest.mark.parametrize(
     "broken",
     [_record("[1]"), {"messages": [{"content": "no role"}], "metadata": {"uuid": "q2"}}],
 )
-def test_a_record_that_cannot_render_names_its_line(tmp_path: Path, broken: dict[str, Any]) -> None:
+def test_a_record_that_cannot_render_names_its_line(
+    tmp_path: Path, broken: dict[str, Any], workers: int
+) -> None:
     source = tmp_path / "train.jsonl"
     source.write_text(json.dumps(_record()) + "\n\n" + json.dumps(broken) + "\n")
 
     with pytest.raises(SystemExit, match=r"train\.jsonl: line 3: "):
-        convert(source, tmp_path / "out.jsonl", template=GroupingTemplate(), max_tokens=10**6)
+        convert(
+            source,
+            tmp_path / "out.jsonl",
+            template=GroupingTemplate(),
+            max_tokens=10**6,
+            workers=workers,
+        )
+
+
+def test_processes_write_what_one_process_writes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    long = _record()
+    long["messages"][3]["content"] = "$5B. " * 500
+    records = [
+        {**record, "metadata": {"uuid": f"q{index}"}}
+        for index, record in enumerate([_record(), _record(reasoning=""), long] * 5)
+    ]
+    source = _write(tmp_path / "train.jsonl", *records)
+    monkeypatch.setattr(render_sft_data_worker, "BATCH_PER_WORKER", 2)
+
+    serial = convert(
+        source, tmp_path / "serial.jsonl", template=GroupingTemplate(), max_tokens=1000
+    )
+    forked = convert(
+        source, tmp_path / "forked.jsonl", template=GroupingTemplate(), max_tokens=1000, workers=3
+    )
+
+    assert serial[0]["dropped"] == {"too_long": 5}
+    assert serial[0]["untrained_turns"] == 5
+    assert forked == serial
+    assert (tmp_path / "forked.jsonl").read_text() == (tmp_path / "serial.jsonl").read_text()
 
 
 def test_a_rendered_record_joins_back_into_one_render_of_the_conversation() -> None:
@@ -375,7 +409,7 @@ def test_main_renders_both_splits_and_writes_the_report(
         monkeypatch,
         *("--chat_template", "/models/super/t.jinja"),
         *("--chat_template_kwargs", '{"enable_thinking": true}'),
-        *("--max_tokens", "100000", "--max_records", "2"),
+        *("--max_tokens", "100000", "--max_records", "2", "--workers", "2"),
     )
 
     assert loaded == [
@@ -388,11 +422,12 @@ def test_main_renders_both_splits_and_writes_the_report(
         )
     ]
     report = json.loads((tmp_path / "out/report.json").read_text())
-    assert (report["max_tokens"], report["max_records"], report["max_dropped_share"]) == (
-        100000,
-        2,
-        0.05,
-    )
+    assert (
+        report["max_tokens"],
+        report["max_records"],
+        report["max_dropped_share"],
+        report["workers"],
+    ) == (100000, 2, 0.05, 2)
     assert (report["train"]["written"], report["validation"]["written"]) == (2, 1)
     assert len((tmp_path / "out/train.jsonl").read_text().splitlines()) == 2
     assert (tmp_path / "out/dropped.jsonl").read_text() == ""

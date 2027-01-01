@@ -13,7 +13,9 @@
 # limitations under the License.
 #
 import json
+from pathlib import Path
 
+import pytest
 from nvfinance.utils.sft.sequence_batcher import process_line
 
 
@@ -39,3 +41,29 @@ def test_rendered_turns_count_every_message() -> None:
 
     assert length == 3
     assert record["total_token_length"] == 3
+
+
+def test_processes_bucket_what_one_process_buckets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from nvfinance.utils.sft import sequence_batcher
+
+    lines = [
+        json.dumps({"messages": [{"role": "user", "content": "word " * size}]})
+        for size in (1, 5, 12, 3, 30, 8) * 3
+    ]
+    source = tmp_path / "train.jsonl"
+    source.write_text("\n".join([*lines, "not json", ""]) + "\n", encoding="utf-8")
+    monkeypatch.setattr(sequence_batcher, "BATCH_PER_WORKER", 2)
+    outputs = {}
+    for workers in (1, 3):
+        output = tmp_path / f"workers-{workers}"
+        output.mkdir()
+        counts = sequence_batcher.process_file(
+            source, output, [4, 10], _WordTokenizer(), workers=workers
+        )
+        files = {path.name: path.read_text() for path in sorted(output.iterdir())}
+        outputs[workers] = (counts, files)
+
+    assert outputs[1][0] == {4: 6, 10: 6, "overflow": 6}
+    assert outputs[3] == outputs[1]

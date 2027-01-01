@@ -607,7 +607,7 @@ Turn the transformed rows into OpenAI-format conversations for SFT training. The
 
 #### Process
 
-1. **Build conversations:** Reads all `*.jsonl` files from `input_dir`. Each row becomes a user turn, `prompt_config` filled with the row's fields, and an assistant turn holding its `generation`, with its `reasoning_content` as `thinking`
+1. **Build conversations:** Reads all `*.jsonl` files from `input_dir`. Each row becomes a user turn, `prompt_config` filled with the row's fields, and an assistant turn holding its `generation`, which already carries the reasoning `reasoning_mode` keeps
 2. **Deduplicate:** Keeps one conversation per (problem, generation) pair
 3. **Write:** One file, `${output_dir}/final_result.jsonl`, with each conversation's `question_type` for the stratified split and its `uuid` in `metadata`
 
