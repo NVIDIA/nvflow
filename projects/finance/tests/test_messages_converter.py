@@ -69,12 +69,12 @@ def test_a_conversation_gets_a_system_message_and_structured_reasoning() -> None
     assert validate_record(converted, 1) == []
 
 
-def test_the_prompts_system_message_and_separate_thinking_are_kept() -> None:
+def test_the_prompts_system_message_is_kept() -> None:
     record = {
         "messages": [
             {"role": "system", "content": "You are a financial analyst."},
             {"role": "user", "content": "What was revenue?"},
-            {"role": "assistant", "content": "$26.9 billion.", "thinking": "Check the 10-K."},
+            {"role": "assistant", "content": "$26.9 billion."},
         ],
         "metadata": {"uuid": "u2"},
     }
@@ -82,7 +82,7 @@ def test_the_prompts_system_message_and_separate_thinking_are_kept() -> None:
     assert convert_record(record)["messages"] == [
         {"role": "system", "content": "You are a financial analyst."},
         {"role": "user", "content": "What was revenue?"},
-        {"role": "assistant", "reasoning_content": "Check the 10-K.", "content": "$26.9 billion."},
+        {"role": "assistant", "content": "$26.9 billion."},
     ]
 
 
@@ -90,7 +90,7 @@ def test_without_extract_reasoning_the_reply_keeps_its_tags() -> None:
     record = {
         "messages": [
             {"role": "user", "content": "q"},
-            {"role": "assistant", "content": "<think>why</think>answer\n", "thinking": "why"},
+            {"role": "assistant", "content": "<think>why</think>answer\n"},
         ],
         "metadata": {"uuid": "u3"},
     }

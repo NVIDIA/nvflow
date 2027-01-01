@@ -15,12 +15,11 @@
 """Convert prepare_for_sft's conversations to the OpenAI messages format we share.
 
 Every record gets a system message, empty when the prompt has none, and the
-assistant's reasoning moves from ``<think>`` tags, or from ``thinking``, to
-``reasoning_content``.
+assistant's reasoning moves from ``<think>`` tags to ``reasoning_content``.
 
 Input format (from train_validation_split):
     {"messages": [{"role": "user", "content": "..."},
-                  {"role": "assistant", "content": "<think>...</think>...", "thinking": "..."}],
+                  {"role": "assistant", "content": "<think>...</think>..."}],
      "metadata": {"uuid": "..."}}
 
 Output format (OpenAI messages):
@@ -85,11 +84,11 @@ def convert_record(
         # The shared format opens every record with a system message.
         messages.insert(0, {"role": "system", "content": ""})
 
-    if extract_reasoning_flag:
-        reasoning, content = extract_reasoning(reply["content"])
-        reasoning = reasoning or reply.get("thinking")
-    else:
-        reasoning, content = None, reply["content"].strip()
+    reasoning, content = (
+        extract_reasoning(reply["content"])
+        if extract_reasoning_flag
+        else (None, reply["content"].strip())
+    )
     assistant_msg = {"role": "assistant"}
     if reasoning:
         assistant_msg["reasoning_content"] = reasoning

@@ -15,11 +15,11 @@
 """Turn SDG rows into OpenAI-format SFT conversations, as NeMo-Skills' prepare_data did.
 
 Each row becomes a user turn, the prompt config filled with the row's fields,
-and an assistant turn holding the row's ``generation``, with its
-``reasoning_content`` as ``thinking``, the key NeMo-Skills gave the chat
-template. A row that repeats an earlier row's (problem, generation) pair is
-dropped. Each record keeps the row's ``question_type`` for a stratified split
-and its ``uuid`` in ``metadata``.
+and an assistant turn holding the row's ``generation``, which already carries
+the reasoning ``data_transformation``'s ``reasoning_mode`` keeps: passing it
+again would let a chat template render it twice. A row that repeats an earlier
+row's (problem, generation) pair is dropped. Each record keeps the row's
+``question_type`` for a stratified split and its ``uuid`` in ``metadata``.
 
     python -m nvfinance.utils.sft.prepare_messages --input_dir DIR \\
         --prompt_config FILE --output_file FILE
@@ -47,10 +47,7 @@ def conversation(
     if system_template is not None:
         messages.append({"role": "system", "content": render_prompt(row, system_template)})
     messages.append({"role": "user", "content": render_prompt(row, user_template)})
-    reply: dict[str, Any] = {"role": "assistant", "content": row["generation"]}
-    if row.get("reasoning_content") is not None:
-        reply["thinking"] = row["reasoning_content"]
-    messages.append(reply)
+    messages.append({"role": "assistant", "content": row["generation"]})
     return {
         "messages": messages,
         "question_type": row.get("question_type"),
