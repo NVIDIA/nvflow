@@ -89,9 +89,10 @@ Invoke the CLI as **`uv run nvflow …`**. No client internet? Use the
 
 ### B. Client container — airgapped / no local install (invoke as **`nvflow …`**, or in a project's environment)
 
-The `nvflow-client` image bundles the `nvflow` CLI, every project, and each
-project's environment (`uv run --project /opt/nvflow/projects/<name> nvflow …`),
-with no `uv sync` and no client internet. Start it, mounting your **SSH key**
+The `nvflow-client` image bundles the `nvflow` CLI, every project, and the
+environments finance and HopChain run in
+(`uv run --project /opt/nvflow/projects/<name> nvflow …`), with no `uv sync` and
+no client internet. Start it, mounting your **SSH key**
 (`→ /opt/ssh`) and the **`/work`** dir holding `my_cluster.yaml`:
 
 ```bash
@@ -134,20 +135,20 @@ docker run --rm -it -v ~/.ssh:/opt/ssh:ro -v /path/to/work:/work \
 
 ## Step 3 — Launch and monitor over the tunnel
 
-Start with the starter workflow, in the starter's environment. These commands
-are for the client image (option B); with a local install (option A), run them
-from your checkout with `--project projects/starter`:
+Start with the starter workflow. These commands are for the client image
+(option B); with a local install (option A), run them from your checkout with
+`uv run nvflow`:
 
 ```bash
 # Reads the cluster over the tunnel:
-uv run --project /opt/nvflow/projects/starter nvflow plan --live \
+nvflow plan --live \
   --workflow starter:generate --cluster my_cluster
-# One GPU job and a merge job:
-uv run --project /opt/nvflow/projects/starter nvflow run --all \
+# A render job, one GPU job, and an analysis job:
+nvflow run --all \
   --workflow starter:generate --cluster my_cluster
 ```
 
-Run other workflows the same way, in their project's environment, for example
+Run finance and HopChain workflows in their project's environment, for example
 `uv run --project /opt/nvflow/projects/finance nvflow run --all --workflow finance:download/demo --cluster my_cluster`.
 
 List, validation, and configuration-inspection commands are target-independent.

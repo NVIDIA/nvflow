@@ -16,10 +16,10 @@ stages:
     output_dir: ${base_output_dir}/generate-answer
     prompt_config: project://prompts/generate_answer.yaml
     dependencies: []
-    stage_kwargs:
-      model: /hf_models/Qwen/Qwen3-4B
-      server_type: vllm
-      server_gpus: 1
-      server_nodes: 1
-      num_random_seeds: 1
+    rollout:
+      models:
+        policy:
+          deployment: nvflow
+          model: /hf_models/Qwen/Qwen3-4B
+          num_gpus: 1
       num_chunks: 1

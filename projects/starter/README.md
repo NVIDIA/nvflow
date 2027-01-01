@@ -16,10 +16,12 @@ another repository. Follow
 ## What it runs
 
 The `generate_answer` stage reads `data/input.jsonl`, applies
-`prompts/generate_answer.yaml`, and declares NeMo-Skills generation with the
-configured Qwen model. That generation API is deprecated, so the project
-installs NeMo-Skills; see
-[Moving generation from NeMo-Skills to NeMo Gym](../../docs/guides/moving-generation-to-gym.md). The bundled input is intentionally a tiny runnable
+`prompts/generate_answer.yaml`, and generates one answer per row with NeMo Gym.
+The workflow's `rollout` block names the Qwen model and its GPU. Gym's
+`format_verification` environment collects the replies, with a verifier that
+accepts any reply. Gym joins each reply to its row by the prompt, so two rows
+that render the same prompt stop the run in its CPU render job, before any GPU
+job starts. The bundled input is intentionally a tiny runnable
 fixture; real datasets should remain outside the project repository and be
 referenced through worker-visible cluster mounts.
 
@@ -28,6 +30,9 @@ The declared output directory is:
 ```text
 /workspace/outputs/starter/generate-answer/
 ```
+
+Each reply, joined to its input row under `generation`, is in
+`jobs/job-1-analyze-rollouts/outputs/rollouts.jsonl` there.
 
 Cluster configuration, worker images, model availability, mounts, and
 credentials remain deployment-owned and are not bundled here.
@@ -54,10 +59,13 @@ Before the first commit of a copied project:
 
 1. Choose a project identity and description, then update `project.yaml`.
 2. Choose the distribution name in `pyproject.toml`, and point its
-   `[tool.uv.sources].nvflow` entry at an NVFlow release tag, as its comment
-   shows.
+   `[tool.uv.sources].nvflow` entry at NVFlow on GitHub, as its comment shows:
+   `main` until NVFlow tags its first release after v1.2.0, then that release's
+   tag.
 3. Select a model and unique `base_output_dir` in `workflows/generate.yaml`.
-4. Replace the sample input, prompt, and stage behavior.
+4. Replace the sample input, prompt, and stage behavior. Runs resume from what
+   the output directory already holds, so change `base_output_dir` whenever you
+   change the input or prompt.
 5. Optionally add a selector-keyed recipe when a named scenario should connect
    complete workflows.
 6. Replace this README with the project's purpose, setup, outputs, and
@@ -67,11 +75,11 @@ The Python package may remain `my_project` initially. Rename it only when the
 project needs a domain-specific package name, and at the same time update
 `packages` under `[tool.hatch.build.targets.wheel]` in `pyproject.toml` and the
 project-class `uses` coordinates in workflow YAML. In a copy, the
-`[tool.uv.sources].nvflow` entry is the project-owned tested NVFlow release.
-When upgrading NVFlow, change its tag and replace the `[tool.uv]` overrides and
-constraints with those of that release's starter: they pin NeMo-Run and Ray to
-the versions the release needs and hold its security floors, and uv applies them
-only from the project it installs.
+`[tool.uv.sources].nvflow` entry, with the commit its `uv.lock` records, is the
+project-owned tested NVFlow. When upgrading NVFlow, change its tag, or move to
+a newer commit of `main`, and replace the `[tool.uv]` overrides and constraints
+with those of the starter at that version: they hold the Ray release and the
+security floors it needs, and uv applies them only from the project it installs.
 
 ## Inspect the starter
 
@@ -95,7 +103,7 @@ uv run nvflow run --all --config workflows/generate.yaml --cluster my_cluster
 To run the starter inside the NVFlow checkout instead, use the
 `--workflow starter:generate` commands in the
 [root README](../../README.md#3-inspect-and-run-the-starter) from the
-repository root, with `uv run --project projects/starter` for `plan` and `run`.
+repository root.
 
 Discovery, validation, and configuration inspection are local. Static workflow
 `plan` reads the selected target configuration without connecting to the

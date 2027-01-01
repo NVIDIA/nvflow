@@ -1,0 +1,22 @@
+workflow:
+  name: deprecated_generation
+  type: custom
+
+cluster: local
+pipeline_stages:
+  - generate
+
+stages:
+  generate:
+    uses: project:fixture_project.stage:GenerateStage
+    input_file: /workspace/input.jsonl
+    output_dir: /workspace/outputs/fixture/generate
+    prompt_config: /workspace/prompt.yaml
+    dependencies: []
+    stage_kwargs:
+      model: /models/fixture
+      server_type: vllm
+      server_gpus: 1
+      server_nodes: 1
+      num_random_seeds: 1
+      num_chunks: 1

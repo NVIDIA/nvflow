@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -39,6 +40,15 @@ from nvflow.execution.inspection import StageOutputInspection
 from nvflow.project import ProjectProvenance
 
 PROJECT_ROOT = Path(__file__).parents[2]
+DEPRECATED_GENERATION = (
+    PROJECT_ROOT
+    / "tests"
+    / "fixtures"
+    / "projects"
+    / "python_project"
+    / "workflows"
+    / "generate.yaml"
+)
 
 
 @pytest.fixture(autouse=True)
@@ -372,8 +382,8 @@ def test_plan_cli_uses_compact_renderer_without_builder_output() -> None:
 
 
 @pytest.mark.requires_nemo_skills
-def test_static_starter_plan_does_not_import_nemo_skills_pipeline() -> None:
-    script = """
+def test_static_planning_of_deprecated_generation_does_not_import_nemo_skills_pipeline() -> None:
+    script = f"""
 import sys
 from typer.testing import CliRunner
 from nvflow.cli.main import app
@@ -382,8 +392,8 @@ result = CliRunner().invoke(
     app,
     [
         "plan",
-        "--workflow",
-        "starter:generate",
+        "--config",
+        {str(DEPRECATED_GENERATION)!r},
         "--cluster",
         "operator-cluster",
     ],
@@ -391,7 +401,7 @@ result = CliRunner().invoke(
 if result.exit_code != 0:
     raise SystemExit(result.output)
 if "nemo_skills.pipeline" in sys.modules:
-    raise SystemExit("static starter planning imported nemo_skills.pipeline")
+    raise SystemExit("static planning imported nemo_skills.pipeline")
 """
     completed = subprocess.run(
         [sys.executable, "-c", script],
@@ -404,8 +414,52 @@ if "nemo_skills.pipeline" in sys.modules:
     assert completed.returncode == 0, completed.stdout + completed.stderr
 
 
-def test_planning_the_starter_without_nemo_skills_says_where_to_get_it() -> None:
+def test_the_starter_plans_on_nemo_gym_without_nemo_skills_or_nemo_run() -> None:
     script = """
+import sys
+sys.modules["nemo_skills"] = None
+sys.modules["nemo_run"] = None
+from typer.testing import CliRunner
+from nvflow.cli.main import app
+
+result = CliRunner().invoke(
+    app,
+    [
+        "plan",
+        "--workflow",
+        "starter:generate",
+        "--cluster",
+        "operator-cluster",
+        "--format",
+        "json",
+    ],
+)
+if result.exit_code != 0:
+    raise SystemExit(result.output)
+sys.stderr.write(result.stderr)
+print(result.stdout)
+"""
+    completed = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=PROJECT_ROOT,
+        env=os.environ.copy(),
+        capture_output=True,
+        text=True,
+    )
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert "deprecated" not in completed.stderr
+    tasks = [task for stage in json.loads(completed.stdout)["stages"] for task in stage["tasks"]]
+    containers = [[command["container"] for command in task["commands"]] for task in tasks]
+    gpus = [sum(resource["gpus_per_node"] for resource in task["resources"]) for task in tasks]
+    # Render the prompts, collect one reply per row on one GPU, then analyze.
+    assert containers == [["nemo-gym"], ["vllm", "nemo-gym"], ["nemo-gym"]]
+    assert gpus == [0, 1, 0]
+    assert "nemo_skills" not in completed.stdout
+
+
+def test_planning_deprecated_generation_without_nemo_skills_says_where_to_get_it() -> None:
+    script = f"""
 import sys
 sys.modules["nemo_skills"] = None
 from typer.testing import CliRunner
@@ -413,7 +467,7 @@ from nvflow.cli.main import app
 
 result = CliRunner().invoke(
     app,
-    ["plan", "--workflow", "starter:generate", "--cluster", "operator-cluster"],
+    ["plan", "--config", {str(DEPRECATED_GENERATION)!r}, "--cluster", "operator-cluster"],
 )
 print(result.exit_code)
 print(result.output)

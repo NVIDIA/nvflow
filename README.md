@@ -83,10 +83,11 @@ uv sync
 `uv sync` installs NVFlow with everything it needs to plan and submit workflows;
 `nvflow` never installs anything itself. A project's workflows run in that
 project's own environment, which `uv run --project projects/<name> nvflow ...`
-creates from the project's lock on first use. The maintained projects, including
-the starter, still install NeMo-Skills there for workflows that have not moved
-to NeMo Gym; see
-[Moving generation to NeMo Gym](docs/guides/moving-generation-to-gym.md).
+creates from the project's lock on first use. Finance and HopChain still install
+NeMo-Skills there for workflows that have not moved to NeMo Gym; see
+[Moving generation to NeMo Gym](docs/guides/moving-generation-to-gym.md). The
+starter needs nothing beyond NVFlow, so the commands below run it from NVFlow's
+own environment.
 
 Repository contributors should also install the development tools and commit
 hooks:
@@ -156,16 +157,14 @@ Learn what they check and see their options under
 [Inspect configuration](docs/platform/cli-and-python-api.md#inspect-configuration).
 
 After completing the required execution setup, inspect the target-resolved plan
-and submit, passing your Slurm or Ray target as `--cluster`. The starter's
-example stage still generates through NeMo-Skills, so plan and run it in the
-starter's environment, which the first of these commands creates:
+and submit, passing your Slurm or Ray target as `--cluster`:
 
 ```bash
-uv run --project projects/starter nvflow plan \
+uv run nvflow plan \
   --workflow starter:generate \
   --cluster my_cluster
 
-uv run --project projects/starter nvflow run --all \
+uv run nvflow run --all \
   --workflow starter:generate \
   --cluster my_cluster
 ```
@@ -213,8 +212,9 @@ Then follow
 [Create an NVFlow project](docs/getting-started/creating-a-project.md)
 and the [project and recipe contract](docs/platform/recipe-contract.md).
 
-In the copied project, point the `[tool.uv.sources].nvflow` entry at an NVFlow
-release tag, as its comment shows, so it installs without a package registry.
+In the copied project, point the `[tool.uv.sources].nvflow` entry at NVFlow on
+GitHub, as its comment shows, so it installs without a package registry: `main`
+until NVFlow tags its first release after v1.2.0, then that release's tag.
 Then run `uv sync` once to install NVFlow and the project's own dependencies,
 and use `uv run nvflow ...`.
 

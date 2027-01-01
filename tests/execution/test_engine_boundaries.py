@@ -20,8 +20,6 @@ import ast
 import sys
 from pathlib import Path
 
-import pytest
-
 from nvflow import load_workflow
 from nvflow.execution.engines import engine_for
 from nvflow.execution.planner import WorkflowPlanner
@@ -96,7 +94,6 @@ def test_ray_dispatch_does_not_require_slurm_target_state(tmp_path: Path) -> Non
     assert type(engine_for(target)).__name__ == "SuppliedRayJobsEngine"
 
 
-@pytest.mark.requires_nemo_skills
 def test_same_project_graph_is_shared_by_slurm_and_ray_targets(
     tmp_path: Path,
 ) -> None:
@@ -124,7 +121,7 @@ def test_same_project_graph_is_shared_by_slurm_and_ray_targets(
             control_cluster="shared",
             artifact_root=str(tmp_path),
             clusters={"shared": shared},
-            routes={"nemo-skills": "shared", "vllm": "shared"},
+            routes={"nemo-gym": "shared", "vllm": "shared"},
         ),
     )
 

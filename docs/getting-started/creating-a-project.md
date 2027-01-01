@@ -23,10 +23,12 @@ git init
 `git archive` copies the starter's tracked files only, leaving out any
 environment a checkout run created in `projects/starter/.venv`.
 
-Point the copy at an NVFlow release: in its `pyproject.toml`, replace the
-checkout's `nvflow = { path = "../..", editable = true }` source with the Git
-source its comment shows, naming a release tag after v1.2.0, the first releases
-with this layout. Then create the external project's environment:
+Point the copy at NVFlow on GitHub: in its `pyproject.toml`, replace the
+checkout's `nvflow = { path = "../..", editable = true }` source with a Git
+source its comment shows. Until NVFlow tags its first release after v1.2.0,
+take `main`: the copy's `uv.lock` records the commit `uv sync` installs, and
+`uv lock --upgrade-package nvflow` moves it to a newer one. Once that release
+exists, name its tag instead. Then create the external project's environment:
 
 ```bash
 uv sync
@@ -35,13 +37,14 @@ uv run nvflow --help
 
 `uv sync` installs the project and NVFlow from that Git revision, and updates the
 copied `uv.lock`. Keep the starter's `[tool.uv]` overrides and constraints: they
-pin NeMo-Run and Ray to the versions NVFlow needs and hold its security floors,
-and uv applies them only from the project it installs. When intentionally
-upgrading NVFlow, change the tag and replace them with those of the new
-release's starter, since an override wins over NVFlow's own pin. pip cannot
-apply them, so install projects with uv. The starter's example stage still generates
-through NeMo-Skills, so the copy also installs NeMo-Skills, with the settings it
-needs; drop those once your stages generate with NeMo Gym.
+hold the Ray release and the security floors NVFlow needs, and uv applies them
+only from the project it installs. When intentionally upgrading NVFlow, change
+the tag, or move to a newer commit of `main`, and replace them with those of
+the starter at that version, since an override wins over NVFlow's own pin. pip cannot apply them, so install projects
+with uv. The starter generates through NeMo Gym, so the copy needs nothing
+beyond NVFlow. A project whose stages still use NeMo-Skills declares it, with
+the settings it needs, as `projects/finance/pyproject.toml` does; see
+[Moving generation to NeMo Gym](../guides/moving-generation-to-gym.md).
 
 Commit the copy, including its `uv.lock`. `nvflow run` submits only committed
 files and refuses a project with uncommitted changes:
@@ -82,7 +85,9 @@ After the baseline behaves as expected, adapt the copy:
 2. Set the distribution name in `pyproject.toml`.
 3. Choose a unique `base_output_dir` and model in
    `workflows/generate.yaml`.
-4. Replace the starter README, input, prompt, and stage behavior.
+4. Replace the starter README, input, prompt, and stage behavior. Runs resume
+   from what the output directory already holds, so change `base_output_dir`
+   whenever you change the input or prompt.
 5. Add a recipe only when a named scenario should connect complete workflows.
 
 The `my_project` package may keep its starter name. If you rename it, also
@@ -97,7 +102,7 @@ and the `project:` stage coordinates in workflow YAML.
 manifest_version: 1
 project: your-project-name
 description: "What this project provides"
-requires_nvflow: ">=1.2,<2"
+requires_nvflow: ">=1.2.1.dev0,<2"
 python_source_root: .
 ```
 
