@@ -112,9 +112,9 @@ def test_projects_are_not_root_workspace_members() -> None:
     worker_dockerfile = dockerfile[worker_start:client_final]
     client_dockerfile = dockerfile[:worker_start] + dockerfile[client_final:]
     assert (
-        "uv sync --project projects/finance --locked --no-dev --extra worker --no-editable"
-        in worker_dockerfile
-    )
+        "uv sync --project projects/finance --locked --no-dev --extra worker --no-editable \\\n"
+        "        --no-install-project"
+    ) in worker_dockerfile
     assert "FROM ${UBUNTU_IMAGE} AS nvflow-worker" in worker_dockerfile
     assert "for tool in python python3 ray; do" in worker_dockerfile
     assert "ray.__version__ == '2.58.0'" in worker_dockerfile

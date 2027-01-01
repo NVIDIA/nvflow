@@ -156,10 +156,12 @@ RUN curl -LsSf https://astral.sh/uv/install.sh | sh
 RUN uv python install "${PYTHON_VERSION}"
 
 COPY . /src
-# /src stays in this stage, so NVFlow and finance install as packages rather
-# than as links to it. hatch-vcs reads NVFlow's version from .git.
+# /src stays in this stage, so NVFlow installs as a package rather than as a link
+# to it. hatch-vcs reads NVFlow's version from .git. Jobs import finance from the
+# code bundle each job ships with, so a copy here would only ever run stale code.
 RUN cd /src && \
-    uv sync --project projects/finance --locked --no-dev --extra worker --no-editable && \
+    uv sync --project projects/finance --locked --no-dev --extra worker --no-editable \
+        --no-install-project && \
     rm -rf /opt/uv-cache
 # uv performs every install, so the managed interpreter's own pip is unused; its
 # bundled msgpack, setuptools, and urllib3 are what image scans report.
