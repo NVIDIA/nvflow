@@ -94,7 +94,13 @@ class ChatTemplate:
         if chat_template:
             self._tokenizer.chat_template = Path(chat_template).read_text(encoding="utf-8")
         self._kwargs = dict(chat_template_kwargs or {})
-        self.special_ids = frozenset(self._tokenizer.all_special_ids)
+        # A template can end turns with a special token that is not one of the
+        # tokenizer's named special tokens, as Gemma 3 does with <end_of_turn>.
+        self.special_ids = frozenset(self._tokenizer.all_special_ids) | {
+            token_id
+            for token_id, token in self._tokenizer.added_tokens_decoder.items()
+            if token.special
+        }
 
     def render(
         self,

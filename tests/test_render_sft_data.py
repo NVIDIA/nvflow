@@ -289,9 +289,15 @@ def test_the_chat_template_loads_and_renders_as_nemo_rl_does(
     loaded: list[tuple[str, dict[str, Any]]] = []
     calls: list[tuple[Any, ...]] = []
 
+    class AddedToken:
+        def __init__(self, special: bool) -> None:
+            self.special = special
+
     class Tokenizer:
         chat_template = "the tokenizer's own"
         all_special_ids = [7]
+        # Like Gemma 3's <end_of_turn>, 106 is special but not a named special token.
+        added_tokens_decoder = {7: AddedToken(True), 106: AddedToken(True), 200: AddedToken(False)}
 
         def apply_chat_template(self, messages: list[dict[str, Any]], **kwargs: Any) -> str:
             calls.append((self.chat_template, messages, kwargs))
@@ -320,7 +326,7 @@ def test_the_chat_template_loads_and_renders_as_nemo_rl_does(
         chat_template_kwargs={"enable_thinking": True},
     )
 
-    assert template.special_ids == frozenset({7})
+    assert template.special_ids == frozenset({7, 106})
     assert template.render(messages, TOOLS, generation=True) == "rendered"
     assert template.render(messages, []) == "rendered"
     assert template.encode("text") == [1, 2, 3]
