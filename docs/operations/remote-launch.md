@@ -31,7 +31,7 @@ Where does `nvflow` run?
               ├─ docker/podman (off-cluster machine)
               └─ pyxis srun    (cluster node, via Slurm)
 
-Worker jobs (nemo-skills · vllm · sglang · nemo-rl · nemo-gym)
+Worker jobs (nvflow · nemo-skills · vllm · sglang · nemo-rl · nemo-gym)
 always run on the cluster; the client only submits.
 ```
 

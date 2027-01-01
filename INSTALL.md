@@ -6,8 +6,8 @@ and datasets are staged, the worker images run offline; a workflow needs
 network access only for external services it calls, such as
 [hosted model endpoints](docs/hosted-endpoints.md). The
 [image checks](dockerfiles/docker_instructions.md#2-verify) confirm that the
-nemo-skills, vLLM, and SGLang images load their tokenizer files with networking
-disabled.
+nemo-skills, nvflow-worker, vLLM, and SGLang images load their tokenizer files
+with networking disabled.
 
 Then set up the target that runs your workflows:
 

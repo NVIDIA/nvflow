@@ -367,6 +367,18 @@ def test_chunks_sharing_a_judge_reach_their_own_policy_and_the_shared_judge(
             assert roles[-1].endswith("-judge-0")
 
 
+def test_a_job_whose_stage_names_no_container_runs_in_its_planned_image(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SEC_IDENTITY_EMAIL", "nvflow-tests@example.com")
+    monkeypatch.setenv("SEC_IDENTITY_COMPANY", "NVFlow Tests")
+    calls = _submit("projects/finance/workflows/download/smoke.yaml", tmp_path, monkeypatch)
+
+    tasks = {call["name"]: call["kwargs"] for call in calls if call["via"] == "add_task"}
+    build_index = next(kwargs for name, kwargs in tasks.items() if "build_index" in name)
+    assert build_index["container"] == "nvflow-image"
+
+
 def test_grpo_managed_judge_lifecycle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import nvflow.integrations.nemo_run.policy as policy
 

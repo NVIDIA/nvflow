@@ -201,7 +201,9 @@ ENV PATH=/opt/nvflow-worker/bin:/usr/local/bin:$PATH \
     TIKTOKEN_CACHE_DIR=/opt/tiktoken_cache \
     RAY_USAGE_STATS_ENABLED=0
 
-RUN PYTHONDONTWRITEBYTECODE=1 python3 -c "import platform, bs4, datasketch, edgar, markdownify, pandas, pyarrow, ray, sec_parser, tiktoken, torch, transformers, tzdata; assert platform.python_version() == '3.13.14'; assert ray.__version__ == '2.58.0'; tiktoken.get_encoding('cl100k_base'); print('nvflow-worker OK')"
+# The check finds python3 and ray through the wrappers, as enroot jobs do.
+RUN env PATH=/usr/local/bin:/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 python3 -c "import platform, bs4, datasketch, edgar, markdownify, pandas, pyarrow, ray, sec_parser, tiktoken, torch, transformers, tzdata; assert platform.python_version() == '3.13.14'; assert ray.__version__ == '2.58.0'; tiktoken.get_encoding('cl100k_base'); print('nvflow-worker OK')" && \
+    env PATH=/usr/local/bin:/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 ray --version
 
 # --- final: slim runtime = base + venv + source(.git snapshot) + launcher ------
 FROM ${UBUNTU_IMAGE}

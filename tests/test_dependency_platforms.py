@@ -120,6 +120,11 @@ def test_projects_are_not_root_workspace_members() -> None:
     assert "ray.__version__ == '2.58.0'" in worker_dockerfile
     assert "RAY_USAGE_STATS_ENABLED=0" in worker_dockerfile
     assert "DEBIAN_FRONTEND=noninteractive apt-get install" in worker_dockerfile
+    # enroot ignores ENV PATH, so the build checks the wrappers jobs run.
+    assert (
+        "env PATH=/usr/local/bin:/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 python3"
+        in worker_dockerfile
+    )
     # Ray's runtime-env agent runs on every Ray node, the controller's included.
     assert "thirdparty_files" not in worker_dockerfile
     dockerignore = (repo_root / ".dockerignore").read_text()
