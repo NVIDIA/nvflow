@@ -52,6 +52,10 @@ def check_rollout_config(config: Mapping[str, Any], stage: str) -> None:
     rollout = config.get("rollout")
     if not isinstance(rollout, Mapping):
         raise ValueError(f"stages.{stage}.rollout is required: it describes the model to run")
+    if rollout.get("max_num_samples") is not None:
+        raise ValueError(
+            f"stages.{stage}.rollout.max_num_samples is unsupported: every row needs a reply"
+        )
     models = rollout.get("models")
     if not isinstance(models, Mapping) or not isinstance(models.get("policy"), Mapping):
         raise ValueError(

@@ -76,9 +76,11 @@ stages:
           gym_model:
             chat_template_kwargs:
               reasoning_effort: medium
+            # A prompt holds up to 10K tokens of filing context, plus 8K generated;
+            # Gym fails a whole chunk when one request overflows the window.
             vllm_serve_kwargs:
               reasoning_parser: null
-              max_model_len: 16384
+              max_model_len: 32768
 
 
   # --------------------------------------------------------------------------

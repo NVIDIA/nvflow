@@ -171,6 +171,14 @@ def merge_jsonl_files(
                                 # needs their extracted final answers; the selected full
                                 # trajectory is recovered from the source rollout later.
                                 "response",
+                                # A source rollout's Gym identity, agent and verdict,
+                                # which GenSelect's own Gym run would take as the row's.
+                                "_ng_task_index",
+                                "_ng_rollout_index",
+                                "agent_ref",
+                                "reward",
+                                "verifier",
+                                "match_details",
                             }
                         }
                         data[problem] = {
