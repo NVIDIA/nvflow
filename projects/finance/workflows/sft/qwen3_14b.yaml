@@ -15,15 +15,16 @@ _base_: base.yaml
 base_output_dir: /workspace/outputs/finance/sp500/workflow-4-sft/qwen3_14b
 
 # ============================================================================
-# Pipeline Stages - Qwen3 includes convert_to_messages + eval
+# Pipeline Stages - adds convert_to_messages + eval
 # ============================================================================
 pipeline_stages:
   - data_transformation
   - prepare_for_sft
   - train_validation_split
+  - render_sft_data
   - sequence_length_grouping
   - training
-  - convert_to_messages           # Qwen3-specific: Convert to OpenAI messages format
+  - convert_to_messages           # Shares the data in OpenAI messages format
   - eval                          # Evaluate checkpoints on finance benchmarks
 
 # ============================================================================
@@ -33,14 +34,10 @@ pipeline_stages:
 stages:
 
   # --------------------------------------------------------------------------
-  # Stage 1: Prepare for SFT - Qwen3-14B tokenizer
+  # Render SFT data - Qwen3-14B tokenizer
   # --------------------------------------------------------------------------
-  prepare_for_sft:
-    prepare_data_kwargs:
-      ctx_args: >-
-        ++tokenizer=/hf_models/Qwen/Qwen3-14B
-        ++prompt_config=project://prompts/secque_template.yaml
-        ++chat_template_kwargs.enable_thinking=true
+  render_sft_data:
+    tokenizer: /hf_models/Qwen/Qwen3-14B
 
   # --------------------------------------------------------------------------
   # Stage 3: Sequence Length Grouping - Qwen3-14B tokenizer
@@ -81,7 +78,7 @@ stages:
       policy:
         train_global_batch_size: 128
         train_micro_batch_size: 1
-        max_total_sequence_length: 49152  # 48K (matches max_token_length filter)
+        max_total_sequence_length: 49152  # 48K (matches render_sft_data max_tokens)
 
         # Sequence packing is required by Megatron when context parallelism > 1.
         sequence_packing:
@@ -119,10 +116,10 @@ stages:
         num_workers: 10
 
   # --------------------------------------------------------------------------
-  # Stage 5: Convert to Messages Format (Qwen3 only)
+  # Stage 5: Convert to Messages Format
   # --------------------------------------------------------------------------
   # Converts train/val datasets to OpenAI messages format.
-  # Input: train.jsonl, val.jsonl from train_validation_split (Qwen3 chat template)
+  # Input: train.jsonl, val.jsonl conversations from train_validation_split
   # Output: OpenAI messages format with structured messages array
   convert_to_messages:
     uses: project:nvfinance.stages.sft.convert_to_messages:ConvertToMessagesStage

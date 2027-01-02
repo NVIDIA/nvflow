@@ -34,21 +34,13 @@ stages:
     reasoning_mode: thinking
 
   # --------------------------------------------------------------------------
-  # Stage 1: Prepare for SFT - Gemma3-27B-IT tokenizer
+  # Render SFT data - Gemma3-27B-IT tokenizer
   # --------------------------------------------------------------------------
   # All Gemma3 variants (1B, 4B, 27B) share the same 262K vocab tokenizer
-  prepare_for_sft:
-    prepare_data_kwargs:
-      ctx_args: >-
-        ++tokenizer=/hf_models/google/gemma-3-27b-it
-        ++prompt_config=project://prompts/secque_template.yaml
-        ++chat_template_kwargs.enable_thinking=true
-
-  # --------------------------------------------------------------------------
-  # Stage 2: Train/Validation Split - larger sequence length
-  # --------------------------------------------------------------------------
-  train_validation_split:
-    max_token_length: 32768
+  render_sft_data:
+    tokenizer: /hf_models/google/gemma-3-27b-it
+    max_tokens: 32768
+    max_dropped_share: 0.5        # The 32K limit drops long records; fail only if most go
 
   # --------------------------------------------------------------------------
   # Stage 3: Sequence Length Grouping - Gemma3-27B-IT tokenizer

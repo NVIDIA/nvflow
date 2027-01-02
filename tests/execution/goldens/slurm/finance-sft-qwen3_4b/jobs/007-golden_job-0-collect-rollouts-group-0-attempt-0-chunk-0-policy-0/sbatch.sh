@@ -6,27 +6,27 @@
 
 # Parameters
 #SBATCH --account=acct
-#SBATCH --comment=nvflow,workflow=finance:sft/qwen3_4b,stage=eval,experiment=sft-eval-step10-financebench
-#SBATCH --dependency=afterok:700005:700006
+#SBATCH --comment=nvflow,workflow=finance:sft/qwen3_4b,stage=eval,experiment=sft-eval-step10-secque
+#SBATCH --dependency=afterok:700006:700007
 #SBATCH --gpus-per-node=4
 #SBATCH --job-name=golden_job-0-collect-rollouts-group-0-attempt-0-chunk-0-policy-0
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=1
 #SBATCH --open-mode=append
-#SBATCH --output=/workspace/outputs/finance/demo/workflow-4-sft/qwen3_4b/step-5-eval/step-10/collect-rollouts/financebench/jobs/job-0-collect-rollouts/groups/group-0/attempts/attempt-0/logs/job-0-collect-rollouts-group-0-attempt-0-chunk-0-policy_%j_sbatch.log
+#SBATCH --output=/workspace/outputs/finance/demo/workflow-4-sft/qwen3_4b/step-5-eval/step-10/collect-rollouts/secque/jobs/job-0-collect-rollouts/groups/group-0/attempts/attempt-0/logs/job-0-collect-rollouts-group-0-attempt-0-chunk-0-policy_%j_sbatch.log
 #SBATCH --partition=batch
 #SBATCH --qos=normal
 #SBATCH --time=0-04:00:00
 #SBATCH hetjob
 #SBATCH --account=acct
-#SBATCH --comment=nvflow,workflow=finance:sft/qwen3_4b,stage=eval,experiment=sft-eval-step10-financebench
-#SBATCH --dependency=afterok:700005:700006
+#SBATCH --comment=nvflow,workflow=finance:sft/qwen3_4b,stage=eval,experiment=sft-eval-step10-secque
+#SBATCH --dependency=afterok:700006:700007
 #SBATCH --gpus-per-node=4
 #SBATCH --job-name=golden_job-0-collect-rollouts-group-0-attempt-0-chunk-0-policy-2
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=1
 #SBATCH --open-mode=append
-#SBATCH --output=/workspace/outputs/finance/demo/workflow-4-sft/qwen3_4b/step-5-eval/step-10/collect-rollouts/financebench/jobs/job-0-collect-rollouts/groups/group-0/attempts/attempt-0/logs/job-0-collect-rollouts-group-0-attempt-0-chunk-0-policy_%j_sbatch.log
+#SBATCH --output=/workspace/outputs/finance/demo/workflow-4-sft/qwen3_4b/step-5-eval/step-10/collect-rollouts/secque/jobs/job-0-collect-rollouts/groups/group-0/attempts/attempt-0/logs/job-0-collect-rollouts-group-0-attempt-0-chunk-0-policy_%j_sbatch.log
 #SBATCH --partition=batch
 #SBATCH --qos=normal
 #SBATCH --time=0-04:00:00
@@ -92,7 +92,7 @@ export SLURM_MASTER_NODE_HET_GROUP_1=$(scontrol show hostnames $SLURM_JOB_NODELI
 export WANDB_API_KEY=golden-wandb_api_key
 
 
-srun --het-group=0 --output /workspace/outputs/finance/demo/workflow-4-sft/qwen3_4b/step-5-eval/step-10/collect-rollouts/financebench/jobs/job-0-collect-rollouts/groups/group-0/attempts/attempt-0/logs/main_job-0-collect-rollouts-group-0-attempt-0-chunk-0-policy_%j_srun.log --container-image vllm-image --container-mounts /workspace:/workspace,/hf:/hf,/remote/jobs/sft-eval-step10-financebench/sft-eval-step10-financebench_<TS>/nemo-run:/nemo_run --container-workdir /nemo_run/code --wait=60 --kill-on-bad-exit=1 --no-container-mount-home --mpi=pmix --wait=10 --kill-on-bad-exit=1 --ntasks-per-node=1 --nodes=1 --container-env=AZURE_OPENAI_API_KEY,GEMINI_API_KEY,HF_HOME,HF_TOKEN,NGC_API_KEY,NVIDIA_API_KEY,OPENAI_API_KEY,PYTHONPATH,SLURM_MASTER_NODE,SLURM_MASTER_NODE_HET_GROUP_0,SLURM_MASTER_NODE_HET_GROUP_1,WANDB_API_KEY --overlap --gpus-per-node=4 bash /nemo_run/scripts/nemo-run-0.sh & pids[0]=$!
+srun --het-group=0 --output /workspace/outputs/finance/demo/workflow-4-sft/qwen3_4b/step-5-eval/step-10/collect-rollouts/secque/jobs/job-0-collect-rollouts/groups/group-0/attempts/attempt-0/logs/main_job-0-collect-rollouts-group-0-attempt-0-chunk-0-policy_%j_srun.log --container-image vllm-image --container-mounts /workspace:/workspace,/hf:/hf,/remote/jobs/sft-eval-step10-secque/sft-eval-step10-secque_<TS>/nemo-run:/nemo_run --container-workdir /nemo_run/code --wait=60 --kill-on-bad-exit=1 --no-container-mount-home --mpi=pmix --wait=10 --kill-on-bad-exit=1 --ntasks-per-node=1 --nodes=1 --container-env=AZURE_OPENAI_API_KEY,GEMINI_API_KEY,HF_HOME,HF_TOKEN,NGC_API_KEY,NVIDIA_API_KEY,OPENAI_API_KEY,PYTHONPATH,SLURM_MASTER_NODE,SLURM_MASTER_NODE_HET_GROUP_0,SLURM_MASTER_NODE_HET_GROUP_1,WANDB_API_KEY --overlap --gpus-per-node=4 bash /nemo_run/scripts/nemo-run-0.sh & pids[0]=$!
 
 sleep 0.01
 
@@ -124,7 +124,7 @@ export SLURM_MASTER_NODE_HET_GROUP_1=$(scontrol show hostnames $SLURM_JOB_NODELI
 export WANDB_API_KEY=golden-wandb_api_key
 
 
-srun --het-group=0 --output /workspace/outputs/finance/demo/workflow-4-sft/qwen3_4b/step-5-eval/step-10/collect-rollouts/financebench/jobs/job-0-collect-rollouts/groups/group-0/attempts/attempt-0/logs/main_job-0-collect-rollouts-group-0-attempt-0-chunk-0-policy_%j_srun.log --container-image gym-image --container-mounts /workspace:/workspace,/hf:/hf,/remote/jobs/sft-eval-step10-financebench/sft-eval-step10-financebench_<TS>/nemo-run:/nemo_run --container-workdir /nemo_run/code --wait=60 --kill-on-bad-exit=1 --no-container-mount-home --mpi=pmix --wait=10 --kill-on-bad-exit=1 --ntasks-per-node=1 --nodes=1 --container-env=AZURE_OPENAI_API_KEY,GEMINI_API_KEY,HF_HOME,HF_TOKEN,NGC_API_KEY,NVIDIA_API_KEY,OPENAI_API_KEY,PYTHONPATH,SLURM_MASTER_NODE,SLURM_MASTER_NODE_HET_GROUP_0,SLURM_MASTER_NODE_HET_GROUP_1,WANDB_API_KEY --overlap --gpus-per-node=4 bash /nemo_run/scripts/nemo-run-1.sh & pids[1]=$!
+srun --het-group=0 --output /workspace/outputs/finance/demo/workflow-4-sft/qwen3_4b/step-5-eval/step-10/collect-rollouts/secque/jobs/job-0-collect-rollouts/groups/group-0/attempts/attempt-0/logs/main_job-0-collect-rollouts-group-0-attempt-0-chunk-0-policy_%j_srun.log --container-image gym-image --container-mounts /workspace:/workspace,/hf:/hf,/remote/jobs/sft-eval-step10-secque/sft-eval-step10-secque_<TS>/nemo-run:/nemo_run --container-workdir /nemo_run/code --wait=60 --kill-on-bad-exit=1 --no-container-mount-home --mpi=pmix --wait=10 --kill-on-bad-exit=1 --ntasks-per-node=1 --nodes=1 --container-env=AZURE_OPENAI_API_KEY,GEMINI_API_KEY,HF_HOME,HF_TOKEN,NGC_API_KEY,NVIDIA_API_KEY,OPENAI_API_KEY,PYTHONPATH,SLURM_MASTER_NODE,SLURM_MASTER_NODE_HET_GROUP_0,SLURM_MASTER_NODE_HET_GROUP_1,WANDB_API_KEY --overlap --gpus-per-node=4 bash /nemo_run/scripts/nemo-run-1.sh & pids[1]=$!
 
 sleep 0.01
 
@@ -156,7 +156,7 @@ export SLURM_MASTER_NODE_HET_GROUP_1=$(scontrol show hostnames $SLURM_JOB_NODELI
 export WANDB_API_KEY=golden-wandb_api_key
 
 
-srun --het-group=1 --output /workspace/outputs/finance/demo/workflow-4-sft/qwen3_4b/step-5-eval/step-10/collect-rollouts/financebench/jobs/job-0-collect-rollouts/groups/group-0/attempts/attempt-0/logs/main_job-0-collect-rollouts-group-0-attempt-0-judge-0_%j_srun.log --container-image vllm-image --container-mounts /workspace:/workspace,/hf:/hf,/remote/jobs/sft-eval-step10-financebench/sft-eval-step10-financebench_<TS>/nemo-run:/nemo_run --container-workdir /nemo_run/code --wait=60 --kill-on-bad-exit=1 --no-container-mount-home --mpi=pmix --wait=10 --kill-on-bad-exit=1 --ntasks-per-node=1 --nodes=1 --container-env=AZURE_OPENAI_API_KEY,GEMINI_API_KEY,HF_HOME,HF_TOKEN,NGC_API_KEY,NVIDIA_API_KEY,OPENAI_API_KEY,PYTHONPATH,SLURM_MASTER_NODE,SLURM_MASTER_NODE_HET_GROUP_0,SLURM_MASTER_NODE_HET_GROUP_1,WANDB_API_KEY --gpus-per-node=4 bash /nemo_run/scripts/nemo-run-2.sh & pids[2]=$!
+srun --het-group=1 --output /workspace/outputs/finance/demo/workflow-4-sft/qwen3_4b/step-5-eval/step-10/collect-rollouts/secque/jobs/job-0-collect-rollouts/groups/group-0/attempts/attempt-0/logs/main_job-0-collect-rollouts-group-0-attempt-0-judge-0_%j_srun.log --container-image vllm-image --container-mounts /workspace:/workspace,/hf:/hf,/remote/jobs/sft-eval-step10-secque/sft-eval-step10-secque_<TS>/nemo-run:/nemo_run --container-workdir /nemo_run/code --wait=60 --kill-on-bad-exit=1 --no-container-mount-home --mpi=pmix --wait=10 --kill-on-bad-exit=1 --ntasks-per-node=1 --nodes=1 --container-env=AZURE_OPENAI_API_KEY,GEMINI_API_KEY,HF_HOME,HF_TOKEN,NGC_API_KEY,NVIDIA_API_KEY,OPENAI_API_KEY,PYTHONPATH,SLURM_MASTER_NODE,SLURM_MASTER_NODE_HET_GROUP_0,SLURM_MASTER_NODE_HET_GROUP_1,WANDB_API_KEY --gpus-per-node=4 bash /nemo_run/scripts/nemo-run-2.sh & pids[2]=$!
 
 
 # The code below monitors all SLURM jobs to ensure any failure forces them all to stop

@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-"""Convert Qwen3 training data to OpenAI messages format."""
+"""Convert the SFT conversations to the OpenAI messages format we share."""
 
 from typing import Any
 
@@ -21,13 +21,14 @@ from nvflow.execution import CapturedExecutionStage, declare_task_outputs
 
 
 class ConvertToMessagesStage(CapturedExecutionStage):
-    """Convert Qwen3 chat-templated training data to OpenAI messages format.
+    """Convert the train/val conversations to the OpenAI messages format we share.
 
-    Parses Qwen3 chat template special tokens from prepare_for_sft output (train/val splits)
-    and converts to structured messages array format compatible with OpenAI fine-tuning.
+    Every record gets a system message, empty when the prompt has none, and the
+    assistant's reasoning moves from ``<think>`` tags to ``reasoning_content``.
 
     Input format (from train_validation_split):
-        {"input": "<|im_start|>...", "output": "...", "uuid": "..."}
+        {"messages": [{"role": "user", ...}, {"role": "assistant", ...}],
+         "metadata": {"uuid": "..."}}
 
     Output format (OpenAI messages):
         {
@@ -62,7 +63,7 @@ class ConvertToMessagesStage(CapturedExecutionStage):
         for filename in ["train.jsonl", "val.jsonl"]:
             input_files.append(f"{input_dir}/{filename}")
 
-        console.status("Converting to OpenAI messages format (Qwen3)")
+        console.status("Converting to OpenAI messages format")
         console.detail("Input directory", input_dir)
         console.detail("Output directory", output_dir)
         console.detail("Extract reasoning", str(extract_reasoning))

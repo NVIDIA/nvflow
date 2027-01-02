@@ -28,7 +28,7 @@ Usage: scripts/run_ci_test_lane.sh <minimal|nemo>
                     validate worker entrypoints on Python 3.13.14.
   nemo              Install NVFlow and run the tests marked requires_nemo that
                     do not need NeMo-Skills. Then run every test marked
-                    requires_nemo or requires_nemo_skills in the finance
+                    requires_nemo or requires_nemo_skills in the HopChain
                     project's environment, which still installs NeMo-Skills.
 EOF
 }
@@ -46,10 +46,10 @@ case "$lane" in
     uv sync --locked --all-extras --group ci
     uv run --no-sync python -c "import nemo_run"
     uv run --no-sync pytest -v --tb=short --no-cov -m "requires_nemo and not requires_nemo_skills"
-    finance=(uv run --project projects/finance --locked --group ci)
-    "${finance[@]}" python -c \
+    hopchain=(uv run --project projects/hopchain --locked --group ci)
+    "${hopchain[@]}" python -c \
       "import nemo_run; from nemo_skills.inference.model.vllm import process_image_content"
-    exec "${finance[@]}" pytest -v --tb=short --no-cov -m "requires_nemo or requires_nemo_skills"
+    exec "${hopchain[@]}" pytest -v --tb=short --no-cov -m "requires_nemo or requires_nemo_skills"
     ;;
   *)
     usage >&2

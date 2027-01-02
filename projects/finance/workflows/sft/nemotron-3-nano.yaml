@@ -31,6 +31,7 @@ pipeline_stages:
   - data_transformation
   - prepare_for_sft
   - train_validation_split
+  - render_sft_data
   - sequence_length_grouping
   - training
   - eval
@@ -42,14 +43,10 @@ pipeline_stages:
 stages:
 
   # --------------------------------------------------------------------------
-  # Stage 1: Prepare for SFT - Nemotron-3-Nano-30B tokenizer
+  # Render SFT data - Nemotron-3-Nano-30B tokenizer
   # --------------------------------------------------------------------------
-  prepare_for_sft:
-    prepare_data_kwargs:
-      ctx_args: >-
-        ++tokenizer=/hf_models/nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-BF16
-        ++prompt_config=project://prompts/secque_template.yaml
-        ++chat_template_kwargs.enable_thinking=true
+  render_sft_data:
+    tokenizer: /hf_models/nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-BF16
 
   # --------------------------------------------------------------------------
   # Stage 3: Sequence Length Grouping - Nemotron-3-Nano-30B tokenizer
@@ -98,7 +95,7 @@ stages:
       policy:
         train_global_batch_size: 128      # 2x scaled for 32 nodes (Option 2: Balanced)
         train_micro_batch_size: 1
-        max_total_sequence_length: 49152  # 48K (matches data max_token_length)
+        max_total_sequence_length: 49152  # 48K (matches render_sft_data max_tokens)
         precision: "bfloat16"             # Match official nano-v3 config
         max_grad_norm: 1.0                # Gradient clipping
 

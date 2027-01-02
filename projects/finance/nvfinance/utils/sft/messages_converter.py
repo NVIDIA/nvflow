@@ -12,13 +12,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-"""Convert Qwen3 chat-templated training data to OpenAI messages format.
+"""Convert prepare_for_sft's conversations to the OpenAI messages format we share.
 
-Parses Qwen3 chat template special tokens from prepare_for_sft output and converts
-to structured messages array format compatible with OpenAI fine-tuning.
+Every record gets a system message, empty when the prompt has none, and the
+assistant's reasoning moves from ``<think>`` tags to ``reasoning_content``.
 
 Input format (from train_validation_split):
-    {"input": "<|im_start|>system\\n...<|im_end|>\\n<|im_start|>user\\n...", "output": "...", "uuid": "..."}
+    {"messages": [{"role": "user", "content": "..."},
+                  {"role": "assistant", "content": "<think>...</think>..."}],
+     "metadata": {"uuid": "..."}}
 
 Output format (OpenAI messages):
     {
@@ -47,9 +49,6 @@ from nvflow.utils import setup_logger
 
 logger = setup_logger(__name__)
 
-# Qwen3 chat template pattern: <|im_start|>role\ncontent<|im_end|>
-QWEN_CHAT_PATTERN = re.compile(r"<\|im_start\|>(\w+)\n(.*?)(?:<\|im_end\|>|$)", re.DOTALL)
-
 # Pattern to extract reasoning from <think> tags
 THINK_PATTERN = re.compile(r"<think>(.*?)</think>\s*(.*)", re.DOTALL)
 
@@ -61,27 +60,8 @@ VALID_ROLES = {"system", "user", "assistant"}
 # =============================================================================
 
 
-def parse_chat_template(text: str) -> list[dict[str, str]]:
-    """Parse Qwen3 chat-formatted string back to messages list."""
-    messages = []
-    for role, content in QWEN_CHAT_PATTERN.findall(text):
-        content = content.strip()
-        if content:  # Skip empty messages (like trailing assistant prompt)
-            messages.append({"role": role, "content": content})
-    return messages
-
-
-def strip_chat_tokens(text: str) -> str:
-    """Strip Qwen3 chat template tokens from text."""
-    text = text.strip()
-    if text.endswith("<|im_end|>"):
-        text = text[:-10].strip()
-    return text
-
-
 def extract_reasoning(output: str) -> tuple[str | None, str]:
     """Extract reasoning content from <think> tags."""
-    output = strip_chat_tokens(output)
     match = THINK_PATTERN.search(output)
     if match:
         return match.group(1).strip(), match.group(2).strip()
@@ -94,36 +74,30 @@ def convert_record(
     sdg_model: str | None = None,
 ) -> dict[str, Any]:
     """Convert a single record to OpenAI messages format."""
-    input_text = record.get("input", "")
-    output_text = record.get("output", "")
-    uuid = record.get("uuid", "")
+    *turns, reply = record["messages"]
+    messages = [
+        {"role": turn["role"], "content": turn["content"].strip()}
+        for turn in turns
+        if turn["content"].strip()
+    ]
+    if not messages or messages[0]["role"] != "system":
+        # The shared format opens every record with a system message.
+        messages.insert(0, {"role": "system", "content": ""})
 
-    # parse_chat_template returns the parsed sequence including any system
-    # block embedded in the input.  Use it as-is when present; otherwise
-    # emit an empty system placeholder for OpenAI fine-tune compatibility.
-    parsed = parse_chat_template(input_text)
-    if parsed and parsed[0].get("role") == "system":
-        messages: list[dict[str, str]] = list(parsed)
-    else:
-        messages = [{"role": "system", "content": ""}]
-        messages.extend(parsed)
-
-    # Build assistant message
-    assistant_msg: dict[str, str] = {"role": "assistant"}
-    if extract_reasoning_flag:
-        reasoning, content = extract_reasoning(output_text)
-        if reasoning:
-            assistant_msg["reasoning_content"] = reasoning
-        assistant_msg["content"] = content
-    else:
-        assistant_msg["content"] = strip_chat_tokens(output_text)
+    reasoning, content = (
+        extract_reasoning(reply["content"])
+        if extract_reasoning_flag
+        else (None, reply["content"].strip())
+    )
+    assistant_msg = {"role": "assistant"}
+    if reasoning:
+        assistant_msg["reasoning_content"] = reasoning
+    assistant_msg["content"] = content
     messages.append(assistant_msg)
 
-    # Build metadata
-    metadata: dict[str, str] = {"uuid": uuid}
+    metadata = {"uuid": (record.get("metadata") or {}).get("uuid", "")}
     if sdg_model:
         metadata["sdg_model"] = sdg_model
-
     return {"messages": messages, "metadata": metadata}
 
 
@@ -189,10 +163,7 @@ def validate_record(record: dict[str, Any], line_num: int) -> list[str]:
         if "reasoning_content" in msg and role != "assistant":
             issues.append(f"Line {line_num}: {path}.reasoning_content only valid for assistant")
 
-    # Reject records with more than one system message (a past bug
-    # unconditionally prepended an empty system block before extending
-    # with parse_chat_template, which itself returns a system block for
-    # Qwen3 inputs).
+    # The shared format has at most one system message.
     system_count = sum(1 for m in messages if isinstance(m, dict) and m.get("role") == "system")
     if system_count > 1:
         issues.append(
@@ -240,7 +211,7 @@ def validate_file(file_path: Path) -> tuple[int, int, list[str]]:
 def main() -> int:
     """Convert training datasets to OpenAI messages format."""
     parser = argparse.ArgumentParser(
-        description="Convert Qwen3 chat-templated training data to OpenAI messages format",
+        description="Convert SFT conversations to the OpenAI messages format we share",
     )
     parser.add_argument("input_files", nargs="+", help="Input JSONL file(s)")
     parser.add_argument("--output_dir", required=True, help="Output directory")

@@ -27,6 +27,7 @@ pipeline_stages:
   - data_transformation
   - prepare_for_sft
   - train_validation_split
+  - render_sft_data
   - sequence_length_grouping
   - training
   - eval
@@ -38,14 +39,10 @@ pipeline_stages:
 stages:
 
   # --------------------------------------------------------------------------
-  # Stage 1: Prepare for SFT - Qwen3-4B tokenizer
+  # Render SFT data - Qwen3-4B tokenizer
   # --------------------------------------------------------------------------
-  prepare_for_sft:
-    prepare_data_kwargs:
-      ctx_args: >-
-        ++tokenizer=${hf_model_path}
-        ++prompt_config=project://prompts/secque_template.yaml
-        ++chat_template_kwargs.enable_thinking=true
+  render_sft_data:
+    tokenizer: ${hf_model_path}
 
   # --------------------------------------------------------------------------
   # Stage 3: Sequence Length Grouping - Qwen3-4B tokenizer
@@ -81,7 +78,7 @@ stages:
         checkpoint_must_save_by: "00:03:40:00"
 
       policy:
-        max_total_sequence_length: 32768  # 32K (matches max_token_length filter)
+        max_total_sequence_length: 32768  # 32K
 
         # Sequence packing (required for Context Parallelism in Megatron)
         sequence_packing:

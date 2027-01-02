@@ -59,11 +59,8 @@ and submitted independently.
   [Slurm execution](../../../docs/slurm/README.md) or
   [Ray execution](../../../docs/ray/README.md#set-up-a-ray-target); on Ray,
   pass your Ray target instead of `my_cluster`.
-- You run each command in the finance project's environment: as written from a
-  standalone finance-project root, or from the NVFlow checkout root as
-  `uv run --project projects/finance nvflow ...`. Step 4 still uses
-  NeMo-Skills, which that environment installs; NVFlow's own environment stops
-  it with a message naming this command.
+- You run each command from the NVFlow checkout root as `uv run nvflow ...`, or
+  as written from a standalone finance-project root.
 
 ### What each step needs
 
@@ -518,11 +515,12 @@ uv run nvflow list-stages --workflow finance:sft/qwen3_4b
 **Workflow stages:**
 
 1. `data_transformation` — Transform raw SDG data to standardized format (CPU)
-2. `prepare_for_sft` — Apply prompt template and tokenizer formatting (CPU)
+2. `prepare_for_sft` — Apply the prompt template, writing each record as a conversation (CPU)
 3. `train_validation_split` — Split into train/val sets with the shared `data.train_validation_split` stage (CPU)
-4. `sequence_length_grouping` — Report sequence-length groups for the training data; training reads the split directly (CPU)
-5. `training` — Run SFT training with the shared `nemo_rl.sft` stage on 1 node × 8 GPUs (GPU, ~12 min)
-6. `eval` — Evaluate checkpoint on finance benchmarks (GPU, ~40 min)
+4. `render_sft_data` — Render both sets with the model's chat template, as training reads them, with the shared `nemo_rl.render_sft_data` stage (CPU)
+5. `sequence_length_grouping` — Report sequence-length groups for the training data; training reads the rendered sets directly (CPU)
+6. `training` — Run SFT training with the shared `nemo_rl.sft` stage on 1 node × 8 GPUs (GPU, ~12 min)
+7. `eval` — Evaluate checkpoint on finance benchmarks (GPU, ~40 min)
 
 **Note:** The `eval` stage reads the benchmark datasets that Step 1's `eval_data` stage prepared, so run that stage first. Check that they are there:
 ```bash
@@ -569,6 +567,7 @@ outputs/finance/demo/workflow-4-sft/qwen3_4b/
 ├── step-2-train-validation-split/
 │   ├── train.jsonl                       # ~1060 training examples
 │   ├── val.jsonl                         # ~120 validation examples
+│   ├── rendered/                         # train.jsonl and validation.jsonl as training reads them
 │   └── logs/
 ├── step-3-sequence-length-grouping/
 │   ├── train_bucket_*.jsonl              # Grouped by sequence length

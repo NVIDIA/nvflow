@@ -19,9 +19,6 @@ Fine-tune language models on synthetic financial Q&A data generated from SDG wor
 
 ## Prerequisites
 
-- ✅ The finance project's environment: SFT data preparation still runs
-  NeMo-Skills, so from the NVFlow checkout root run these commands as
-  `uv run --project projects/finance nvflow ...`
 - ✅ Q&A data from [Template-Based SDG](02-template-based-sdg.md)
 - ✅ Base model accessible on cluster (Qwen3-14B)
 - ✅ GPU resources (256 GPUs / 32 nodes)
@@ -37,13 +34,18 @@ Fine-tune language models on synthetic financial Q&A data generated from SDG wor
             │
             ▼
 ┌─────────────────────────┐
-│ 1. prepare_for_sft      │  Preparation: Apply prompt template & format for SFT
+│ 1. prepare_for_sft      │  Preparation: Apply prompt template, build conversations
 └───────────┬─────────────┘
             │
             ▼
 ┌─────────────────────────┐
 │ 2. train_validation_    │  Splitting: Create train/validation sets
 │    split                │
+└───────────┬─────────────┘
+            │
+            ▼
+┌─────────────────────────┐
+│ 2. render_sft_data      │  Rendering: Apply the model's chat template
 └───────────┬─────────────┘
             │
             ▼
@@ -63,15 +65,16 @@ Fine-tune language models on synthetic financial Q&A data generated from SDG wor
 └─────────────────────────┘
 ```
 
-**6 Stages:**
+**7 Stages:**
 1. **data_transformation** (Step 0): Convert Q&A format to training format
-2. **prepare_for_sft** (Step 1): Prepare data for SFT (formatting, filtering)
+2. **prepare_for_sft** (Step 1): Build SFT conversations (prompt template, deduplication)
 3. **train_validation_split** (Step 2): Split into train/validation sets
-4. **sequence_length_grouping** (Step 3): Group by sequence length for efficiency
-5. **training** (Step 4): Fine-tune the model
-6. **eval** (Step 5): Evaluate checkpoints on finance benchmarks
+4. **render_sft_data** (Step 2): Render both sets with the model's chat template
+5. **sequence_length_grouping** (Step 3): Group by sequence length for efficiency
+6. **training** (Step 4): Fine-tune the model
+7. **eval** (Step 5): Evaluate checkpoints on finance benchmarks
 
-> **Qwen3 models add a seventh stage.** `qwen3_14b.yaml` inserts `convert_to_messages` between `training` and `eval` to convert checkpoints to the OpenAI messages format. Other configs, including the `qwen3_4b.yaml` demo, run the six stages above.
+> **`qwen3_14b.yaml` adds an eighth stage.** It inserts `convert_to_messages` between `training` and `eval` to write the train and validation conversations in the OpenAI messages format we share. Other configs, including the `qwen3_4b.yaml` demo, run the seven stages above.
 
 **See [technical reference](#detailed-stage-reference) for detailed stage documentation.**
 
@@ -132,8 +135,9 @@ uv run nvflow run data_transformation --config CONFIG --cluster my_cluster
 # Step 1: Prepare for SFT
 uv run nvflow run prepare_for_sft --config CONFIG --cluster my_cluster
 
-# Step 2: Split train/val
+# Step 2: Split train/val, then render both sets
 uv run nvflow run train_validation_split --config CONFIG --cluster my_cluster
+uv run nvflow run render_sft_data --config CONFIG --cluster my_cluster
 
 # Step 3: Group by length
 uv run nvflow run sequence_length_grouping --config CONFIG --cluster my_cluster
@@ -186,7 +190,10 @@ outputs/finance/sp500/workflow-4-sft/qwen3_14b/
 │   └── final_result.jsonl           # ~366K samples
 ├── step-2-train-validation-split/
 │   ├── train.jsonl                  # ~330K samples
-│   └── val.jsonl                    # ~37K samples
+│   ├── val.jsonl                    # ~37K samples
+│   └── rendered/                    # Both sets after the model's chat template
+│       ├── train.jsonl
+│       └── validation.jsonl
 ├── step-3-sequence-length-grouping/  # [Optional]
 │   └── train_bucket_*.jsonl
 ├── step-4-training/
@@ -258,12 +265,9 @@ _base_: base.yaml
 base_output_dir: /workspace/outputs/finance/sp500/workflow-4-sft/my_model
 
 stages:
-  # Step 1: Update tokenizer for your model
-  prepare_for_sft:
-    prepare_data_kwargs:
-      ctx_args: >-
-        ++tokenizer=/hf_models/MyOrg/MyModel
-        ++prompt_config=project://prompts/secque_template.yaml
+  # Step 2: Render with your model's tokenizer
+  render_sft_data:
+    tokenizer: /hf_models/MyOrg/MyModel
 
   # Step 3: Use same tokenizer for sequence grouping
   sequence_length_grouping:
@@ -306,7 +310,7 @@ carries keys that NeMo-RL v0.8.0 requires, such as
 `policy.offload_policy_before_refit` and `policy.offload_optimizer_for_refit`.
 
 **Key configuration points:**
-1. Update `tokenizer` path in `prepare_for_sft` (Step 1) and `sequence_length_grouping` (Step 3)
+1. Update the tokenizer path in `render_sft_data` (Step 2) and `sequence_length_grouping` (Step 3)
 2. Set `model_name` and `hf_checkpoint_path` to your model in `training` (Step 4)
 3. Adjust `total_gpus` based on model size and available resources
 4. Tune `policy.megatron_cfg` parallelism for your model architecture
@@ -388,7 +392,7 @@ runtime from the job log or an allocation:
 
 - **Qwen3-14B** (production): 32 nodes, TP=4, CP=8, 48K sequence length
 - **Qwen3-4B** (demo): 1 node, TP=2, CP=2, 32K sequence length
-- Only `qwen3_14b.yaml` adds the `convert_to_messages` stage for OpenAI messages format conversion; the Qwen3-4B demo runs the six standard stages
+- Only `qwen3_14b.yaml` adds the `convert_to_messages` stage for OpenAI messages format conversion; the Qwen3-4B demo runs the seven standard stages
 - Chat template: `<|im_start|>role\ncontent<|im_end|>`
 
 ### Gemma3 models (1B, 4B, 27B) — example / demo
@@ -407,7 +411,7 @@ All Gemma3 variants in these configs use the **FSDP2 backend**. Megatron blocks 
 
 - **Max token limit we tried:** 16K for 4B and 1B (runs successfully). 27B is set to 16K conservatively; 32K is expected to fit with TP=8 vocab split but was not validated in our runs.
 - **Sequence packing:** Disabled (Gemma3 does not support `packed_seq_params`).
-- Does **not** include `convert_to_messages` (Qwen3-specific chat template parser).
+- Does **not** include `convert_to_messages`.
 - Chat template: `<start_of_turn>role\ncontent<end_of_turn>`
 
 ## Additional Resources
@@ -485,7 +489,7 @@ For NeMo training details:
 - See `projects/finance/nvfinance/stages/sft/` and `projects/finance/nvfinance/stages/shared/` for stage implementations
 
 ## Detailed stage reference
-Technical reference for all 6 stages in the SFT (Supervised Fine-Tuning) workflow.
+Technical reference for all 7 stages in the SFT (Supervised Fine-Tuning) workflow.
 
 > **Note:** Current production pipeline uses template-based SDG data (~300K pairs).
 
@@ -494,6 +498,7 @@ Technical reference for all 6 stages in the SFT (Supervised Fine-Tuning) workflo
 - [data_transformation](#data_transformation)
 - [prepare_for_sft](#prepare_for_sft)
 - [train_validation_split](#train_validation_split)
+- [render_sft_data](#render_sft_data)
 - [sequence_length_grouping](#sequence_length_grouping)
 - [training](#training)
 - [convert_to_messages](#convert_to_messages)
@@ -590,7 +595,7 @@ Renames fields from SDG format:
 
 #### Purpose
 
-Apply prompt template formatting and prepare data for SFT training. Calls `nemo_skills.training.prepare_data` to format data with chat templates and optionally add token counts.
+Turn the transformed rows into OpenAI-format conversations for SFT training. The next steps split them, and `render_sft_data` renders them with the model's chat template.
 
 #### Inputs
 
@@ -598,29 +603,17 @@ Apply prompt template formatting and prepare data for SFT training. Calls `nemo_
 |-----------|------|-------------|---------|
 | `input_dir` | path | Chunked data from data_transformation (`${output_dir}/chunks/`) | Required |
 | `output_dir` | path | Output directory for prepared data | Required |
-| `prepare_data_kwargs` | dict | Data preparation arguments (see below) | `{}` |
-| `add_token_counts` | bool | Add token counts to output for filtering | true |
-
-#### prepare_data_kwargs Structure
-
-| Parameter | Description |
-|-----------|-------------|
-| `ctx_args` | Context arguments for nemo_skills.training.prepare_data:<br>- `++tokenizer=/path/to/tokenizer`<br>- `++prompt_config=path/to/prompt.yaml`<br>- `++chat_template_kwargs.enable_thinking=true` |
+| `prompt_config` | path | Prompt template for the user turn | `project://prompts/secque_template.yaml` |
 
 #### Process
 
-1. **Process chunks in parallel:** Reads all `*.jsonl` files from `input_dir`, processes each separately to avoid OOM
-2. **Apply formatting:** Uses `nemo_skills.training.prepare_data` to apply:
-   - Prompt template from `prompt_config`
-   - Chat template formatting via tokenizer
-   - Deduplication (if configured)
-   - Field filtering/validation
-3. **Concatenate results:** Merges all processed chunks into `${output_dir}/final_result.jsonl`
-4. **Add token counts (optional):** If `add_token_counts=true` and tokenizer provided, adds `num_tokens` field
+1. **Build conversations:** Reads all `*.jsonl` files from `input_dir`. Each row becomes a user turn, `prompt_config` filled with the row's fields, and an assistant turn holding its `generation`, which already carries the reasoning `reasoning_mode` keeps
+2. **Deduplicate:** Keeps one conversation per (problem, generation) pair
+3. **Write:** One file, `${output_dir}/final_result.jsonl`, with each conversation's `question_type` for the stratified split and its `uuid` in `metadata`
 
 #### Outputs
 
-- `${output_dir}/final_result.jsonl` - Formatted training data ready for SFT
+- `${output_dir}/final_result.jsonl` - Conversations ready for the split
 - `${output_dir}/logs/` - Processing logs
 
 #### Resources
@@ -636,7 +629,7 @@ Apply prompt template formatting and prepare data for SFT training. Calls `nemo_
 
 #### Purpose
 
-Split prepared data into training and validation sets with stratified sampling to maintain distribution across sets. Filters out samples exceeding maximum token length.
+Split prepared data into training and validation sets with stratified sampling to maintain distribution across sets.
 
 #### Inputs
 
@@ -647,17 +640,14 @@ Split prepared data into training and validation sets with stratified sampling t
 | `val_ratio` | float | Validation split ratio (0-1) | 0.1 |
 | `stratify_by` | string | Metadata field for stratified sampling | `question_type` |
 | `random_seed` | int | Random seed for reproducibility | 42 |
-| `fields` | list | Fields kept in each output record | `[input, output, uuid, total_token_length]` |
-| `max_token_length` | int | Filter samples exceeding this length | 49152 |
-| `token_length_field` | string | Field compared with `max_token_length` | `total_token_length` |
+| `fields` | list | Fields kept in each output record | `[messages, metadata]` |
 
 #### Process
 
 1. **Load data:** Read from `input_file`
-2. **Filter by length:** Remove samples with `total_token_length > max_token_length`
-3. **Stratified split:** Maintain distribution of `stratify_by` field across train/val sets
-4. **Shuffle:** Randomize order within each set for better training
-5. **Save splits:** Write `train.jsonl`, `val.jsonl`, and the `split.done` completion marker to `output_dir`
+2. **Stratified split:** Maintain distribution of `stratify_by` field across train/val sets
+3. **Shuffle:** Randomize order within each set for better training
+4. **Save splits:** Write `train.jsonl`, `val.jsonl`, and the `split.done` completion marker to `output_dir`
 
 #### Outputs
 
@@ -666,12 +656,29 @@ Split prepared data into training and validation sets with stratified sampling t
 - `${output_dir}/split.done` - Row counts and SHA-256 digests of both files
 - `${output_dir}/logs/` - Split statistics and logs
 
-> **Note:** Records exceeding `max_token_length` are filtered during split (e.g., 10 records filtered from 366,253)
-
 #### Resources
 
 - **Compute:** CPU only
 - **Runtime:** ~13 min (366K records, 34GB output)
+
+---
+
+### render_sft_data
+
+**Binding:** shared stage type `nemo_rl.render_sft_data` (see [Train with NVFlow's shared stages](../../../../docs/guides/training-stages.md))
+
+#### Purpose
+
+Render both sets once with the model's chat template, as NeMo-RL's `openai_format` dataset trains on them, and drop records of `max_tokens` or more tokens. It writes `train.jsonl` and `validation.jsonl` under `${step-2-train-validation-split}/rendered`, which training reads.
+
+| Parameter | Finance setting |
+|-----------|-----------------|
+| `tokenizer` | The model's tokenizer (set in each model config) |
+| `chat_template_kwargs` | `{enable_thinking: true}` |
+| `max_tokens` | 49152, or 32768 for Gemma: the token limits the split used to apply |
+| `max_dropped_share` | The default 0.05, or 0.5 for Gemma, whose 32K limit drops more: the step fails when it drops a larger share of a set, or leaves that share of replies untrained |
+
+Records between a model's training sequence length and `max_tokens` reach training, which trains on none of their tokens, as before.
 
 ---
 
@@ -682,7 +689,7 @@ Split prepared data into training and validation sets with stratified sampling t
 
 #### Purpose
 
-Group training examples by total sequence length (input + output tokens) to reduce padding overhead and improve training efficiency.
+Group training examples by total sequence length (the rendered conversation's tokens) to reduce padding overhead and improve training efficiency.
 
 #### Inputs
 
@@ -690,7 +697,7 @@ Group training examples by total sequence length (input + output tokens) to redu
 |-----------|------|-------------|---------|
 | `input_file` | path | Training data from train_validation_split | Required |
 | `output_dir` | path | Directory for grouped/bucketed data | Required |
-| `tokenizer_path` | path | Tokenizer for computing lengths (optional if pre-computed) | None |
+| `tokenizer_path` | path | Tokenizer for computing lengths | Required |
 | `bucket_sizes` | list | Token length boundaries for buckets | `[16000, 24000, 32000, 48000]` |
 
 #### Bucket Configuration
@@ -701,8 +708,6 @@ Examples are grouped into buckets based on total sequence length (`bucket_sizes:
 - **Bucket 3:** 24,001 - 32,000 tokens
 - **Bucket 4:** 32,001 - 48,000 tokens
 - **Overflow:** > 48,000 tokens
-
-> **Note:** If `prepare_for_sft` added `num_tokens` field (via `add_token_counts=true`), tokenizer is not needed for grouping.
 
 #### Benefits
 
@@ -834,7 +839,7 @@ tensorboard --logdir ${output_dir}
 
 #### Purpose
 
-Convert Qwen3 chat-templated training data to OpenAI messages format. Parses Qwen3 special tokens and extracts reasoning content into a structured format.
+Write the split's train and validation conversations in the OpenAI messages format we share: every record opens with a system message, empty when the prompt has none, and the assistant's reasoning moves from `<think>` tags to `reasoning_content`.
 
 #### Inputs
 
@@ -848,19 +853,19 @@ Convert Qwen3 chat-templated training data to OpenAI messages format. Parses Qwe
 #### Process
 
 1. **Load data:** Read `train.jsonl` and `val.jsonl` from `input_dir`
-2. **Parse Qwen3 tokens:** Extract content from `<|im_start|>` and `<|im_end|>` markers
-3. **Extract roles:** Identify system, user, and assistant messages
-4. **Extract reasoning:** If enabled, parse reasoning from assistant response
-5. **Structure output:** Convert to OpenAI messages array format
-6. **Add metadata:** Include UUID and SDG model info
+2. **Add the system message:** Keep the prompt's, or add an empty one
+3. **Extract reasoning:** If enabled, move the assistant's `<think>` reasoning to `reasoning_content`
+4. **Add metadata:** Include UUID and SDG model info
 
 #### Input Format (from train_validation_split)
 
 ```json
 {
-  "input": "<|im_start|>system\n...<|im_end|>\n<|im_start|>user\n...<|im_end|>",
-  "output": "<reasoning>...\n<answer>...</answer>",
-  "uuid": "abc123..."
+  "messages": [
+    {"role": "user", "content": "What was NVIDIA's revenue in 2023?"},
+    {"role": "assistant", "content": "<think>Based on the 10-K filing...</think>NVIDIA's revenue was $26.9 billion."}
+  ],
+  "metadata": {"uuid": "abc123..."}
 }
 ```
 
@@ -904,11 +909,14 @@ Convert Qwen3 chat-templated training data to OpenAI messages format. Parses Qwe
 | data_transformation | Format conversion | CPU | ~8 min |
 | prepare_for_sft | Apply prompt template | CPU | ~34 min |
 | train_validation_split | Split train/val | CPU | ~13 min |
-| sequence_length_grouping | [Optional] Group by length | CPU | ~3 min |
+| render_sft_data | Render with the chat template | CPU node | see below |
+| sequence_length_grouping | [Optional] Group by length | CPU node | see below |
 | training | Fine-tune model | 8× GPU | 2-8h |
 | convert_to_messages | Convert to messages format | CPU | ~16 min |
 
-**Total (CPU stages):** ~74 min
+`render_sft_data` and `sequence_length_grouping` spread records across every CPU their job may use, so run them on a `cpu_partition`, where each CPU job has its node to itself. In one process, the S&P 500 set takes about 5 hours to render and 2 to group, past the 4-hour CPU limit; with 10 CPUs, about an hour and 25 minutes.
+
+**Total (CPU stages):** ~71 min, plus rendering and grouping
 **Total (with training):** ~3-9 hours (depending on model size and training config)
 
 ### Common Training Parameters

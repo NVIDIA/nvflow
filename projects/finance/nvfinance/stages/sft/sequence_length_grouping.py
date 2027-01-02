@@ -21,11 +21,10 @@ from nvflow.execution import CapturedExecutionStage, declare_task_outputs
 
 
 class SequenceLengthGroupingStage(CapturedExecutionStage):
-    """Group training examples by total sequence length (input + output).
+    """Group training examples by the token length of their rendered turns.
 
     Groups examples based on their total token length to reduce padding overhead
-    during training. If total_token_length is pre-computed in the data (from
-    prepare_for_sft), tokenizer_path is optional and bucketing is fast.
+    during training. ``tokenizer_path`` counts the tokens.
     """
 
     capture_strategy = "run_cmd"
@@ -42,16 +41,13 @@ class SequenceLengthGroupingStage(CapturedExecutionStage):
 
         input_file = config["input_file"]
         output_dir = config["output_dir"]
-        tokenizer_path = config.get("tokenizer_path")  # Optional if data has total_token_length
+        tokenizer_path = config["tokenizer_path"]
         bucket_sizes = config.get("bucket_sizes", [16000, 32000, 64000])
 
         console.status("Grouping data by sequence length")
         console.detail("Input file", input_file)
         console.detail("Output directory", output_dir)
-        if tokenizer_path:
-            console.detail("Tokenizer", tokenizer_path)
-        else:
-            console.detail("Tokenizer", "Not needed (using pre-computed lengths)")
+        console.detail("Tokenizer", tokenizer_path)
         console.detail("Bucket sizes", str(bucket_sizes))
         console.blank()
 
@@ -63,10 +59,8 @@ class SequenceLengthGroupingStage(CapturedExecutionStage):
             f"    --output_dir '{output_dir}' "
             f"    --to_bucket "
             f"    --bucket_sizes {bucket_sizes_str}"
+            f" --tokenizer_path '{tokenizer_path}'"
         )
-
-        if tokenizer_path:
-            cmd += f" --tokenizer_path '{tokenizer_path}'"
 
         # Submit grouping job
         with declare_task_outputs(output_dir=output_dir):
@@ -82,7 +76,7 @@ class SequenceLengthGroupingStage(CapturedExecutionStage):
 
     def validate_config(self, config: dict[str, Any]) -> None:
         """Validate that required configuration fields are present."""
-        required = ["input_file", "output_dir"]
+        required = ["input_file", "output_dir", "tokenizer_path"]
         for field in required:
             if field not in config:
                 raise ValueError(f"'{field}' is required in config")

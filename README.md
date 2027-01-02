@@ -58,10 +58,9 @@ Prerequisites:
 - Git
 - [uv](https://docs.astral.sh/uv/)
 - Python 3.13.14 (NVFlow supports `>=3.13.14,<3.14`)
-- A C++ compiler for the maintained projects' environments: gcc and g++ on
-  Linux, or the Xcode Command Line Tools on macOS. They still install
-  NeMo-Skills, which needs `editdistance`, and it publishes no Python 3.13
-  wheels.
+- A C++ compiler for HopChain's environment only: gcc and g++ on Linux, or the
+  Xcode Command Line Tools on macOS. It still installs NeMo-Skills, which needs
+  `editdistance`, and it publishes no Python 3.13 wheels.
 - Linux or macOS
 
 On macOS, Apple silicon is required. Intel macOS is not supported because
@@ -81,13 +80,11 @@ uv sync
 > [Remote and air-gapped launch](docs/operations/remote-launch.md).
 
 `uv sync` installs NVFlow with everything it needs to plan and submit workflows;
-`nvflow` never installs anything itself. A project's workflows run in that
-project's own environment, which `uv run --project projects/<name> nvflow ...`
-creates from the project's lock on first use. Finance and HopChain still install
-NeMo-Skills there for workflows that have not moved to NeMo Gym; see
-[Moving generation to NeMo Gym](docs/guides/moving-generation-to-gym.md). The
-starter needs nothing beyond NVFlow, so the commands below run it from NVFlow's
-own environment.
+`nvflow` never installs anything itself. The starter and finance need nothing
+beyond NVFlow, so `uv run nvflow ...` runs their workflows. HopChain still
+generates through NeMo-Skills, so its workflows run in its own environment, which
+`uv run --project projects/hopchain nvflow ...` creates from its lock on first
+use; see [Moving generation to NeMo Gym](docs/guides/moving-generation-to-gym.md).
 
 Repository contributors should also install the development tools and commit
 hooks:

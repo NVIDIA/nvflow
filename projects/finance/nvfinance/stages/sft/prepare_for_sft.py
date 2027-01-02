@@ -14,20 +14,20 @@
 #
 """Prepare data for supervised fine-tuning."""
 
-import re
 from typing import Any
 
-from nvflow.core import console
 from nvflow.execution import CapturedExecutionStage, declare_task_outputs
+from nvflow.execution.commands import build_python_cmd
 
 
 class PrepareForSFTStage(CapturedExecutionStage):
-    """Prepare and format training data for SFT.
+    """Turn transformed SDG rows into OpenAI-format SFT conversations.
 
-    Calls nemo_skills.training.prepare_data to apply formatting, filters,
-    and templates to raw training data for supervised fine-tuning.
-
-    Optionally adds token counts to output for statistics and filtering.
+    Writes ``final_result.jsonl`` with one conversation per distinct
+    (problem, generation) pair: ``prompt_config`` filled with the row's fields
+    as the user turn, and the row's reply as the assistant turn.
+    ``nemo_rl.render_sft_data`` then renders them with the model's chat
+    template.
     """
 
     capture_strategy = "run_cmd"
@@ -39,95 +39,32 @@ class PrepareForSFTStage(CapturedExecutionStage):
         expname: str,
         run_after: list[str] | None = None,
     ) -> None:
-        """Execute data preparation for SFT."""
         from nvflow.execution.commands import run_cmd, wrap_arguments
 
-        input_dir = config["input_dir"]
         output_dir = config["output_dir"]
-        prepare_data_kwargs = config.get("prepare_data_kwargs", {})
-        prepare_data_ctx_args = prepare_data_kwargs.get("ctx_args", "")
-
-        # Token counting option (filtering happens in train_validation_split)
-        add_token_counts = config.get("add_token_counts", True)
-
         output_file = f"{output_dir}/final_result.jsonl"
-        temp_dir = f"{output_dir}/temp_chunks"
-
-        # Extract tokenizer path from ctx_args for token counting
-        tokenizer_path = self._extract_tokenizer_path(prepare_data_ctx_args)
-
-        console.status("Preparing data for SFT training")
-        console.detail("Input directory", input_dir)
-        console.detail("Output file", output_file)
-        if add_token_counts and tokenizer_path:
-            console.detail("Add token counts", "Yes")
-        console.blank()
-
-        # Build command to process each file separately to avoid OOM
-        # Then concatenate all results into final output
-        cmd = (
-            'CONFIG_DIR=$(python -c "'
-            "from importlib.resources import files; "
-            "print(files('nvfinance.stages.sft').joinpath('config'))"
-            '") && '
-            f"mkdir -p {temp_dir} && "
-            f"for file in {input_dir}/*.jsonl; do "
-            f'  if [ -f "$file" ]; then '
-            f'    filename=$(basename "$file"); '
-            f'    echo "Processing $filename..."; '
-            f"    python -m nemo_skills.training.prepare_data "
-            f'      --config-path "$CONFIG_DIR" '
-            f"      --config-name data_prep.yaml "
-            f'      ++input_files="$file" '
-            f'      ++output_path="{temp_dir}/$filename" '
-            f"      {prepare_data_ctx_args} || exit 1; "
-            f"  fi; "
-            f"done && "
-            f"mkdir -p {output_dir} && "
-            f"cat {temp_dir}/*.jsonl > {output_file} && "
-            f"rm -rf {temp_dir}"
+        command = build_python_cmd(
+            "nvfinance.utils.sft.prepare_messages",
+            input_dir=config["input_dir"],
+            prompt_config=config["prompt_config"],
+            output_file=output_file,
         )
-
-        # Add token counting step if enabled and tokenizer available
-        if add_token_counts and tokenizer_path:
-            cmd += (
-                f" && python -m nvfinance.utils.sft.add_token_counts "
-                f"    '{output_file}' "
-                f"    --output_file '{output_file}' "
-                f"    --tokenizer_path '{tokenizer_path}'"
-            )
-
-        # Submit data preparation job
         with declare_task_outputs(output_file=output_file):
             run_cmd(
-                ctx=wrap_arguments(cmd),
+                ctx=wrap_arguments(command),
                 cluster=cluster,
                 log_dir=f"{output_dir}/logs",
                 expname=expname,
                 run_after=run_after,
             )
 
-        console.success(f"Data preparation job submitted → {output_file}")
-
-    def _extract_tokenizer_path(self, ctx_args: str) -> str | None:
-        """Extract tokenizer path from ctx_args string."""
-        # Match ++tokenizer=/path/to/tokenizer or ++tokenizer='/path/to/tokenizer'
-        match = re.search(r"\+\+tokenizer=(['\"]?)([^'\"\s]+)\1", ctx_args)
-        return match.group(2) if match else None
-
     def validate_config(self, config: dict[str, Any]) -> None:
         """Validate that required configuration fields are present."""
-        required = ["input_dir", "output_dir"]
-        for field in required:
+        if "prepare_data_kwargs" in config:
+            raise ValueError(
+                "prepare_for_sft.prepare_data_kwargs configured NeMo-Skills' prepare_data; "
+                "set prompt_config here and the tokenizer on render_sft_data instead"
+            )
+        for field in ("input_dir", "output_dir", "prompt_config"):
             if field not in config:
                 raise ValueError(f"'{field}' is required in config")
-
-        # Warn if add_token_counts is enabled but no tokenizer in ctx_args
-        add_token_counts = config.get("add_token_counts", True)
-        if add_token_counts:
-            ctx_args = config.get("prepare_data_kwargs", {}).get("ctx_args", "")
-            if "++tokenizer=" not in ctx_args:
-                console.warning(
-                    "add_token_counts is enabled but no tokenizer in ctx_args. "
-                    "Token counts will not be added."
-                )

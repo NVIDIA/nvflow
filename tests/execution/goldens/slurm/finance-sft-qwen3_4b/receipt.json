@@ -14,23 +14,23 @@
       "discovery_complete": true,
       "name": "sft-eval-step10-convert",
       "scheduler_handles": [
-        "slurm_tunnel://nemo_run/700006"
+        "slurm_tunnel://nemo_run/700007"
       ]
     },
     {
       "discovery_complete": true,
       "name": "sft-eval-step10-financebench",
       "scheduler_handles": [
-        "slurm_tunnel://nemo_run/700009",
-        "slurm_tunnel://nemo_run/700010"
+        "slurm_tunnel://nemo_run/700010",
+        "slurm_tunnel://nemo_run/700011"
       ]
     },
     {
       "discovery_complete": true,
       "name": "sft-eval-step10-secque",
       "scheduler_handles": [
-        "slurm_tunnel://nemo_run/700007",
-        "slurm_tunnel://nemo_run/700008"
+        "slurm_tunnel://nemo_run/700008",
+        "slurm_tunnel://nemo_run/700009"
       ]
     },
     {
@@ -42,9 +42,16 @@
     },
     {
       "discovery_complete": true,
-      "name": "sft-sequence_length_grouping",
+      "name": "sft-render_sft_data",
       "scheduler_handles": [
         "slurm_tunnel://nemo_run/700004"
+      ]
+    },
+    {
+      "discovery_complete": true,
+      "name": "sft-sequence_length_grouping",
+      "scheduler_handles": [
+        "slurm_tunnel://nemo_run/700005"
       ]
     },
     {
@@ -58,7 +65,7 @@
       "discovery_complete": true,
       "name": "sft-training",
       "scheduler_handles": [
-        "slurm_tunnel://nemo_run/700005"
+        "slurm_tunnel://nemo_run/700006"
       ]
     }
   ],
@@ -112,6 +119,11 @@
       "experiment": "sft-prepare_for_sft",
       "name": "sft-prepare_for_sft",
       "task_id": "prepare_for_sft.0"
+    },
+    {
+      "experiment": "sft-render_sft_data",
+      "name": "sft-render_sft_data",
+      "task_id": "render_sft_data.0"
     },
     {
       "experiment": "sft-sequence_length_grouping",

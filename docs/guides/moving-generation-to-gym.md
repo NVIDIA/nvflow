@@ -47,14 +47,14 @@ did when NeMo-Skills submitted them.
 ## What a recipe sees
 
 NVFlow no longer installs NeMo-Skills. A project whose stages still need it
-declares it in its own `pyproject.toml`, as finance and HopChain do, and runs
+declares it in its own `pyproject.toml`, as HopChain does, and runs
 `nvflow` in its own environment; from an NVFlow checkout:
 
 ```bash
 uv run --project projects/<name> nvflow plan --workflow <workflow> --cluster <cluster>
 ```
 
-Copy the `[tool.uv]` settings of `projects/finance/pyproject.toml` with it: uv
+Copy the `[tool.uv]` settings of `projects/hopchain/pyproject.toml` with it: uv
 applies overrides and constraints only from the project it installs, so a
 project repeats NVFlow's, and NeMo-Skills needs its own, starting with the
 NeMo-Run release NVFlow pins in place of NeMo-Skills' NeMo-Run from git.
@@ -66,8 +66,7 @@ instead. In an environment without NeMo-Skills, such as the checkout's own
 - planning a stage that uses the API fails before anything is submitted, saying
   it needs NeMo-Skills in the project's environment;
 - the code bundle leaves out `nemo_skills`, which it otherwise copies from the
-  launcher, so planning a stage whose jobs run it, such as finance SFT data
-  preparation, fails the same way;
+  launcher, so planning a stage whose jobs run it fails the same way;
 - a stage that waits on an experiment submitted before this release needs
   NeMo-Skills even after that experiment finishes: NeMo-Run reads every saved job
   back, and those jobs name NeMo-Skills classes.
@@ -76,9 +75,8 @@ Experiments this release submits name NVFlow's own classes, which an older
 NVFlow cannot read; upgrade every launcher that shares a NeMo-Run home
 (`~/.nemo_run`).
 
-In the maintained projects these stages still need NeMo-Skills: finance SFT
-data preparation, and HopChain image filtering and SDG. `nvflow plan` warns
-about each such stage.
+In the maintained projects only HopChain's image filtering and SDG still need
+NeMo-Skills. `nvflow plan` warns about each such stage.
 
 ## Moving to NeMo Gym
 
@@ -109,4 +107,4 @@ its `workflows/generate.yaml` and its `pyproject.toml` settings, point its
 after v1.2.0), then run `uv lock --upgrade-package nvflow`; its jobs then need
 the `nemo-gym` image
 instead of `nemo-skills`. To keep generating through NeMo-Skills instead,
-declare it with the settings it needs, as `projects/finance/pyproject.toml` does.
+declare it with the settings it needs, as `projects/hopchain/pyproject.toml` does.

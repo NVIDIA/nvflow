@@ -21,10 +21,16 @@ stages:
         val_at_start: false
         val_at_end: false
       data:
+        # The model's own template renders these trajectories during training, so
+        # they keep the preset's settings, which base.yaml changes for rendered data.
+        add_bos: true
+        add_eos: true
         default:
           dataset_name: openai_format
           chat_key: messages
           use_preserving_dataset: true
+          input_key: input
+          output_key: output
       policy:
         tokenizer:
           chat_template: default

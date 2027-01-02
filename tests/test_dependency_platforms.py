@@ -67,18 +67,19 @@ def test_projects_are_not_root_workspace_members() -> None:
     assert "workspace" not in root["tool"]["uv"]
     assert "nvflow" not in root["tool"]["uv"].get("sources", {})
     assert {path.parent.name for path in project_files} == {"finance", "hopchain", "starter"}
-    # Finance's SFT data prep and HopChain still use NeMo-Skills, so they install it
-    # and take Torch from the CPU index; the starter generates through NeMo Gym.
+    # HopChain still uses NeMo-Skills, so it installs it and takes Torch from the CPU
+    # index, as finance's worker packages do; the starter generates through NeMo Gym.
     launcher_dependencies = {
-        "finance": {"nvflow", "nemo-skills", "torch"},
+        "finance": {"nvflow"},
         "hopchain": {"nvflow", "pydantic", "nemo-skills", "torch"},
         "starter": {"nvflow"},
     }
+    cpu_torch = {"finance", "hopchain"}
     for path in project_files:
         project = tomllib.loads(path.read_text())
         assert project["project"]["requires-python"] == ">=3.13.14,<3.14"
         uv_settings = {"override-dependencies", "constraint-dependencies", "sources"}
-        if "torch" in launcher_dependencies[path.parent.name]:
+        if path.parent.name in cpu_torch:
             uv_settings.add("index")
         assert set(project["tool"]["uv"]) == uv_settings
         # This checkout's NVFlow, from the project's own committed lock.
@@ -114,18 +115,17 @@ def test_projects_are_not_root_workspace_members() -> None:
     assert "--extra" not in client_dockerfile
     assert "nvflow-project-environments" not in client_dockerfile
     assert "sync-project" not in client_dockerfile
-    # The projects' environments are built after the snapshot, from their locks,
-    # keeping the baked version file and a clean tree, and start offline as users
-    # will run them.
+    # HopChain's environment is built after the snapshot, from its lock, keeping
+    # the baked version file and a clean tree, and starts offline as users will
+    # run it.
     snapshot = client_dockerfile.index("scripts/materialize_git_snapshot.py")
-    projects = client_dockerfile.index('uv sync --project "projects/$project" --locked --no-dev')
-    assert snapshot < projects
-    assert client_dockerfile.count("for project in finance hopchain; do") == 2
+    hopchain = client_dockerfile.index("uv sync --project projects/hopchain --locked --no-dev")
+    assert snapshot < hopchain
     assert 'SETUPTOOLS_SCM_PRETEND_VERSION_FOR_NVFLOW="$version"' in client_dockerfile
     assert "SETUPTOOLS_SCM_PRETEND_VERSION=" not in client_dockerfile
     assert 'dist_name = "nvflow"' in (repo_root / "pyproject.toml").read_text()
     assert 'test -z "$(git status --porcelain)"' in client_dockerfile
-    assert 'uv run --project "projects/$project" nvflow version' in client_dockerfile
+    assert "uv run --project projects/hopchain nvflow version" in client_dockerfile
     assert "scripts/materialize_git_snapshot.py" in client_dockerfile
     assert "tar --null --files-from=/tmp/tracked" in client_dockerfile
     for excluded in (
@@ -540,12 +540,9 @@ def test_projects_keep_nvflows_pins_and_the_worker_image_nemo_skills_commit() ->
     starter_uv = projects.pop("starter")["tool"]["uv"]
     for key in ("override-dependencies", "constraint-dependencies"):
         assert requirements(starter_uv, key) == requirements(root_uv, key), key
-    finance_uv = projects["finance"]["tool"]["uv"]
-    for name, project in projects.items():
+    for project in projects.values():
         project_uv = project["tool"]["uv"]
-        # One copy of the NeMo-Skills settings.
-        for key in ("override-dependencies", "constraint-dependencies", "index"):
-            assert project_uv[key] == finance_uv[key], (name, key)
+        # Finance's worker packages and HopChain take Torch from the CPU index.
         assert project_uv["sources"]["torch"] == [
             {
                 "index": "pytorch-cpu",
@@ -555,21 +552,24 @@ def test_projects_keep_nvflows_pins_and_the_worker_image_nemo_skills_commit() ->
                 ),
             }
         ]
-        overrides = requirements(project_uv, "override-dependencies")
-        assert requirements(root_uv, "override-dependencies") <= overrides
+        assert requirements(root_uv, "override-dependencies") <= requirements(
+            project_uv, "override-dependencies"
+        )
         assert requirements(root_uv, "constraint-dependencies") <= requirements(
             project_uv, "constraint-dependencies"
         )
-        # NeMo-Skills requires NeMo-Run from git; the project keeps the release NVFlow pins.
-        assert nemo_run in overrides
-        nemo_skills = next(
-            Requirement(value)
-            for value in project["project"]["dependencies"]
-            if Requirement(value).name == "nemo-skills"
-        )
-        assert nemo_skills.url is not None
-        commit = nemo_skills.url.rsplit("@", 1)[1]
-        assert f"ARG NEMO_SKILLS_COMMIT={commit}" in skills_dockerfile, name
+    # NeMo-Skills requires NeMo-Run from git; HopChain keeps the release NVFlow pins.
+    finance_uv, hopchain = projects["finance"]["tool"]["uv"], projects["hopchain"]
+    assert nemo_run not in requirements(finance_uv, "override-dependencies")
+    assert nemo_run in requirements(hopchain["tool"]["uv"], "override-dependencies")
+    nemo_skills = next(
+        Requirement(value)
+        for value in hopchain["project"]["dependencies"]
+        if Requirement(value).name == "nemo-skills"
+    )
+    assert nemo_skills.url is not None
+    commit = nemo_skills.url.rsplit("@", 1)[1]
+    assert f"ARG NEMO_SKILLS_COMMIT={commit}" in skills_dockerfile
 
 
 def test_root_lock_excludes_project_packages() -> None:

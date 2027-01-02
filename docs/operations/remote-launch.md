@@ -90,8 +90,8 @@ Invoke the CLI as **`uv run nvflow …`**. No client internet? Use the
 ### B. Client container — airgapped / no local install (invoke as **`nvflow …`**, or in a project's environment)
 
 The `nvflow-client` image bundles the `nvflow` CLI, every project, and the
-environments finance and HopChain run in
-(`uv run --project /opt/nvflow/projects/<name> nvflow …`), with no `uv sync` and
+environment HopChain runs in
+(`uv run --project /opt/nvflow/projects/hopchain nvflow …`), with no `uv sync` and
 no client internet. Start it, mounting your **SSH key**
 (`→ /opt/ssh`) and the **`/work`** dir holding `my_cluster.yaml`:
 
@@ -148,8 +148,9 @@ nvflow run --all \
   --workflow starter:generate --cluster my_cluster
 ```
 
-Run finance and HopChain workflows in their project's environment, for example
-`uv run --project /opt/nvflow/projects/finance nvflow run --all --workflow finance:download/demo --cluster my_cluster`.
+Finance workflows run with `nvflow` too. Run HopChain workflows in its project's
+environment, for example
+`uv run --project /opt/nvflow/projects/hopchain nvflow run --all --workflow hopchain:sdg/demo --cluster my_cluster`.
 
 List, validation, and configuration-inspection commands are target-independent.
 `plan` and `run` require explicit `--cluster`. Execution always

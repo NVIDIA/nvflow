@@ -19,15 +19,16 @@ SFT Pipeline                          GRPO Pipeline
 │ data_transformation  │              │ validate_questions   │
 │ prepare_for_sft      │              │ data_transformation  │
 │ train_validation_split│             │ apply_prompt_template│
-│ sequence_length_group│              │ convert_to_responses_api│
-│ training             │              │ prepare_data         │
-│ ─────────────────────│              │ collect_rollouts     │
-│ eval  ← checkpoints  │              │ train_validation_split│
-│   + baseline         │              │ training             │
-└──────────────────────┘              │ ─────────────────────│
-                                      │ eval  ← checkpoints  │
-Standalone Baselines (NeMo-Gym)       │   + baseline         │
-┌──────────────────────┐              └──────────────────────┘
+│ render_sft_data      │              │ convert_to_responses_api│
+│ sequence_length_group│              │ prepare_data         │
+│ training             │              │ collect_rollouts     │
+│ ─────────────────────│              │ train_validation_split│
+│ eval  ← checkpoints  │              │ training             │
+│   + baseline         │              │ ─────────────────────│
+└──────────────────────┘              │ eval  ← checkpoints  │
+                                      │   + baseline         │
+Standalone Baselines (NeMo-Gym)       └──────────────────────┘
+┌──────────────────────┐
 │ eval_data            │
 │ qwen3-4b             │
 │ qwen3-14b            │
@@ -489,6 +490,7 @@ pipeline_stages:
   - data_transformation
   - prepare_for_sft
   - train_validation_split
+  - render_sft_data
   - sequence_length_grouping
   - training
   - eval                    # Add this
