@@ -58,6 +58,7 @@ import multiprocessing
 import os
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager
 from itertools import islice
 from pathlib import Path
@@ -251,9 +252,15 @@ def _renderer(template: Template, workers: int) -> Iterator[Renderer]:
     if workers == 1:
         yield lambda records: [_render(record, template) for record in records]
         return
-    # A forked worker inherits the loaded template instead of unpickling it.
-    with multiprocessing.get_context("fork").Pool(workers, _adopt, (template,)) as pool:
-        yield lambda records: pool.map(_render_in_worker, records, chunksize=8)
+    # A forked worker inherits the loaded template instead of unpickling it, and a
+    # worker that dies fails the render instead of leaving it waiting.
+    with ProcessPoolExecutor(
+        workers,
+        mp_context=multiprocessing.get_context("fork"),
+        initializer=_adopt,
+        initargs=(template,),
+    ) as pool:
+        yield lambda records: list(pool.map(_render_in_worker, records, chunksize=8))
 
 
 def _records(path: Path) -> Iterator[tuple[int, dict[str, Any]]]:

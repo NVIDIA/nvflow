@@ -18,10 +18,12 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 import types
 from collections.abc import Mapping, Sequence
+from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 from typing import Any
 
@@ -221,6 +223,22 @@ def test_processes_write_what_one_process_writes(
     assert serial[0]["untrained_turns"] == 5
     assert forked == serial
     assert (tmp_path / "forked.jsonl").read_text() == (tmp_path / "serial.jsonl").read_text()
+
+
+def _die(record: dict[str, Any]) -> dict[str, Any]:
+    os._exit(1)
+
+
+def test_a_worker_that_dies_fails_the_render(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = _write(tmp_path / "train.jsonl", _record())
+    monkeypatch.setattr(render_sft_data_worker, "_render_in_worker", _die)
+
+    with pytest.raises(BrokenProcessPool):
+        convert(
+            source, tmp_path / "out.jsonl", template=GroupingTemplate(), max_tokens=1000, workers=2
+        )
 
 
 def test_a_rendered_record_joins_back_into_one_render_of_the_conversation() -> None:

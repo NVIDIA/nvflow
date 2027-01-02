@@ -13,6 +13,8 @@
 # limitations under the License.
 #
 import json
+import os
+from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 
 import pytest
@@ -67,3 +69,20 @@ def test_processes_bucket_what_one_process_buckets(
 
     assert outputs[1][0] == {4: 6, 10: 6, "overflow": 6}
     assert outputs[3] == outputs[1]
+
+
+def _die(line: str) -> None:
+    os._exit(1)
+
+
+def test_a_worker_that_dies_fails_the_grouping(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from nvfinance.utils.sft import sequence_batcher
+
+    source = tmp_path / "train.jsonl"
+    source.write_text(json.dumps({"messages": [{"role": "user", "content": "one two"}]}) + "\n")
+    monkeypatch.setattr(sequence_batcher, "_count_in_worker", _die)
+
+    with pytest.raises(BrokenProcessPool):
+        sequence_batcher.process_file(source, tmp_path, [4], _WordTokenizer(), workers=2)

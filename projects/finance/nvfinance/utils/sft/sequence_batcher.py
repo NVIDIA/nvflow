@@ -29,6 +29,7 @@ import os
 import sys
 import time
 from collections.abc import Callable
+from concurrent.futures import ProcessPoolExecutor
 from contextlib import ExitStack
 from itertools import islice
 from pathlib import Path
@@ -115,10 +116,17 @@ def process_file(
         handles = {k: stack.enter_context(open(p, "w", encoding="utf-8")) for k, p in paths.items()}
         count: Callable[[list[str]], list[tuple[dict, int] | str | None]]
         if workers > 1:
-            # A forked worker inherits the loaded tokenizer instead of unpickling it.
-            context = multiprocessing.get_context("fork")
-            pool = stack.enter_context(context.Pool(workers, _adopt, (tokenizer,)))
-            count = lambda lines: pool.map(_count_in_worker, lines, chunksize=8)  # noqa: E731
+            # A forked worker inherits the loaded tokenizer instead of unpickling it, and
+            # a worker that dies fails the job instead of leaving it waiting.
+            pool = stack.enter_context(
+                ProcessPoolExecutor(
+                    workers,
+                    mp_context=multiprocessing.get_context("fork"),
+                    initializer=_adopt,
+                    initargs=(tokenizer,),
+                )
+            )
+            count = lambda lines: list(pool.map(_count_in_worker, lines, chunksize=8))  # noqa: E731
         else:
             count = lambda lines: [_count(line, tokenizer) for line in lines]  # noqa: E731
 

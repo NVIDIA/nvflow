@@ -909,12 +909,14 @@ Write the split's train and validation conversations in the OpenAI messages form
 | data_transformation | Format conversion | CPU | ~8 min |
 | prepare_for_sft | Apply prompt template | CPU | ~34 min |
 | train_validation_split | Split train/val | CPU | ~13 min |
-| render_sft_data | Render with the chat template | CPU | — |
-| sequence_length_grouping | [Optional] Group by length | CPU | ~3 min |
+| render_sft_data | Render with the chat template | CPU node | see below |
+| sequence_length_grouping | [Optional] Group by length | CPU node | see below |
 | training | Fine-tune model | 8× GPU | 2-8h |
 | convert_to_messages | Convert to messages format | CPU | ~16 min |
 
-**Total (CPU stages):** ~74 min
+`render_sft_data` and `sequence_length_grouping` spread records across every CPU their job may use, so run them on a `cpu_partition`, where each CPU job has its node to itself. In one process, the S&P 500 set takes about 5 hours to render and 2 to group, past the 4-hour CPU limit; with 10 CPUs, about an hour and 25 minutes.
+
+**Total (CPU stages):** ~71 min, plus rendering and grouping
 **Total (with training):** ~3-9 hours (depending on model size and training config)
 
 ### Common Training Parameters
