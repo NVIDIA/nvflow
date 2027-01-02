@@ -41,20 +41,25 @@ Per-env output layout:
   │   ├── prefilter_stats.json  <- regex phase stats
   │   └── logs/                 <- regex Slurm logs
   └── phase2_llm/
-      ├── output.jsonl          <- raw LLM generation (nemo-skills)
+      ├── output.jsonl          <- raw LLM replies (NeMo Gym, under gym/)
       ├── parsed.jsonl          <- LLM output with validate_tag attached
       ├── parsed_parse_log.txt  <- parse audit
       ├── llm_dropped.jsonl     <- LLM dropped (audit)
       ├── llm_filter_stats.json <- LLM phase stats
-      └── generation-logs/      <- LLM Slurm logs (nemo-skills names this)
+      └── generation-logs/      <- reply-collection and postprocess logs
 """
 
-from pathlib import Path
-from typing import Any
+from __future__ import annotations
 
-from nvflow.core import console
-from nvflow.execution import CapturedExecutionStage, declare_task_outputs
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from nvfinance.stages.shared.gym_generation import check_rollout_config, plan_generation
+from nvflow.execution import PlannedExecutionStage
 from nvflow.execution.commands import build_python_cmd
+
+if TYPE_CHECKING:
+    from nvflow.execution import PlanningContext, StagePlan, TaskPlan
 
 # Internal artefact names (not user-facing -- see module docstring for layout).
 _PHASE1_SUBDIR = "phase1_regex"
@@ -70,38 +75,27 @@ _LLM_FILTER_STATS = "llm_filter_stats.json"
 _UTILS_MODULE = "nvfinance.utils.rl"
 
 
-class ValidateQuestionsStage(CapturedExecutionStage):
+class ValidateQuestionsStage(PlannedExecutionStage):
     """GRPO data-quality pre-filter that runs before data_transformation."""
 
-    capture_strategy = "run_cmd"
-
-    def build_tasks(
-        self,
-        config: dict[str, Any],
-        cluster: str,
-        expname: str,
-        run_after: list[str] | None = None,
-    ) -> None:
+    def plan(self, context: PlanningContext) -> StagePlan:
+        from nvflow.execution import (
+            StagePlan,
+            declare_task_outputs,
+            internalize_dependencies,
+            plan_run_cmd,
+            rekey_tasks,
+        )
         from nvflow.integrations.nemo_gym.environments import resolve_environments
-        from nvflow.integrations.nemo_skills.commands import generate, run_cmd, wrap_arguments
 
+        config = context.config
         environments = resolve_environments(config)
         source_data = config["source_data"]
         output_dir = config["output_dir"]
-        prompt_config = config["prompt_config"]
-        inline_args = config.get("inline_args", "")
         source_filename = config.get("source_filename", "final_result.jsonl")
         final_filename = config.get("final_filename", "final_result.jsonl")
 
-        stage_kwargs = config.get("stage_kwargs", {})
-
-        console.status("Validating SDG questions before GRPO data_transformation")
-        console.detail("Source data", source_data)
-        console.detail("Output base dir", output_dir)
-        console.detail("Prompt config", str(prompt_config))
-        console.detail("Environments", ", ".join(environments.keys()))
-        console.blank()
-
+        tasks: list[TaskPlan] = []
         for env_name in environments:
             env_output_dir = Path(output_dir) / env_name
             phase1_dir = env_output_dir / _PHASE1_SUBDIR
@@ -110,16 +104,8 @@ class ValidateQuestionsStage(CapturedExecutionStage):
             prefiltered_file = phase1_dir / _PREFILTERED
             final_file = env_output_dir / final_filename
 
-            console.status(f"validate_questions: environment '{env_name}'")
-            console.detail("Input", str(source_file))
-            console.detail("Final output (VALID)", str(final_file))
-            console.blank()
-
-            # Step A: regex prefilter (CPU) -> phase1_regex/.  Script is
-            # skip-by-default when outputs already exist (rerun-safe after
-            # a phase 2 crash: prefiltered.jsonl is left untouched so phase
-            # 2's ``skip_filled=True`` resume by row index stays
-            # consistent).  Pass ``--force`` here to bypass the skip.
+            # Step A: regex prefilter (CPU) -> phase1_regex/. The script skips
+            # by default when its outputs already exist; pass ``--force`` to rerun it.
             regex_cmd = build_python_cmd(
                 f"{_UTILS_MODULE}.regex_prefilter_questions",
                 input_file=source_file,
@@ -127,25 +113,21 @@ class ValidateQuestionsStage(CapturedExecutionStage):
                 output_dropped=phase1_dir / _REGEX_DROPPED,
                 stats_file=phase1_dir / _PREFILTER_STATS,
             )
-            phase1_expname = f"{expname}-{env_name}-phase1-regex"
+            phase1_expname = f"{context.expname}-{env_name}-phase1-regex"
             with declare_task_outputs(output_file=prefiltered_file):
-                run_cmd(
-                    ctx=wrap_arguments(regex_cmd),
-                    cluster=cluster,
+                phase1 = plan_run_cmd(
+                    context,
+                    regex_cmd,
+                    cluster=context.target.cluster,
                     log_dir=str(phase1_dir / "logs"),
                     expname=phase1_expname,
-                    run_after=run_after,
+                    run_after=list(context.run_after) or None,
                 )
 
-            # Step B: LLM classifier + in-process postprocess -> phase2_llm/ and final_result.jsonl.
-            # Resume is controlled by ``++skip_filled=True`` in inline_args (see base.yaml):
-            # nemo-skills reads output.jsonl-async for already-filled indices and skips them.
-            #
-            # The postprocess orchestrator (``postprocess_validate``) runs parse + apply
-            # in one Python process with sentinel ``PHASE: parse`` / ``PHASE: apply``
-            # log lines so post-mortem analysis stays grep-able.  ``--raw_sdg_source``
-            # is required: it restores the SDG-original reasoning_content per VALID
-            # record (nemo-skills generate() overwrites it with LLM provider reasoning).
+            # Step B: LLM classifier, then parse + apply in one process
+            # (``postprocess_validate``) -> phase2_llm/ and final_result.jsonl.
+            # ``--raw_sdg_source`` restores the SDG-original reasoning_content per
+            # VALID record, since the judge's reasoning replaces it.
             postprocess_cmd = build_python_cmd(
                 f"{_UTILS_MODULE}.postprocess_validate",
                 llm_output=phase2_dir / _LLM_GEN_OUTPUT,
@@ -156,34 +138,34 @@ class ValidateQuestionsStage(CapturedExecutionStage):
                 raw_sdg_source=source_data,
                 raw_sdg_filename=source_filename,
             )
-            # The terminal phase carries the unsuffixed stage expname, so
-            # downstream `dependencies: [validate_questions]` waits on this
-            # environment's final phase rather than every terminal task.
-            with declare_task_outputs(output_dir=phase2_dir, output_file=final_file):
-                generate(
-                    ctx=wrap_arguments(f"++prompt_config={prompt_config} {inline_args}".strip()),
-                    cluster=cluster,
-                    input_file=str(prefiltered_file),
-                    output_dir=str(phase2_dir),
-                    expname=f"{expname}-{env_name}",
-                    run_after=[phase1_expname],
-                    postprocess_cmd=postprocess_cmd,
-                    **stage_kwargs,
+            # The terminal phase carries the environment's expname, so downstream
+            # `dependencies: [validate_questions]` waits on its final phase.
+            generation = plan_generation(
+                context,
+                expname=f"{context.expname}-{env_name}",
+                label=f"{env_name}.llm",
+                input_file=str(prefiltered_file),
+                output_dir=str(phase2_dir),
+                prompt_config=config["prompt_config"],
+                rollout=config["rollout"],
+                run_after=[phase1_expname],
+                postprocess_cmd=postprocess_cmd,
+                output_file=str(final_file),
+            )
+            tasks.extend(
+                rekey_tasks(
+                    phase1.tasks, stage=context.stage, prefix=f"{context.stage}.{env_name}.regex"
                 )
-
-            console.success(f"validate_questions submitted for '{env_name}' -> {final_file}")
+            )
+            tasks.extend(generation)
+        return StagePlan(stage=context.stage, tasks=internalize_dependencies(tuple(tasks)))
 
     def validate_config(self, config: dict[str, Any]) -> None:
-        """Basic sanity checks before Slurm submission."""
+        """Basic sanity checks before submission."""
         for field in ("output_dir", "source_data", "prompt_config", "environments"):
             if not config.get(field):
                 raise ValueError(
                     f"stages.validate_questions.{field} is required "
                     "(see validate_questions stage docstring for details)."
                 )
-        stage_kwargs = config.get("stage_kwargs") or {}
-        if not stage_kwargs.get("model"):
-            raise ValueError(
-                "stages.validate_questions.stage_kwargs.model is required "
-                "(e.g., /hf_models/openai/gpt-oss-120b)."
-            )
+        check_rollout_config(config, "validate_questions")

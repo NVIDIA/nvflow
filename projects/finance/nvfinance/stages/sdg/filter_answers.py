@@ -14,90 +14,54 @@
 #
 """Filter answers based on answerability assessment."""
 
-from pathlib import Path
-from typing import Any
+from __future__ import annotations
 
-from nvflow.core import console
-from nvflow.execution import CapturedExecutionStage, declare_task_outputs
+from typing import TYPE_CHECKING, Any
+
+from nvfinance.stages.shared.gym_generation import check_rollout_config, plan_generation
+from nvflow.execution import PlannedExecutionStage
+
+if TYPE_CHECKING:
+    from nvflow.execution import PlanningContext, StagePlan
 
 # Run with uv run nvflow run filter_answers --config=projects/finance/workflows/sdg/template-based-sdg.yaml --cluster my_cluster
 
 
-class FilterAnswersStage(CapturedExecutionStage):
-    """Filter answers based on answerability assessment."""
+class FilterAnswersStage(PlannedExecutionStage):
+    """Filter answers based on answerability assessment.
 
-    capture_strategy = "run_cmd"
+    An LLM tags each answer ANSWERABLE or UNANSWERABLE under
+    ``filter_generation``; the tags are parsed and only ANSWERABLE entries are
+    written to ``output_file``.
+    """
 
-    def build_tasks(
-        self,
-        config: dict[str, Any],
-        cluster: str,
-        expname: str,
-        run_after: list[str] | None = None,
-    ) -> None:
-        """Execute answer filtering.
+    def plan(self, context: PlanningContext) -> StagePlan:
+        from nvflow.execution import StagePlan, internalize_dependencies
 
-        This stage:
-        1. Uses an LLM to tag answers as ANSWERABLE or UNANSWERABLE
-        2. Parses the LLM responses to extract tags
-        3. Filters out UNANSWERABLE entries
-        """
-        from nvflow.integrations.nemo_skills.commands import generate, wrap_arguments
-
-        input_file = config["input_file"]
-        output_file = config["output_file"]
-        prompt_config = config.get("prompt_config")
-        inline_args = config.get("inline_args", "")
-
-        console.status("Filtering answers based on answerability")
-        console.detail("Input file", input_file)
-        console.detail("Output file", output_file)
-        console.detail("Prompt config", str(prompt_config))
-        console.detail("Inline args", str(inline_args))
-        console.blank()
-
-        generation_folder = Path(output_file.replace(".jsonl", ""))
-
-        console.detail("Generation folder", str(generation_folder))
-
-        # Intermediate file paths
-        generated_file = str(generation_folder / "output.jsonl")
-        parsed_file = str(generation_folder / "parsed.jsonl")
-
-        # Step 1: Parse LLM responses to extract filter tags
-        parse_cmd = (
+        config = context.config
+        output_file = str(config["output_file"])
+        generation_folder = output_file.removesuffix(".jsonl")
+        parsed_file = f"{generation_folder}/parsed.jsonl"
+        postprocess_cmd = (
             f"python3 -m nvfinance.utils.sdg.parse_filter_responses "
-            f"--input_file {generated_file} --output_file {parsed_file}"
-        )
-
-        # Step 2: Apply filter to keep only ANSWERABLE entries
-        filter_cmd = (
+            f"--input_file {generation_folder}/output.jsonl --output_file {parsed_file} && "
             f"python3 -m nvfinance.utils.sdg.apply_answer_filter "
             f"--input_file {parsed_file} --output_file {output_file} --keep_tag ANSWERABLE"
         )
-
-        # Combine both commands
-        postprocess_cmd = f"{parse_cmd} && {filter_cmd}"
-
-        console.status("Running LLM generation to tag answers")
-
-        stage_kwargs = config.get("stage_kwargs", {})
-        ctx = wrap_arguments(f"++prompt_config={prompt_config} {inline_args}")
-        with declare_task_outputs(
+        tasks = plan_generation(
+            context,
+            expname=context.expname,
+            label="filter",
+            input_file=config["input_file"],
             output_dir=generation_folder,
+            prompt_config=config["prompt_config"],
+            rollout=config["rollout"],
+            run_after=list(context.run_after) or None,
+            generation_key="filter_generation",
+            postprocess_cmd=postprocess_cmd,
             output_file=output_file,
-        ):
-            generate(
-                ctx=ctx,
-                cluster=cluster,
-                input_file=input_file,
-                output_dir=str(generation_folder),
-                expname=expname,
-                run_after=run_after,
-                **stage_kwargs,
-                rerun_done=True,
-                postprocess_cmd=postprocess_cmd,
-            )
+        )
+        return StagePlan(stage=context.stage, tasks=internalize_dependencies(tasks))
 
-        console.success(f"Completed Answer Filtering for: {input_file}")
-        console.detail("Filtered output", output_file)
+    def validate_config(self, config: dict[str, Any]) -> None:
+        check_rollout_config(config, "filter_answers")

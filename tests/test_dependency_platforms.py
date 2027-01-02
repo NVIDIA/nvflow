@@ -67,8 +67,8 @@ def test_projects_are_not_root_workspace_members() -> None:
     assert "workspace" not in root["tool"]["uv"]
     assert "nvflow" not in root["tool"]["uv"].get("sources", {})
     assert {path.parent.name for path in project_files} == {"finance", "hopchain", "starter"}
-    # Finance and HopChain still generate through NeMo-Skills, so they install it and
-    # take Torch from the CPU index; the starter generates through NeMo Gym.
+    # Finance's SFT data prep and HopChain still use NeMo-Skills, so they install it
+    # and take Torch from the CPU index; the starter generates through NeMo Gym.
     launcher_dependencies = {
         "finance": {"nvflow", "nemo-skills", "torch"},
         "hopchain": {"nvflow", "pydantic", "nemo-skills", "torch"},
@@ -92,10 +92,7 @@ def test_projects_are_not_root_workspace_members() -> None:
             for value in project["project"]["dependencies"]
             if Requirement(value).name == "nvflow"
         )
-        if path.parent.name == "finance":
-            assert not nvflow.specifier.contains("1.1.2")
-            assert nvflow.specifier.contains("1.1.3.dev999", prereleases=True)
-        elif path.parent.name == "starter":
+        if path.parent.name in {"finance", "starter"}:
             assert not nvflow.specifier.contains("1.2.0")
             assert nvflow.specifier.contains("1.2.1.dev17", prereleases=True)
         else:

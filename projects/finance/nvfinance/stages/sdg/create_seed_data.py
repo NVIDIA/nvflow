@@ -54,7 +54,7 @@ class CreateSeedDataStage(CapturedExecutionStage):
         run_after: list[str] | None = None,
     ) -> None:
         """Execute seed data creation."""
-        from nvflow.integrations.nemo_skills.commands import run_cmd, wrap_arguments
+        from nvflow.execution.commands import run_cmd, wrap_arguments
 
         output_file = config["output_file"]
         company_info_file = config["company_info_file"]

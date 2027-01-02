@@ -322,7 +322,6 @@ def test_prefetch_declares_the_cache_directory(
     )
 
 
-@pytest.mark.requires_nemo_skills
 def test_file_stages_declare_primary_and_secondary_artifacts(
     fake_nemo_cli: None,
 ) -> None:
@@ -362,9 +361,10 @@ def test_file_stages_declare_primary_and_secondary_artifacts(
             "input_dir": "/rollouts",
             "output_file": "/selected/final_result.jsonl",
             "prompt_config": "/prompts/select.yaml",
-            "stage_kwargs": {
-                "model": "/models/genselect",
-                "server_gpus": 1,
+            "rollout": {
+                "models": {
+                    "policy": {"deployment": "nvflow", "model": "/models/genselect", "num_gpus": 1}
+                }
             },
         },
     )
@@ -390,7 +390,7 @@ def test_file_stages_declare_primary_and_secondary_artifacts(
             kind="file",
         ),
     )
-    assert genselect_plan.tasks[1].outputs == (
+    assert genselect_plan.tasks[-1].outputs == (
         ArtifactDeclaration(
             name="output_dir",
             path="/selected/final_result",
@@ -404,7 +404,6 @@ def test_file_stages_declare_primary_and_secondary_artifacts(
     )
 
 
-@pytest.mark.requires_nemo_skills
 def test_validate_questions_declares_intermediate_and_final_outputs(
     fake_nemo_cli: None,
 ) -> None:
@@ -416,9 +415,10 @@ def test_validate_questions_declares_intermediate_and_final_outputs(
             "output_dir": "/validated",
             "prompt_config": "/prompts/validate.yaml",
             "environments": {"alpha": {}},
-            "stage_kwargs": {
-                "model": "/models/judge",
-                "server_gpus": 1,
+            "rollout": {
+                "models": {
+                    "policy": {"deployment": "nvflow", "model": "/models/judge", "num_gpus": 1}
+                }
             },
         },
     )
@@ -430,7 +430,7 @@ def test_validate_questions_declares_intermediate_and_final_outputs(
             kind="file",
         ),
     )
-    assert plan.tasks[1].outputs == (
+    assert plan.tasks[-1].outputs == (
         ArtifactDeclaration(
             name="output_dir",
             path="/validated/alpha/phase2_llm",

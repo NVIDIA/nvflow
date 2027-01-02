@@ -2,8 +2,11 @@
 # Finance SDG Pipeline - Smoke Test Configuration
 # ============================================================================
 # Minimal configuration for full pipeline smoke testing.
-# 2 companies, 5 seed questions, 1 random seed, 1 year.
+# 2 companies, 5 seed questions, 2 answers per question, 1 year.
 # Inherits demo config (which inherits production config).
+#
+# Answers think, so they carry the reasoning SFT trains on, and the filter runs
+# on SGLang, as production's answer, selection and filter steps do.
 #
 # Usage:
 #   uv run nvflow run --all --config projects/finance/workflows/sdg/template-based-sdg-smoke.yaml --cluster my_cluster
@@ -21,6 +24,7 @@ pipeline_stages:
   - map_questions_to_context
   - generate_answers
   - genselect_answers
+  - filter_answers
 
 # ============================================================================
 # Smoke Test Overrides - Minimize data at every stage
@@ -39,31 +43,69 @@ stages:
     company_info_file: ${directories.step-0-create-seed-data}/company_info_smoke.tsv
     start_year: 2024
     end_year: 2024
-    inline_args: "++chat_template_kwargs.enable_thinking=false"
-    stage_kwargs:
-      model: /hf_models/Qwen/Qwen3-4B
-      server_type: vllm
-      server_gpus: 1
-      server_nodes: 1
-      server_args: "--max-model-len 16384"
+    # A null drops a setting the demo or production config sets for its larger model.
+    rollout:
+      responses_create_params:
+        max_output_tokens: null
+      models:
+        policy:
+          model: /hf_models/Qwen/Qwen3-4B
+          num_gpus: 1
+          gym_model:
+            chat_template_kwargs:
+              reasoning_effort: null
+              enable_thinking: false
+            uses_reasoning_parser: false
+            vllm_serve_kwargs:
+              max_model_len: 16384
 
   generate_answers:
-    inline_args: "++chat_template_kwargs.enable_thinking=false"
-    stage_kwargs:
-      model: /hf_models/Qwen/Qwen3-4B
-      server_type: vllm
-      server_gpus: 1
-      server_nodes: 1
+    rollout:
       num_chunks: 1
-      num_random_seeds: 1
-      server_args: "--max-model-len 16384"
+      num_repeats: 2
+      responses_create_params:
+        max_output_tokens: 8192
+      models:
+        policy:
+          model: /hf_models/Qwen/Qwen3-4B
+          num_gpus: 1
+          gym_model:
+            chat_template_kwargs:
+              reasoning_effort: null
+              enable_thinking: true
+            vllm_serve_kwargs:
+              # A prompt holds up to 10K tokens of filing context, plus 8K generated.
+              max_model_len: 32768
+              reasoning_parser: qwen3
 
   genselect_answers:
-    inline_args: "++chat_template_kwargs.enable_thinking=false"
-    stage_kwargs:
-      model: /hf_models/Qwen/Qwen3-4B
-      server_type: vllm
-      server_gpus: 1
-      server_nodes: 1
+    rollout:
       num_chunks: 1
-      server_args: "--max-model-len 16384"
+      responses_create_params:
+        max_output_tokens: null
+      models:
+        policy:
+          model: /hf_models/Qwen/Qwen3-4B
+          num_gpus: 1
+          gym_model:
+            chat_template_kwargs:
+              enable_thinking: false
+            uses_reasoning_parser: false
+            vllm_serve_kwargs:
+              max_model_len: 32768
+
+  filter_answers:
+    rollout:
+      num_chunks: 1
+      models:
+        policy:
+          model: /hf_models/Qwen/Qwen3-4B
+          server_type: sglang
+          num_gpus: 1
+          gym_model:
+            chat_template_kwargs:
+              enable_thinking: false
+            uses_reasoning_parser: false
+            vllm_serve_kwargs:
+              max_model_len: null
+              context_length: 32768

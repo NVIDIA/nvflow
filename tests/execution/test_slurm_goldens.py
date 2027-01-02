@@ -107,6 +107,7 @@ CASES: dict[str, tuple[str, int | None]] = {
         None,
     ),
     "finance-sft-qwen3_4b": ("projects/finance/workflows/sft/qwen3_4b.yaml", None),
+    "hopchain-image-filter-demo": ("projects/hopchain/workflows/image_filter/demo.yaml", None),
 }
 # Engine entry points whose use each case records, so the goldens keep covering all of them.
 SUBMIT_PATHS = (
@@ -579,9 +580,9 @@ def _golden_files(directory: Path) -> dict[str, str]:
 @pytest.mark.parametrize(
     "case",
     [
-        # GRPO generates, and SFT prepares its data, through NeMo-Skills.
+        # SFT prepares its data, and HopChain filters images, through NeMo-Skills.
         pytest.param(case, marks=pytest.mark.requires_nemo_skills)
-        if case in {"finance-grpo-qwen3_4b", "finance-sft-qwen3_4b"}
+        if case in {"finance-sft-qwen3_4b", "hopchain-image-filter-demo"}
         else case
         for case in sorted(CASES)
     ],

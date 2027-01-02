@@ -93,14 +93,24 @@ stages:
     prompt_config: project://prompts/generate_questions.yaml
     start_year: 2019
     end_year: 2024
-    inline_args: "++inference.tokens_to_generate=32768 ++chat_template_kwargs.reasoning_effort=high"
     dependencies: [create_seed_data]
-    stage_kwargs:
-      model: /hf_models/openai/gpt-oss-120b
-      server_type: vllm
-      server_gpus: 8
-      server_nodes: 1
-      server_args: "--max-model-len 65536"
+    # Greedy, as every step without repeats: the stage sets NeMo-Skills'
+    # sampling defaults wherever a rollout block leaves them out.
+    rollout:
+      responses_create_params:
+        max_output_tokens: 32768
+      models:
+        policy:
+          deployment: nvflow
+          model: /hf_models/openai/gpt-oss-120b
+          server_type: vllm
+          num_gpus: 8
+          gym_model:
+            chat_template_kwargs:
+              reasoning_effort: high
+            uses_reasoning_parser: true
+            vllm_serve_kwargs:
+              max_model_len: 65536
 
   # --------------------------------------------------------------------------
   # Stage 2: Map Questions to Context
@@ -125,16 +135,27 @@ stages:
     input_file: ${directories.step-2-map-questions-to-context}/final_result.jsonl
     output_dir: ${directories.step-3-generate-answers}
     prompt_config: project://prompts/secque_template.yaml
-    inline_args: "++chat_template_kwargs.reasoning_effort=high"
     dependencies: [map_questions_to_context]
-    stage_kwargs:
-      model: /hf_models/openai/gpt-oss-120b
-      server_type: sglang
-      server_gpus: 8
-      server_nodes: 1
-      num_chunks: 1
-      num_random_seeds: 5
-      server_args: "--reasoning-parser gpt-oss"
+    rollout:
+      # Each chunk is one job, with its own server, that runs every repeat of its rows.
+      num_chunks: 5
+      num_repeats: 5
+      # The repeats must differ, so answers are sampled rather than greedy.
+      responses_create_params:
+        temperature: 0.7
+        top_p: 0.95
+      models:
+        policy:
+          deployment: nvflow
+          model: /hf_models/openai/gpt-oss-120b
+          server_type: sglang
+          num_gpus: 8
+          gym_model:
+            chat_template_kwargs:
+              reasoning_effort: high
+            uses_reasoning_parser: true
+            vllm_serve_kwargs:
+              reasoning_parser: gpt-oss
 
   # --------------------------------------------------------------------------
   # Stage 4: GenSelect Answers
@@ -145,15 +166,22 @@ stages:
     input_dir: ${directories.step-3-generate-answers}
     output_file: ${directories.step-4-genselect-answers}/final_result.jsonl
     prompt_config: project://prompts/genselect_answers.yaml
-    inline_args: "++inference.tokens_to_generate=16384 ++max_concurrent_requests=180"
     dependencies: [generate_answers]
-    stage_kwargs:
-      model: /hf_models/Qwen/Qwen3-235B-A22B-Instruct-2507-tp16-sglang
-      server_type: sglang
-      server_gpus: 8
-      server_nodes: 2
+    rollout:
       num_chunks: 10
-      server_args: "--load-format sharded_state"
+      num_samples_in_parallel: 180
+      responses_create_params:
+        max_output_tokens: 16384
+      models:
+        policy:
+          deployment: nvflow
+          model: /hf_models/Qwen/Qwen3-235B-A22B-Instruct-2507-tp16-sglang
+          server_type: sglang
+          num_gpus: 8
+          server_nodes: 2
+          gym_model:
+            vllm_serve_kwargs:
+              load_format: sharded_state
 
 
   # --------------------------------------------------------------------------
@@ -165,11 +193,12 @@ stages:
     input_file: ${directories.step-4-genselect-answers}/final_result.jsonl
     output_file: ${directories.step-5-filter-answers}/final_result.jsonl
     prompt_config: project://prompts/filter_answers.yaml
-    inline_args: "++generation_key=filter_generation"
     dependencies: [genselect_answers]
-    stage_kwargs:
-      model: /hf_models/Qwen/Qwen3-30B-A3B-Instruct-2507
-      server_type: sglang
-      server_gpus: 2
-      server_nodes: 1
+    rollout:
       num_chunks: 16
+      models:
+        policy:
+          deployment: nvflow
+          model: /hf_models/Qwen/Qwen3-30B-A3B-Instruct-2507
+          server_type: sglang
+          num_gpus: 2

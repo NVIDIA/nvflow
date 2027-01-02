@@ -50,7 +50,7 @@ class ConvertToMessagesStage(CapturedExecutionStage):
         run_after: list[str] | None = None,
     ) -> None:
         """Execute conversion to messages format."""
-        from nvflow.integrations.nemo_skills.commands import run_cmd, wrap_arguments
+        from nvflow.execution.commands import run_cmd, wrap_arguments
 
         input_dir = config["input_dir"]
         output_dir = config["output_dir"]

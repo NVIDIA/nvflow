@@ -266,9 +266,8 @@ stages:
   # Two-phase: (1) cheap regex prefilter for "the company"+no-identifier
   # cases, (2) GPT-OSS-120B LLM classifier for subtler cases.
   #
-  # Model configs must supply source_data (raw SDG dir) and override the nulls
-  # below.  stage_kwargs is passed to NVFlow's NeMo-Skills generate adapter, so
-  # keys must match that adapter's signature.
+  # Model configs must supply source_data (raw SDG dir) and the judge's model
+  # and num_gpus, which are null below, and may add vLLM serve flags.
   # Model configs must also re-point env.raw_train_data at
   # ${directories.step-0-validate-questions}/<env_name>.
   validate_questions:
@@ -277,20 +276,25 @@ stages:
     output_dir: ${directories.step-0-validate-questions}
     environments: ${environments}
     prompt_config: project://prompts/validate_questions.yaml
-    stage_kwargs:
-      model: null # REQUIRED override in model config
-      server_type: vllm
-      server_gpus: null # REQUIRED override in model config
-      server_nodes: 1
-      num_chunks: 8
-      server_args: "" # override for --max-model-len / --reasoning-parser / --async-scheduling etc.
     # gpt-oss-120b sampling mirrors the GRPO reward judge config.  Client
     # concurrency kept at 2048 -- above this the openai SDK's httpx pool
-    # exhausts under sustained load (observed client-side close at 75%
-    # completion on the 4096 production run).  skip_filled enables
-    # rerun-safe resume from output_file-async.
-    inline_args: >-
-      ++chat_template_kwargs.reasoning_effort=high ++inference.tokens_to_generate=8192 ++max_concurrent_requests=2048 ++skip_filled=True
+    # exhausted under sustained load (observed client-side close at 75%
+    # completion on the 4096 production run).
+    rollout:
+      num_chunks: 8
+      num_samples_in_parallel: 2048
+      responses_create_params:
+        max_output_tokens: 8192
+      models:
+        policy:
+          deployment: nvflow
+          model: null # REQUIRED override in model config
+          server_type: vllm
+          num_gpus: null # REQUIRED override in model config
+          gym_model:
+            chat_template_kwargs:
+              reasoning_effort: high
+            uses_reasoning_parser: true
   # --------------------------------------------------------------------------
   # Stage 1: Data Transformation (shared: SFT + GRPO)  [CPU-only]
   # --------------------------------------------------------------------------

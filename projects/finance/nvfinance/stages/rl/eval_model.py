@@ -174,7 +174,7 @@ class GymModelEvaluatorStage(PlannedExecutionStage):
 
     def plan(self, context: PlanningContext) -> StagePlan:
         """Build the model-by-benchmark rollout matrix without submission."""
-        from nvflow.integrations.nemo_skills import stage_plan_from_jobs
+        from nvflow.integrations.nemo_gym.job_groups import stage_plan_from_jobs
 
         config = dict(context.config)
         self._validate_environment_filter(config)
@@ -322,8 +322,8 @@ class GymCheckpointEvaluatorStage(GymModelEvaluatorStage):
     def plan(self, context: PlanningContext) -> StagePlan:
         """Plan conversion and the same benchmark matrix used by model eval."""
         from nvflow.execution import StagePlan
+        from nvflow.integrations.nemo_gym.job_groups import stage_plan_from_jobs
         from nvflow.integrations.nemo_rl.checkpoints import plan_checkpoint_conversion
-        from nvflow.integrations.nemo_skills import stage_plan_from_jobs
 
         config = dict(context.config)
         step = config["_step"]

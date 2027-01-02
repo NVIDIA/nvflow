@@ -348,11 +348,9 @@ def _prefetch_command(monkeypatch, **overrides: Any) -> str:
         **overrides,
     }
 
+    monkeypatch.setattr("nvflow.execution.commands.wrap_arguments", lambda command: command)
     monkeypatch.setattr(
-        "nvflow.integrations.nemo_skills.commands.wrap_arguments", lambda command: command
-    )
-    monkeypatch.setattr(
-        "nvflow.integrations.nemo_skills.commands.run_cmd",
+        "nvflow.execution.commands.run_cmd",
         lambda **kwargs: calls.append(kwargs),
     )
 

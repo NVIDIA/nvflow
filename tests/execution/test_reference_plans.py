@@ -98,19 +98,9 @@ def _assert_declared_outputs_match_config(definition, plan) -> None:
 
 
 WORKFLOWS = _runnable_workflows()
-EXPECTED_RUNNABLE_WORKFLOW_COUNT = 60
+EXPECTED_RUNNABLE_WORKFLOW_COUNT = 61
 # Maintained workflows that still generate through NeMo-Skills or run it in their jobs.
 NEEDS_NEMO_SKILLS = {
-    "projects/finance/workflows/grpo/nemotron-3.5-lightning-combined-rl-noweb.yaml",
-    "projects/finance/workflows/grpo/nemotron_nano_30b_a3b.yaml",
-    "projects/finance/workflows/grpo/qwen3_30b_a3b.yaml",
-    "projects/finance/workflows/grpo/qwen3_4b.yaml",
-    "projects/finance/workflows/grpo/qwen3_4b_template_production.yaml",
-    "projects/finance/workflows/sdg/template-based-sdg-demo.yaml",
-    "projects/finance/workflows/sdg/template-based-sdg-smoke.yaml",
-    "projects/finance/workflows/sdg/template-based-sdg-vals-noweb.yaml",
-    "projects/finance/workflows/sdg/template-based-sdg.yaml",
-    "projects/finance/workflows/sdg/vals-agentic-trajectories.yaml",
     "projects/finance/workflows/sft/gemma3_1b_it.yaml",
     "projects/finance/workflows/sft/gemma3_27b_it.yaml",
     "projects/finance/workflows/sft/gemma3_4b_it.yaml",

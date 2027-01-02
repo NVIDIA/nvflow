@@ -1,0 +1,15 @@
+# engine paths: _submit_command x1, _submit_generation x1
+# ssh connections: 5
+run mkdir -p -- /workspace/outputs/hopchain/image_filter/execution/demo/image-filter/generation-logs 2>/dev/null; if [ -d /workspace/outputs/hopchain/image_filter/execution/demo/image-filter/generation-logs ] && [ -w /workspace/outputs/hopchain/image_filter/execution/demo/image-filter/generation-logs ]; then echo "0:Y"; else echo "0:N"; fi
+run mkdir -p /workspace/outputs/hopchain/image_filter/execution/demo/image-filter/generation-logs
+run if [ -e /workspace/outputs/hopchain/image_filter/execution/demo/image-filter ]; then echo "0:Y"; else echo "0:N"; fi; if [ -e /workspace/outputs/hopchain/image_filter/execution/demo/image-filter/generation-logs ]; then echo "1:Y"; else echo "1:N"; fi
+run bash -c 'if [ ! -f "/workspace/outputs/hopchain/image_filter/execution/demo/image-filter/output_chunk_0.jsonl.done" ]; then echo "MISSING:NONE:0"; fi'
+run if [ -e /workspace ]; then echo "0:Y"; else echo "0:N"; fi; if [ -e /hf ]; then echo "1:Y"; else echo "1:N"; fi
+rsync <NEMORUN_HOME>/experiments/hopchain_image_filter-image_filter/hopchain_image_filter-image_filter_<TS> -> /remote/jobs/hopchain_image_filter-image_filter
+sbatch --requeue --parsable /remote/jobs/hopchain_image_filter-image_filter/hopchain_image_filter-image_filter_<TS>/  # jobs/000-golden_hopchain_image_filter-image_filter-chunk0
+run if [ -e /workspace ]; then echo "0:Y"; else echo "0:N"; fi; if [ -e /hf ]; then echo "1:Y"; else echo "1:N"; fi
+rsync <NEMORUN_HOME>/experiments/hopchain_image_filter-image_filter-merge/hopchain_image_filter-image_filter-merge_<TS> -> /remote/jobs/hopchain_image_filter-image_filter-merge
+run ln -s /remote/jobs/hopchain_image_filter-image_filter/hopchain_image_filter-image_filter_<TS>/nemo-run/code /remote/jobs/hopchain_image_filter-image_filter-merge/hopchain_image_filter-image_filter-merge_<TS>/nemo-run/code
+sbatch --requeue --parsable --dependency=afterok:700001 /remote/jobs/hopchain_image_filter-image_filter-merge/hopchain_image_filter-image_filter-merge_<TS>/  # jobs/001-golden_hopchain_image_filter-image_filter-merge
+# job-status queries, in any order:
+run sacct --parsable2 -j 700001  x1

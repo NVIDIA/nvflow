@@ -71,11 +71,11 @@ def test_project_backend_imports_are_explicitly_bounded() -> None:
     allowed = {
         "nvflow.integrations.nemo_gym.environments",
         "nvflow.integrations.nemo_gym.generation",
+        "nvflow.integrations.nemo_gym.job_groups",
         "nvflow.integrations.nemo_gym.native_contract",
         "nvflow.integrations.nemo_gym.native_rollout",
         "nvflow.integrations.nemo_gym.native_sharding",
         "nvflow.integrations.nemo_rl.checkpoints",
-        "nvflow.integrations.nemo_skills",
         "nvflow.integrations.nemo_skills.commands",
     }
     project_roots: list[Path] = []
